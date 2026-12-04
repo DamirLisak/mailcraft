@@ -21,6 +21,7 @@ use serde_json::Value;
 use crate::{CmdError, CmdResult, Registry};
 
 mod accounts;
+mod avatars;
 mod changing;
 mod events;
 mod mailboxes;
@@ -28,8 +29,8 @@ mod opening;
 mod organisation;
 pub use organisation::{BY_ORGANISATION, DETAILS, ORG_SETTINGS, camel};
 mod organize;
-mod photos;
 mod prefs;
+pub use avatars::card_photo;
 mod searching;
 mod security;
 mod send_receive;
@@ -51,7 +52,6 @@ pub(crate) use changing::{DraftFollowUp, MOVED_IN_MAX, MovedIn, ReplyWatch, soun
 #[cfg(test)]
 pub(crate) use opening::source_lines;
 pub use opening::{BodyWork, PreparedBody, SOURCE_SHOWN, SourceView, Toward};
-pub use photos::card_photo;
 pub use searching::{
     IndexPass, PersonActivity, PersonFile, PersonLink, PersonMeeting, PersonPeer, PersonThread, SearchProgress, SearchScope, SearchStats, SearchWork,
     ServerSearch,
@@ -393,7 +393,7 @@ pub struct Session {
     /// The organisation directory's answers (issue #9).
     pub directory: pim::Directory,
     /// People's photos (issue #223).
-    pub photos: photos::Photos,
+    pub photos: avatars::photos::Photos,
     /// Address books counted so far (each count starts the sender check again).
     pub(crate) contacts_built: u64,
     /// The sender check ([`Session::keep_senders`]): kept a while, since the address book is
