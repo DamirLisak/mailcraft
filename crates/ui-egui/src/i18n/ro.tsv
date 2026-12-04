@@ -401,6 +401,8 @@
 	Tint messages in their category's colour	Colorează mesajele în culoarea categoriei lor
 	The first category's, when a message has several	Cea a primei categorii, când un mesaj are mai multe
 	Shade every other message	Umbrește fiecare al doilea mesaj
+	Show senders' website icons	Afișează pictogramele site-urilor expeditorilor
+	MailCraft then asks each sender's own website for its icon.	MailCraft întreabă pe urmă site-ul fiecărui expeditor după pictograma lui.
 	One line a message: the sender, the subject and the time	Un rând pe mesaj: expeditorul, subiectul și ora
 	Don't send automatic replies	Nu trimite răspunsuri automate
 	Empty	Golește

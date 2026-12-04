@@ -403,6 +403,8 @@
 	Tint messages in their category's colour	İletileri kategorilerinin rengiyle renklendir
 	The first category's, when a message has several	Bir iletinin birden çok kategorisi varsa ilkinin rengi
 	Shade every other message	İletileri birer atlayarak gölgelendir
+	Show senders' website icons	Gönderenlerin web sitesi simgelerini göster
+	MailCraft then asks each sender's own website for its icon.	MailCraft ardından her gönderenin kendi web sitesinden simgesini ister.
 	One line a message: the sender, the subject and the time	İleti başına tek satır: gönderen, konu ve saat
 	Don't send automatic replies	Otomatik yanıt gönderme
 	Empty	Boşalt

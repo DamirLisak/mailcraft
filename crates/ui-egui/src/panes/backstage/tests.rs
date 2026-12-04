@@ -75,6 +75,33 @@ fn options_is_in_parts_with_a_search() {
     assert!(has(&found, "Check spelling as you type") && !has(&found, "Reading pane") && !has(&found, "Theme"), "{found:?}");
 }
 
+/// The senders' website icons switch (a fork patch, declined upstream): it draws in the Reading
+/// card, with what it does said, and the search finds it (it loads from the senders' own
+/// websites only once turned on, so the settings search saying it matters).
+#[test]
+fn the_senders_website_icons_switch_draws_and_is_found() {
+    use crate::tests::*;
+    let (mut a, _) = app("options-icons");
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    a.act(crate::Action::Backstage(Page::Options));
+    let size = egui::vec2(1280.0, 2400.0);
+    for _ in 0..2 {
+        let _ = drawn_text(&ctx, &mut a, size);
+    }
+    click_named(&ctx, &mut a, "Mail");
+    let mail = drawn_strings(&ctx, &mut a, size);
+    assert!(has(&mail, "Show senders' website icons") && has(&mail, "MailCraft then asks each sender's own website for its icon"), "{mail:?}");
+    if let Some(b) = a.ui.backstage.as_mut() {
+        b.find = "website icons".into();
+    }
+    for _ in 0..2 {
+        let _ = drawn_text(&ctx, &mut a, size);
+    }
+    let found = drawn_strings(&ctx, &mut a, size);
+    assert!(has(&found, "Show senders' website icons") && !has(&found, "Theme"), "{found:?}");
+}
+
 /// Issue #339: Options › Calendar's work days go from Monday, the calendar's first day of the
 /// week, to Sunday, from where the interface's text starts: the left (they read Sunday to Monday
 /// there in 0.43), or the right in Hebrew. Clicking one turns that day on or off.

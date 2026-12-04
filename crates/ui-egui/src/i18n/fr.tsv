@@ -403,6 +403,8 @@
 	Tint messages in their category's colour	Teinter les messages de la couleur de leur catégorie
 	The first category's, when a message has several	Celle de la première catégorie, si un message en a plusieurs
 	Shade every other message	Griser un message sur deux
+	Show senders' website icons	Afficher les icônes du site des expéditeurs
+	MailCraft then asks each sender's own website for its icon.	MailCraft demande alors son icône au site web de chaque expéditeur.
 	One line a message: the sender, the subject and the time	Une ligne par message : l’expéditeur, l’objet et l’heure
 	Don't send automatic replies	Ne pas envoyer de réponses automatiques
 	Empty	Vider

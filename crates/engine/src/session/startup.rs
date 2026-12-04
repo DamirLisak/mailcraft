@@ -67,6 +67,7 @@ impl Session {
             contacts_kept: None,
             directory: pim::Directory::default(),
             photos: avatars::photos::Photos::default(),
+            icons: avatars::icons::Icons::default(),
             contacts_built: 0,
             senders: None,
             smime: HashMap::new(),

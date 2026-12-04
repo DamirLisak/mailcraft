@@ -230,7 +230,10 @@ impl MessageRow<'_> {
             let who_addr = if self.sent_view { m.to.first().unwrap_or(&nobody) } else { &m.from };
             // 32 points across, as the reading pane's is 40 (it was 34, off the scale).
             let c = mr.pos(egui::pos2(r.min.x + 14.0 + 17.0, r.min.y + 26.0));
-            crate::photos::avatar(ui, s, c, 16.0, &who_addr.email, &who_addr.initials(), theme::avatar_color(&who_addr.email, t.dark));
+            // A domain icon is asked of the sender's own web server, which learns that someone
+            // here receives their mail: their mail in Junk is never noted for it.
+            let in_junk = s.folder(&m.key.account, &m.key.folder).is_some_and(|f| f.role == FolderRole::Junk);
+            crate::photos::list_avatar(ui, s, c, 16.0, &who_addr.email, &who_addr.initials(), theme::avatar_color(&who_addr.email, t.dark), in_junk);
         }
         // Sender (or recipients in Sent) and time.
         let time = crate::i18n::date(&dates::list_time(m.when(), &s.clock));

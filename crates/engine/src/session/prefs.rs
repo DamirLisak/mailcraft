@@ -185,6 +185,12 @@ pub struct Prefs {
     /// Every other message in the list on a light shade, as a table's rows, so a row is
     /// followed across the list.
     pub striped_list: bool,
+    /// Senders' website icons in the list where a photo is missing. Off at first: on, MailCraft
+    /// asks each sender's own web server for its icon ([`Session::want_icons`]), which tells
+    /// that server who receives its mail — never an icon service's. A fork patch; declined
+    /// upstream for that reason (see `Session::want_icons`' module doc).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sender_icons: bool,
     /// The single-line list's columns (issue #345): those hidden, and the widths dragged.
     #[serde(skip_serializing_if = "is_default_columns")]
     pub list_columns: ListColumns,
@@ -528,6 +534,7 @@ impl Default for Prefs {
             category_names: false,
             category_tint: false,
             striped_list: false,
+            sender_icons: false,
             list_columns: ListColumns::default(),
             toolbars: BTreeMap::new(),
             classic_ribbon: false,

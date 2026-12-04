@@ -402,6 +402,8 @@
 	Tint messages in their category's colour	Barw wiadomości kolorem ich kategorii
 	The first category's, when a message has several	Kolorem pierwszej kategorii, gdy wiadomość ma kilka
 	Shade every other message	Cieniuj co drugą wiadomość
+	Show senders' website icons	Pokazuj ikony stron internetowych nadawców
+	MailCraft then asks each sender's own website for its icon.	MailCraft pyta wtedy stronę każdego nadawcy o jego ikonę.
 	One line a message: the sender, the subject and the time	Jeden wiersz na wiadomość: nadawca, temat i godzina
 	Don't send automatic replies	Nie wysyłaj odpowiedzi automatycznych
 	Empty	Opróżnij

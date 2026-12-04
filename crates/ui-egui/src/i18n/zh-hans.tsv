@@ -411,6 +411,8 @@ letter	Sun	日
 	Tint messages in their category's colour	用类别颜色为邮件着色
 	The first category's, when a message has several	邮件有多个类别时，使用第一个类别的颜色
 	Shade every other message	隔行为邮件添加底色
+	Show senders' website icons	显示发件人网站的图标
+	MailCraft then asks each sender's own website for its icon.	启用后，MailCraft 会向各发件人自己的网站请求其图标。
 	One line a message: the sender, the subject and the time	每封邮件一行：发件人、主题和时间
 	Don't send automatic replies	不发送自动答复
 	Empty	清空

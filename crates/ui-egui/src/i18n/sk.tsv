@@ -403,6 +403,8 @@
 	Tint messages in their category's colour	Podfarbiť správy farbou ich kategórie
 	The first category's, when a message has several	Farbou prvej kategórie, ak má správa viac kategórií
 	Shade every other message	Tieňovať každú druhú správu
+	Show senders' website icons	Zobraziť ikony webových stránok odosielateľov
+	MailCraft then asks each sender's own website for its icon.	MailCraft potom požiada webovú stránku každého odosielateľa o jeho ikonu.
 	One line a message: the sender, the subject and the time	Jeden riadok na správu: odosielateľ, predmet a čas
 	Don't send automatic replies	Neodosielať automatické odpovede
 	Empty	Vyprázdniť

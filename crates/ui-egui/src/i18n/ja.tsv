@@ -402,6 +402,8 @@
 	Tint messages in their category's colour	メッセージをカテゴリの色で色付け
 	The first category's, when a message has several	複数ある場合は最初のカテゴリの色
 	Shade every other message	メッセージを1行おきに網掛け
+	Show senders' website icons	差出人のウェブサイトのアイコンを表示
+	MailCraft then asks each sender's own website for its icon.	オンにすると、MailCraft は各差出人のウェブサイトにアイコンを問い合わせます。
 	One line a message: the sender, the subject and the time	メッセージごとに 1 行: 差出人、件名、時刻
 	Don't send automatic replies	自動応答を送信しない
 	Empty	空にする

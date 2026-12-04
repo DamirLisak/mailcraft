@@ -30,7 +30,7 @@ mod organisation;
 pub use organisation::{BY_ORGANISATION, DETAILS, ORG_SETTINGS, camel};
 mod organize;
 mod prefs;
-pub use avatars::card_photo;
+pub use avatars::{card_photo, domain_of};
 mod searching;
 mod security;
 mod send_receive;
@@ -394,6 +394,8 @@ pub struct Session {
     pub directory: pim::Directory,
     /// People's photos (issue #223).
     pub photos: avatars::photos::Photos,
+    /// Senders' domain icons (a fork patch; see [`avatars::icons`]).
+    pub icons: avatars::icons::Icons,
     /// Address books counted so far (each count starts the sender check again).
     pub(crate) contacts_built: u64,
     /// The sender check ([`Session::keep_senders`]): kept a while, since the address book is

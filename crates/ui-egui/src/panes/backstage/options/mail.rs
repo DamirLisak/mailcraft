@@ -53,6 +53,12 @@ pub(super) fn reading(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Actio
                 "view.categoryTint",
             ),
             (tl!("Shade every other message"), None, s.prefs.striped_list, "view.stripedList"),
+            (
+                tl!("Show senders' website icons"),
+                Some(tl!("MailCraft then asks each sender's own website for its icon.")),
+                s.prefs.sender_icons,
+                "view.senderIcons",
+            ),
         ];
         for (label, about, on, cmd) in switches {
             switch_row(s, ui, t, false, Switch { label, about, on, cmd }, acts);

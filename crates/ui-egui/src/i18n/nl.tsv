@@ -402,6 +402,8 @@
 	Tint messages in their category's colour	Berichten tinten in de kleur van hun categorie
 	The first category's, when a message has several	Die van de eerste categorie, als een bericht er meerdere heeft
 	Shade every other message	Om het andere bericht arceren
+	Show senders' website icons	Websitepictogrammen van afzenders tonen
+	MailCraft then asks each sender's own website for its icon.	MailCraft vraagt dan bij de website van elke afzender naar diens pictogram.
 	One line a message: the sender, the subject and the time	Eén regel per bericht: de afzender, het onderwerp en de tijd
 	Don't send automatic replies	Geen automatische antwoorden verzenden
 	Empty	Leegmaken

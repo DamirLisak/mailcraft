@@ -768,10 +768,15 @@ impl MailApp {
     /// What ends a pass of the main window or of a window of its own, after drawing: the people
     /// shown asked after, the pictures asked for, the actions run and the work they ask for sent.
     pub(crate) fn after_drawing(&mut self, ctx: &egui::Context, acts: Vec<Action>) {
-        // The people shown: their photos asked after (issue #223).
+        // The people shown: their photos asked after (issue #223). The mail list's senders
+        // without one: their domains' icons, when the setting is on.
         let shown = crate::photos::take_shown(ctx);
         if !shown.is_empty() {
             self.session.want_photos(&shown);
+        }
+        let icon_senders = crate::photos::take_icon_senders(ctx);
+        if !icon_senders.is_empty() {
+            self.session.want_icons(&icon_senders);
         }
         // Video thumbnails the cards asked for.
         for (path, (frame, _)) in self.ui.video_frames.iter_mut().filter(|(_, (f, _))| *f == VideoFrame::Pending) {

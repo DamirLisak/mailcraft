@@ -402,6 +402,8 @@
 	Tint messages in their category's colour	Подкрашивать сообщения цветом их категории
 	The first category's, when a message has several	Цветом первой категории, если у сообщения их несколько
 	Shade every other message	Затенять каждое второе сообщение
+	Show senders' website icons	Показывать значки сайтов отправителей
+	MailCraft then asks each sender's own website for its icon.	MailCraft тогда запрашивает значок на сайте каждого отправителя.
 	One line a message: the sender, the subject and the time	Одна строка на сообщение: отправитель, тема и время
 	Don't send automatic replies	Не отправлять автоответы
 	Empty	Очистить

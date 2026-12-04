@@ -209,6 +209,7 @@ impl Session {
                 };
             }
             Event::Fetched { url, data, error } => {
+                self.icon_came(&url, data.as_deref(), error.as_ref());
                 let p = match (data, error) {
                     (Some(d), _) => Picture::Ready(Arc::new(d)),
                     (None, e) => Picture::Failed(e.unwrap_or_default()),

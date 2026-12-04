@@ -155,3 +155,79 @@ fn a_contacts_photo_takes_the_place_of_their_initials() {
     }
     assert_eq!(named(&ctx), ["photo:zoe@studio.example"]);
 }
+
+/// Senders' website icons in the mail list (a fork patch, declined upstream): with the setting
+/// on, the sender's own favicon draws where their initials were; with it off, nothing is asked
+/// for or drawn, and turning it off puts the initials back; mail in Junk is never noted for it.
+/// MailCraft asks each sender's own web server for its icon, which tells that server who
+/// receives their mail — so the setting starts off and this is the user's own choice.
+#[test]
+fn a_senders_website_icon_takes_the_place_of_their_initials() {
+    /// The web asks the frame's end made, as the network layer would have them.
+    struct RecordsAsks(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+    impl crate::Backend for RecordsAsks {
+        fn submit(&mut self, job: mailcraft_engine::model::Job) {
+            if let mailcraft_engine::model::Job::FetchUrl { url } = job {
+                self.0.lock().unwrap().push(url);
+            }
+        }
+        fn poll(&mut self) -> Vec<MailEvent> {
+            vec![]
+        }
+    }
+    let asks: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+    let store_dir = scratch("people-icons");
+    let store = scratch_store(Store::open(&store_dir).unwrap());
+    sample::seed_if_empty(&store, NOW).unwrap();
+    let s = Session::open(Some(store), Clock::new(NOW, 0));
+    let mut a = MailApp::new(s, Box::new(RecordsAsks(asks.clone())), Box::new(NullServices(NOW)));
+    let ctx = egui::Context::default();
+    // A small icon, such as a web server sends at its favicon address.
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(16, 16, image::Rgba([40, 120, 200, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let drawn_icons = |ctx: &egui::Context| {
+        ctx.tex_manager().read().allocated().map(|(_, m)| m.name.clone()).filter(|n| n.starts_with("favicon:")).collect::<Vec<String>>()
+    };
+    for _ in 0..3 {
+        frame(&ctx, &mut a, vec![]);
+    }
+    // Off at first: no ask went out, no icon drawn.
+    assert!(asks.lock().unwrap().is_empty(), "{:?}", asks.lock().unwrap());
+    assert!(drawn_icons(&ctx).is_empty());
+
+    // On: the list's senders' domains asked of their own servers, one ask per domain, not per
+    // sender (the sample Inbox's senders all share theirs).
+    a.run("view.senderIcons", json!({"on": true}));
+    for _ in 0..2 {
+        frame(&ctx, &mut a, vec![]);
+    }
+    let made = asks.lock().unwrap();
+    let asked = made.iter().filter(|u| u.contains("studio.example")).count();
+    drop(made);
+    assert_eq!(asked, 1, "{:?}", asks.lock().unwrap());
+    assert!(drawn_icons(&ctx).is_empty(), "nothing to draw until the server answers");
+
+    // The server's answer: the icon draws where the initials were.
+    a.session.apply(MailEvent::Fetched { url: "https://studio.example/favicon.ico".into(), data: Some(png.clone()), error: None });
+    for _ in 0..2 {
+        frame(&ctx, &mut a, vec![]);
+    }
+    assert_eq!(drawn_icons(&ctx), ["favicon:studio.example"]);
+
+    // Mail in Junk: its senders are never noted for an ask.
+    a.run("folder.open", json!({"account": "sample", "folder": "Junk"}));
+    for _ in 0..2 {
+        frame(&ctx, &mut a, vec![]);
+    }
+    assert!(!asks.lock().unwrap().iter().any(|u| u.contains("prizes.example")), "{:?}", asks.lock().unwrap());
+
+    // Off again: the initials circle everywhere at once, and no more asks.
+    a.run("view.senderIcons", json!({"on": false}));
+    for _ in 0..2 {
+        frame(&ctx, &mut a, vec![]);
+    }
+    assert!(a.session.icon("zoe@studio.example").is_none());
+    assert!(!a.session.take_jobs().iter().any(|j| matches!(j, mailcraft_engine::model::Job::FetchUrl { .. })), "no more asks");
+}
