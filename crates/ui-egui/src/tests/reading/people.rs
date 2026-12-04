@@ -187,6 +187,12 @@ fn a_senders_website_icon_takes_the_place_of_their_initials() {
     image::RgbaImage::from_pixel(16, 16, image::Rgba([40, 120, 200, 255]))
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .unwrap();
+    // A true Windows .ico, as most web servers send there (the `image` crate reads one only
+    // with its `ico` feature, crates/ui-egui/Cargo.toml).
+    let mut ico = Vec::new();
+    let png_frame = image::codecs::ico::IcoFrame::as_png(&[40, 120, 200, 255].repeat(16 * 16), 16, 16, image::ExtendedColorType::Rgba8).unwrap();
+    image::codecs::ico::IcoEncoder::new(&mut std::io::Cursor::new(&mut ico)).encode_images(&[png_frame]).unwrap();
+    assert_ne!(ico[..4], png[..4], "a real .ico isn't a renamed PNG");
     let drawn_icons = |ctx: &egui::Context| {
         ctx.tex_manager().read().allocated().map(|(_, m)| m.name.clone()).filter(|n| n.starts_with("favicon:")).collect::<Vec<String>>()
     };
@@ -209,8 +215,9 @@ fn a_senders_website_icon_takes_the_place_of_their_initials() {
     assert_eq!(asked, 1, "{:?}", asks.lock().unwrap());
     assert!(drawn_icons(&ctx).is_empty(), "nothing to draw until the server answers");
 
-    // The server's answer: the icon draws where the initials were.
-    a.session.apply(MailEvent::Fetched { url: "https://studio.example/favicon.ico".into(), data: Some(png.clone()), error: None });
+    // The server's answer: the icon draws where the initials were, asked with the .ico a real
+    // server sends.
+    a.session.apply(MailEvent::Fetched { url: "https://studio.example/favicon.ico".into(), data: Some(ico), error: None });
     for _ in 0..2 {
         frame(&ctx, &mut a, vec![]);
     }

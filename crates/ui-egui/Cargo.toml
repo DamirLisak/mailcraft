@@ -24,7 +24,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }
 # Attachment thumbnails (pictures arrive in mail, decoded with size limits).
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
 # Right-to-left text: the Unicode Bidirectional Algorithm, and fonts' character maps (the
 # version egui's text layout uses).
 unicode-bidi = "0.3"
