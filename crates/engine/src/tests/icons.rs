@@ -325,3 +325,89 @@ fn the_icons_document_is_capped() {
 fn many_senders() -> Vec<String> {
     (0..250).map(|i| format!("p{i}@k{i}.example")).chain(std::iter::once("q@k999.example".into())).collect()
 }
+
+/// A chain driven to its end, each ask answered as `answer` says (by its url: data or an error).
+fn run_chain(s: &mut Session, answer: &dyn Fn(&str) -> (Option<Vec<u8>>, Option<String>)) {
+    loop {
+        let urls = asked(s);
+        if urls.is_empty() {
+            break;
+        }
+        for url in urls {
+            let (data, error) = answer(&url);
+            s.apply(Event::Fetched { url, data, error });
+        }
+    }
+}
+
+#[test]
+fn a_none_through_unanswered_asks_stands_for_this_run_only() {
+    let mut s = sample_session("icons-failed");
+    s.prefs.sender_icons = true;
+    // The site is ill (or this computer offline): every stage answers with a network error,
+    // like the ask's worker reports one.
+    let offline = |_: &str| (None, Some("network: no server called nowhere.example could be found".into()));
+    s.want_icons(&["no@nowhere.example".into()]);
+    run_chain(&mut s, &offline);
+    // Asked again within the hour it stands (the run's memory), but the disk keeps nothing:
+    // the errors may only say this computer was offline.
+    let doc = s.store.as_ref().unwrap().load_doc::<crate::session::avatars::icons::Kept>("icons.json").unwrap();
+    assert!(doc.none.is_empty(), "a failed chain is not the disk's none ({:?})", doc.none);
+    // Reopened (say, the network back): asked again.
+    let root = s.store.as_ref().unwrap().root().to_path_buf();
+    let mut s2 = Session::open(Some(Store::open(&root).unwrap()), mailcraft_model::dates::Clock::new(NOW + 60, 0));
+    s2.prefs.sender_icons = true;
+    s2.want_icons(&["no@nowhere.example".into()]);
+    assert_eq!(asked(&mut s2), ["https://nowhere.example/favicon.ico"]);
+    // The servers ill (HTTP 5xx) is as little the disk's none.
+    run_chain(&mut s2, &|_: &str| (None, Some("HTTP 503".into())));
+    let doc = s2.store.as_ref().unwrap().load_doc::<crate::session::avatars::icons::Kept>("icons.json").unwrap();
+    assert!(doc.none.is_empty(), "a server's illness is not the disk's none ({:?})", doc.none);
+}
+
+#[test]
+fn a_none_the_servers_answered_stands_a_week() {
+    let mut s = sample_session("icons-answered-none");
+    s.prefs.sender_icons = true;
+    // The servers answered at every stage: no .ico, a page with no icon link, no www .ico.
+    // Their "no such page" (HTTP 404, as the ask's worker reports a missing one) counts as an
+    // answer too.
+    let no_such = |_: &str| (None, Some("HTTP 404".into()));
+    s.want_icons(&["no@nowhere.example".into()]);
+    run_chain(&mut s, &no_such);
+    let doc = s.store.as_ref().unwrap().load_doc::<crate::session::avatars::icons::Kept>("icons.json").unwrap();
+    assert!(doc.none.contains_key("nowhere.example"), "the servers' none is kept ({:?})", doc.none);
+    // One stage unanswered though, the rest theirs: still asked again next launch.
+    let mut s2 = sample_session("icons-mixed");
+    s2.prefs.sender_icons = true;
+    let page_silent_rest_none = |url: &str| {
+        if url == "https://nowhere.example/" { (None, Some("network: timed out".into())) } else { (None, Some("HTTP 404".into())) }
+    };
+    s2.want_icons(&["no@nowhere.example".into()]);
+    run_chain(&mut s2, &page_silent_rest_none);
+    let doc = s2.store.as_ref().unwrap().load_doc::<crate::session::avatars::icons::Kept>("icons.json").unwrap();
+    assert!(doc.none.is_empty(), "one unanswered ask spoils the none ({:?})", doc.none);
+}
+
+#[test]
+fn switching_the_setting_off_forgets_every_icon_and_none() {
+    let mut s = sample_session("icons-forget2");
+    s.prefs.sender_icons = true;
+    s.want_icons(&["ana@contoso.example".into()]);
+    s.apply(Event::Fetched { url: "https://contoso.example/favicon.ico".into(), data: Some(ICON.to_vec()), error: None });
+    s.want_icons(&["no@nowhere.example".into()]);
+    run_chain(&mut s, &|_: &str| (None, Some("HTTP 404".into())));
+    assert!(s.icon("ana@contoso.example").is_some());
+    // Off: everything forgotten, the document on the disk too.
+    s.run("view.senderIcons", &json!({"on": false})).unwrap();
+    assert!(s.icon("ana@contoso.example").is_none());
+    let doc = s.store.as_ref().unwrap().load_doc::<crate::session::avatars::icons::Kept>("icons.json").unwrap();
+    assert!(doc.have.is_empty() && doc.none.is_empty(), "the disk's cache emptied ({doc:?})");
+    // On again: asked afresh, as if never known.
+    s.run("view.senderIcons", &json!({"on": true})).unwrap();
+    s.want_icons(&["ana@contoso.example".into()]);
+    assert_eq!(asked(&mut s), ["https://contoso.example/favicon.ico"]);
+    // Off again switches, even without "on" said: the toggle answers as it did.
+    s.run("view.senderIcons", &json!({})).unwrap();
+    assert!(!s.prefs.sender_icons);
+}

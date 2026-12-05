@@ -126,7 +126,7 @@ pub(crate) fn kept_from(kept: &Kept) -> Icons {
     }
     for (domain, when) in &kept.none {
         if let Some(domain) = valid_domain(domain) {
-            icons.known.insert(domain, Known::None { at: *when, disk: true });
+            icons.known.insert(domain, Known::None { at: *when, from: NoneFrom::Disk });
         }
     }
     icons
@@ -153,7 +153,7 @@ pub(crate) fn kept_of(icons: &Icons) -> Kept {
         .known
         .iter()
         .filter_map(|(d, k)| match k {
-            Known::None { at, .. } => Some((d, *at)),
+            Known::None { at, from } if *from != NoneFrom::Failed => Some((d, *at)),
             _ => None,
         })
         .collect();
@@ -167,8 +167,10 @@ pub(crate) fn kept_of(icons: &Icons) -> Kept {
 #[derive(Debug)]
 enum Known {
     /// The ask in the air, and the exact address it was asked of: an answer is matched to it
-    /// by that address, whatever host it sat on.
-    Asking { since: i64, stage: Stage, url: String },
+    /// by that address, whatever host it sat on. `failed` says an ask of the chain so far went
+    /// unanswered (offline, a DNS miss, the server ill): a "none" that ends such a chain is
+    /// this run's alone, never the disk's.
+    Asking { since: i64, stage: Stage, url: String, failed: bool },
     Have {
         bytes: Arc<[u8]>,
         /// When the bytes were read: in this run the ask's answer, off the disk what the
@@ -177,9 +179,25 @@ enum Known {
     },
     None {
         at: i64,
-        /// From the disk: kept against re-asking for [`NONE_FOR_DISK`], not [`NONE_FOR`].
-        disk: bool,
+        /// Where the "none" stands on (see [`NoneFrom`]): the disk's are asked again after
+        /// [`NONE_FOR_DISK`], the rest after [`NONE_FOR`].
+        from: NoneFrom,
     },
+}
+
+/// Where a domain's "none" stands on. Only one the servers themselves answered is kept on
+/// the disk: a body that was no picture, or their own "no such page" (`HTTP 4xx`). One that
+/// ends a chain of unanswered asks may only say this computer was offline or the site ill —
+/// asking again at the next launch is what would have happened without any cache.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum NoneFrom {
+    /// Every stage of the chain answered (maybe with "no such page"): the site's own none.
+    Answered,
+    /// An ask of the chain went unanswered or a server answered ill (`HTTP 5xx`, a network
+    /// error): this run's alone, never kept on the disk.
+    Failed,
+    /// Read off the disk at open, and kept on it again when the document is written.
+    Disk,
 }
 
 /// The sender's domain as it's kept: lower case, trimmed.
@@ -335,7 +353,7 @@ impl Session {
                 None => true,
                 Some(Known::Have { when, .. }) => now - *when >= HAVE_FOR,
                 Some(Known::Asking { since, .. }) => now - since >= ASKING_FOR,
-                Some(Known::None { at, disk }) => now - at >= if *disk { NONE_FOR_DISK } else { NONE_FOR },
+                Some(Known::None { at, from }) => now - at >= if *from == NoneFrom::Disk { NONE_FOR_DISK } else { NONE_FOR },
             };
             if !stale {
                 continue;
@@ -351,7 +369,7 @@ impl Session {
             self.icons.asked += 1;
             budget -= 1;
             let url = icon_url(&domain);
-            self.icons.known.insert(domain.clone(), Known::Asking { since: now, stage: Stage::Ico, url: url.clone() });
+            self.icons.known.insert(domain.clone(), Known::Asking { since: now, stage: Stage::Ico, url: url.clone(), failed: false });
             self.jobs.push(Job::FetchUrl { url });
             asking += 1;
         }
@@ -365,8 +383,8 @@ impl Session {
     pub(crate) fn icon_came(&mut self, url: &str, data: Option<&[u8]>, error: Option<&String>) {
         let now = self.clock.now;
         // Which ask in the air went to exactly this address.
-        let Some((domain, stage)) = self.icons.known.iter().find_map(|(domain, k)| match k {
-            Known::Asking { stage, url: asked, .. } if asked == url => Some((domain.clone(), *stage)),
+        let Some((domain, stage, failed_so_far)) = self.icons.known.iter().find_map(|(domain, k)| match k {
+            Known::Asking { stage, url: asked, failed, .. } if asked == url => Some((domain.clone(), *stage, *failed)),
             _ => None,
         }) else {
             return;
@@ -374,6 +392,12 @@ impl Session {
         if let Some(e) = error {
             log::info!("icon: {e}");
         }
+        // Did the servers answer this ask? Their own "no such page" (`HTTP 4xx`, or a redirect
+        // their site sends an ask of an icon to) is an answer; offline, a DNS miss and `HTTP
+        // 5xx` are not — a chain that ends through one of those is this run's none, never the
+        // disk's (the next launch asks again, as it would without any cache).
+        let said_no_page = error.is_some_and(|e| e.starts_with("HTTP 3") || e.starts_with("HTTP 4"));
+        let failed = failed_so_far || (error.is_some() && !said_no_page);
         // A page's answer is judged by the page's cap, an icon's by the icon's; and an answer
         // that is bytes but no picture (a wall for a 200) means none, for any stage.
         let cap = if stage == Stage::Page { PAGE_MAX } else { MAX_BYTES };
@@ -391,19 +415,25 @@ impl Session {
                 if let Some(icon) =
                     came.and_then(|d| mailcraft_mime::html_icon_links(&String::from_utf8_lossy(d)).into_iter().find_map(|h| page_icon_url(url, &h)))
                 {
-                    self.icons.known.insert(domain.clone(), Known::Asking { since: now, stage: Stage::Icon, url: icon.clone() });
+                    self.icons.known.insert(domain.clone(), Known::Asking { since: now, stage: Stage::Icon, url: icon.clone(), failed });
                     self.jobs.push(Job::FetchUrl { url: icon });
                 } else {
-                    self.after_the_page(now, url, domain);
+                    self.after_the_page(now, url, domain, failed);
                 }
             }
             (Stage::Ico, None) => {
                 // Nothing at the `.ico` address: the domain's own page read for one.
-                self.ask_page(now, Stage::Page, home_url(&domain), domain);
+                self.ask_page(now, Stage::Page, home_url(&domain), domain, failed);
             }
             (Stage::Icon | Stage::Www, None) => {
-                log::info!("icon: {domain}: none found (its .ico, page and www gave none)");
-                self.icons.known.insert(domain, Known::None { at: now, disk: false });
+                if failed {
+                    log::info!(
+                        "icon: {domain}: none for now (its .ico, page and www gave none, but an ask on the way went unanswered; asked again next launch)"
+                    );
+                } else {
+                    log::info!("icon: {domain}: none found (its .ico, page and www gave none)");
+                }
+                self.icons.known.insert(domain, Known::None { at: now, from: if failed { NoneFrom::Failed } else { NoneFrom::Answered } });
                 self.save_kept();
             }
         };
@@ -413,12 +443,18 @@ impl Session {
     /// After a page said no icon: the domain's `www.` asked once, whose host is the domain's
     /// own site still, unless the domain is already a `www` (the one asked then is the one it
     /// asked of) or the page the answer answered wasn't the domain's own root.
-    fn after_the_page(&mut self, now: i64, page_url: &str, domain: String) {
+    fn after_the_page(&mut self, now: i64, page_url: &str, domain: String, failed: bool) {
         if Some(&domain) == home_host(page_url).as_ref() && !domain.starts_with("www.") {
-            self.ask_page(now, Stage::Www, www_url(&domain), domain);
+            self.ask_page(now, Stage::Www, www_url(&domain), domain, failed);
         } else {
-            log::info!("icon: {domain}: none found (its page names none and its www gave none)");
-            self.icons.known.insert(domain, Known::None { at: now, disk: false });
+            if failed {
+                log::info!(
+                    "icon: {domain}: none for now (its page names none and its www gave none, but an ask on the way went unanswered; asked again next launch)"
+                );
+            } else {
+                log::info!("icon: {domain}: none found (its page names none and its www gave none)");
+            }
+            self.icons.known.insert(domain, Known::None { at: now, from: if failed { NoneFrom::Failed } else { NoneFrom::Answered } });
             self.save_kept();
         }
     }
@@ -435,8 +471,20 @@ impl Session {
     }
 
     /// The next ask put in the air, where it goes and what its answer is matched by.
-    fn ask_page(&mut self, now: i64, stage: Stage, url: String, domain: String) {
-        self.icons.known.insert(domain, Known::Asking { since: now, stage, url: url.clone() });
+    fn ask_page(&mut self, now: i64, stage: Stage, url: String, domain: String, failed: bool) {
+        self.icons.known.insert(domain, Known::Asking { since: now, stage, url: url.clone(), failed });
         self.jobs.push(Job::FetchUrl { url });
+    }
+
+    /// The setting off, or the cache wanted empty: every icon and none forgotten, this run's
+    /// and the disk's, so the next on starts asking afresh ([`view.senderIcons`]).
+    pub fn forget_icons(&mut self) {
+        self.icons = Icons::default();
+        if let Some(store) = &self.store
+            && let Err(e) = store.save_doc(ICONS_DOC, &Kept::default())
+        {
+            log::warn!("the domains' icons couldn't be saved: {e}");
+        }
+        self.icons.rev = self.icons.rev.wrapping_add(1);
     }
 }
