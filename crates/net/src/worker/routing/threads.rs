@@ -92,28 +92,52 @@ impl Pool {
     }
 
     pub(super) fn fetch_url(&mut self, url: String) {
+        self.fetch_url_with(|url, data, error, _| Event::Fetched { url, data, error }, MAX_PICTURE, url, None);
+    }
+
+    /// A sender's domain icon ask: its own cap (`max`, the stage's) and its answer through
+    /// [`Event::IconFetched`], with the address the answer came from after the redirects.
+    /// Nothing an icon ask reads is kept as a message picture. Every redirect stays on the
+    /// site of the ask ([`http::get_icon`]); a refused hop answers as the stage's "none".
+    pub(super) fn fetch_icon(&mut self, url: String, max: u32) {
+        let site = url.strip_prefix("https://").and_then(|r| r.split('/').next()).unwrap_or_default().to_string();
+        self.fetch_url_with(|url, data, error, final_url| Event::IconFetched { url, final_url, data, error }, max as usize, url, Some(site));
+    }
+
+    /// The asks of pictures and icons go on a thread of their own (one for both, in turn): the
+    /// network read never waits behind a sync, and the engine never waits for either. `site`,
+    /// when there is one, keeps every redirect on the sender's own server ([`fetch_icon`]).
+    fn fetch_url_with(&mut self, event: fn(String, Option<Vec<u8>>, Option<String>, String) -> Event, max: usize, url: String, site: Option<String>) {
         if self.fetcher.is_none() {
-            let (tx, rx) = mpsc::channel::<String>();
+            let (tx, rx) = mpsc::channel::<(String, usize, Option<String>)>();
             let sink = self.sink.clone();
             let spawned = std::thread::Builder::new().name("mail-pictures".into()).spawn(move || {
-                for url in rx {
-                    // A message's picture: from the internet only, never this computer's network.
-                    let r = crate::http::get_public(&url, MAX_PICTURE);
-                    let e = match r {
-                        Ok(resp) if resp.ok() => Event::Fetched { url, data: Some(resp.body), error: None },
-                        Ok(resp) => Event::Fetched { url, data: None, error: Some(format!("HTTP {}", resp.status)) },
-                        Err(e) => Event::Fetched { url, data: None, error: Some(e.to_string()) },
+                for (url, max, site) in rx {
+                    // From the internet only, never this computer's network.
+                    let e = match &site {
+                        None => match crate::http::get_public(&url, max) {
+                            Ok(resp) if resp.ok() => event(url.clone(), Some(resp.body), None, url.clone()),
+                            Ok(resp) => event(url.clone(), None, Some(format!("HTTP {}", resp.status)), url.clone()),
+                            Err(e) => event(url.clone(), None, Some(e.to_string()), url.clone()),
+                        },
+                        Some(site) => match crate::http::get_icon(&url, site, max) {
+                            Ok((resp, final_url)) if resp.ok() => event(url, Some(resp.body), None, final_url),
+                            Ok((resp, final_url)) => event(url, None, Some(format!("HTTP {}", resp.status)), final_url),
+                            Err(e) => event(url, None, Some(e.to_string()), String::new()),
+                        },
                     };
                     sink.emit(e);
                 }
             });
             match spawned {
                 Ok(_) => self.fetcher = Some(tx),
-                Err(e) => return self.sink.emit(Event::Fetched { url, data: None, error: Some(e.to_string()) }),
+                // Nothing is left waiting for an answer that never comes: an answer of no ask
+                // is dropped where it's noticed, and this one said its failure.
+                Err(e) => return self.sink.emit(event(url.clone(), None, Some(e.to_string()), url)),
             }
         }
         if let Some(tx) = &self.fetcher {
-            let _ = tx.send(url);
+            let _ = tx.send((url, max, site));
         }
     }
 

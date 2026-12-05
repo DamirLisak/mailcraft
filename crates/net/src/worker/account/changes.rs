@@ -166,6 +166,7 @@ impl Worker {
                 }
             }
             Job::FetchUrl { .. }
+            | Job::FetchIcon { .. }
             | Job::FetchCalendar { .. }
             | Job::Discover { .. }
             | Job::SignIn { .. }

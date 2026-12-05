@@ -145,6 +145,10 @@ pub enum Job {
     CancelTransfers { account: String },
     /// Download a picture a message links to (only after the user asked to see pictures).
     FetchUrl { url: String },
+    /// Ask a sender's own web server for their domain's icon (only once the user turned the
+    /// setting on): `max` bytes at most, answered by [`Event::IconFetched`] — never by
+    /// [`Event::Fetched`], so an icon ask's answer is never kept as a message picture.
+    FetchIcon { url: String, max: u32 },
     /// Read a calendar subscribed to by its link (issue #7), unless it's unchanged since the
     /// version named by `etag` / `modified`; answered by [`Event::CalendarFetched`].
     FetchCalendar { account: String, calendar: String, url: String, etag: String, modified: String },
@@ -412,6 +416,7 @@ impl Job {
             | Job::CompactDataFile { account, .. }
             | Job::CancelCompact { account } => account,
             Job::FetchUrl { .. }
+            | Job::FetchIcon { .. }
             | Job::ReadMessageFile { .. }
             | Job::InspectDataFile { .. }
             | Job::Discover { .. }

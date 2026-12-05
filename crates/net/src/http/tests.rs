@@ -445,3 +445,23 @@ fn redirects() {
     assert_eq!(send(&Request::post(&base, "text/plain", b"x".to_vec(), 100)).unwrap().status, 302);
     h.join().unwrap();
 }
+
+/// A sender's domain icon is asked of its own site only, from the internet only: no ask that
+/// names another site, or a computer that isn't on the internet (loopback, private, link-local)
+/// ever writes a request — the connection is refused before one is made.
+#[test]
+fn a_senders_icon_is_asked_of_its_site_from_the_internet_only() {
+    // Not the site asked: refused before anything is connected.
+    let e = get_icon("https://evil.example/favicon.ico", "site.example", 100).err().unwrap();
+    assert!(e.to_string().contains("not the site asked"), "{e}");
+    // A loopback address: never asked, whatever the site named.
+    for (url, site) in
+        [("https://127.0.0.1/favicon.ico", "127.0.0.1"), ("https://localhost/favicon.ico", "localhost"), ("https://[::1]/favicon.ico", "::1")]
+    {
+        let e = get_icon(url, site, 100).err().unwrap();
+        assert!(e.to_string().contains("only addresses on the internet"), "{url}: {e}");
+    }
+    // A private network address: the same.
+    let e = get_icon("https://192.168.1.10/favicon.ico", "192.168.1.10", 100).err().unwrap();
+    assert!(e.to_string().contains("only addresses on the internet"), "{e}");
+}

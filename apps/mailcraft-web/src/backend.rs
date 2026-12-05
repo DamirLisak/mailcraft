@@ -553,6 +553,22 @@ async fn fetch_url(sh: Rcs, url: String) {
     emit(&sh, e);
 }
 
+/// Ask a sender's own web server for their domain's icon: the stage's cap (`max`), its answer
+/// through [`Event::IconFetched`] — a message picture never asks, so nothing an icon ask reads
+/// is kept as one. The page reads no redirect a browser follows for it: the ask itself went to
+/// the sender's own server, the link an answer named was judged by the engine, and a server
+/// that redirects off its own site answers a page's reads with nothing to read (CORS).
+async fn fetch_icon(sh: Rcs, url: String, max: u32) {
+    use mailcraft_jmap::Http as _;
+    let r = Fetch.send(mailcraft_jmap::Request::get(&url, max as usize)).await;
+    let e = match r {
+        Ok(resp) if (200..300).contains(&resp.status) => Event::IconFetched { url: url.clone(), final_url: url, data: Some(resp.body), error: None },
+        Ok(resp) => Event::IconFetched { url: url.clone(), final_url: url, data: None, error: Some(format!("HTTP {}", resp.status)) },
+        Err(e) => Event::IconFetched { url: url.clone(), final_url: url, data: None, error: Some(e.to_string()) },
+    };
+    emit(&sh, e);
+}
+
 /// A calendar subscribed to by its link (issue #7), read by the page: only from servers that
 /// let web pages read their calendars (CORS); the desktop app reads any.
 async fn fetch_calendar(sh: Rcs, account: String, calendar: String, url: String) {
@@ -579,6 +595,7 @@ impl Backend for WebBackend {
         let sh = &self.shared;
         match job {
             Job::FetchUrl { url } => wasm_bindgen_futures::spawn_local(fetch_url(sh.clone(), url)),
+            Job::FetchIcon { url, max } => wasm_bindgen_futures::spawn_local(fetch_icon(sh.clone(), url, max)),
             Job::FetchCalendar { account, calendar, url, .. } => {
                 wasm_bindgen_futures::spawn_local(fetch_calendar(sh.clone(), account, calendar, url))
             }

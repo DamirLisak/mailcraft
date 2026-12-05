@@ -167,7 +167,7 @@ fn a_senders_website_icon_takes_the_place_of_their_initials() {
     struct RecordsAsks(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
     impl crate::Backend for RecordsAsks {
         fn submit(&mut self, job: mailcraft_engine::model::Job) {
-            if let mailcraft_engine::model::Job::FetchUrl { url } = job {
+            if let mailcraft_engine::model::Job::FetchIcon { url, .. } = job {
                 self.0.lock().unwrap().push(url);
             }
         }
@@ -217,7 +217,12 @@ fn a_senders_website_icon_takes_the_place_of_their_initials() {
 
     // The server's answer: the icon draws where the initials were, asked with the .ico a real
     // server sends.
-    a.session.apply(MailEvent::Fetched { url: "https://studio.example/favicon.ico".into(), data: Some(ico), error: None });
+    a.session.apply(MailEvent::IconFetched {
+        url: "https://studio.example/favicon.ico".into(),
+        final_url: "https://studio.example/favicon.ico".into(),
+        data: Some(ico),
+        error: None,
+    });
     for _ in 0..2 {
         frame(&ctx, &mut a, vec![]);
     }
@@ -236,7 +241,7 @@ fn a_senders_website_icon_takes_the_place_of_their_initials() {
         frame(&ctx, &mut a, vec![]);
     }
     assert!(a.session.icon("zoe@studio.example").is_none());
-    assert!(!a.session.take_jobs().iter().any(|j| matches!(j, mailcraft_engine::model::Job::FetchUrl { .. })), "no more asks");
+    assert!(!a.session.take_jobs().iter().any(|j| matches!(j, mailcraft_engine::model::Job::FetchIcon { .. })), "no more asks");
 }
 
 /// An SVG icon (what a page's `<link rel=icon>` most often names) draws where the sender's
@@ -249,7 +254,7 @@ fn an_svg_website_icon_draws_too() {
     struct Records(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
     impl crate::Backend for Records {
         fn submit(&mut self, job: mailcraft_engine::model::Job) {
-            if let mailcraft_engine::model::Job::FetchUrl { url } = job {
+            if let mailcraft_engine::model::Job::FetchIcon { url, .. } = job {
                 self.0.lock().unwrap().push(url);
             }
         }
@@ -267,10 +272,151 @@ fn an_svg_website_icon_draws_too() {
         frame(&ctx, &mut a, vec![]);
     }
     let _ = a.session.take_jobs(); // the .ico ask went out; the answer is the SVG
-    a.session.apply(MailEvent::Fetched { url: "https://studio.example/favicon.ico".into(), data: Some(svg), error: None });
+    a.session.apply(MailEvent::IconFetched {
+        url: "https://studio.example/favicon.ico".into(),
+        final_url: "https://studio.example/favicon.ico".into(),
+        data: Some(svg),
+        error: None,
+    });
     for _ in 0..2 {
         frame(&ctx, &mut a, vec![]);
     }
     let drawn = ctx.tex_manager().read().allocated().map(|(_, m)| m.name.clone()).filter(|n| n.starts_with("favicon:")).collect::<Vec<String>>();
     assert_eq!(drawn, ["favicon:studio.example"], "{drawn:?}");
+}
+
+/// An icon's texture is made for the bytes it's made from: the session may hand different
+/// bytes for the same domain (a fresh ask after the setting was off), and the texture is then
+/// made again — its size says which one drew. Bytes that pass the engine's picture check but
+/// read as nothing (`image` can't) leave no texture, and new bytes after them draw.
+#[test]
+fn an_icons_new_bytes_redraw_the_texture() {
+    let store_dir = scratch("people-icons-redraw");
+    let store = scratch_store(Store::open(&store_dir).unwrap());
+    sample::seed_if_empty(&store, NOW).unwrap();
+    struct Records(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+    impl crate::Backend for Records {
+        fn submit(&mut self, job: mailcraft_engine::model::Job) {
+            if let mailcraft_engine::model::Job::FetchIcon { url, .. } = job {
+                self.0.lock().unwrap().push(url);
+            }
+        }
+        fn poll(&mut self) -> Vec<MailEvent> {
+            vec![]
+        }
+    }
+    let asks: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+    let mut a = MailApp::new(Session::open(Some(store), Clock::new(NOW, 0)), Box::new(Records(asks.clone())), Box::new(NullServices(NOW)));
+    let ctx = egui::Context::default();
+    let png = |side: u32, shade: [u8; 4]| {
+        let mut bytes = Vec::new();
+        image::RgbaImage::from_pixel(side, side, image::Rgba(shade))
+            .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
+            .unwrap();
+        bytes
+    };
+    let drawn = |ctx: &egui::Context| {
+        ctx.tex_manager()
+            .read()
+            .allocated()
+            .map(|(_, m)| (m.name.clone(), m.size))
+            .filter(|(n, _)| n.starts_with("favicon:"))
+            .collect::<Vec<(String, [usize; 2])>>()
+    };
+    let answer = |a: &mut MailApp, ctx: &egui::Context, data: Vec<u8>| {
+        a.session.apply(MailEvent::IconFetched {
+            url: "https://studio.example/favicon.ico".into(),
+            final_url: "https://studio.example/favicon.ico".into(),
+            data: Some(data),
+            error: None,
+        });
+        for _ in 0..2 {
+            frame(ctx, a, vec![]);
+        }
+    };
+    // Bytes that pass the engine's picture check (a PNG's opening) but read as nothing: no
+    // texture, and none for the run's rest of this ask.
+    a.run("view.senderIcons", json!({"on": true}));
+    for _ in 0..2 {
+        frame(&ctx, &mut a, vec![]);
+    }
+    answer(&mut a, &ctx, [b'P', b'N', b'G', 0, b'j', b'u', b'n', b'k'].to_vec());
+    assert!(drawn(&ctx).is_empty(), "{:?}", drawn(&ctx));
+    // The setting off and on: a fresh ask, new bytes, and the texture drawn where none was.
+    a.run("view.senderIcons", json!({"on": false}));
+    a.run("view.senderIcons", json!({"on": true}));
+    for _ in 0..2 {
+        frame(&ctx, &mut a, vec![]);
+    }
+    answer(&mut a, &ctx, png(16, [200, 40, 40, 255]));
+    assert_eq!(drawn(&ctx), [("favicon:studio.example".to_string(), [16, 16])], "{:?}", drawn(&ctx));
+    // New bytes again: made again, the new one in the row, not the first one kept.
+    a.run("view.senderIcons", json!({"on": false}));
+    a.run("view.senderIcons", json!({"on": true}));
+    for _ in 0..2 {
+        frame(&ctx, &mut a, vec![]);
+    }
+    answer(&mut a, &ctx, png(20, [40, 120, 200, 255]));
+    assert_eq!(drawn(&ctx), [("favicon:studio.example".to_string(), [20, 20])], "{:?}", drawn(&ctx));
+}
+
+/// An SVG that can't be read — no size, or none a renderer accepts — leaves no texture and no
+/// panic; the drawing falls back to the initials of itself.
+#[test]
+fn a_malformed_svg_website_icon_draws_nothing() {
+    let store_dir = scratch("people-icons-svg-bad");
+    let store = scratch_store(Store::open(&store_dir).unwrap());
+    sample::seed_if_empty(&store, NOW).unwrap();
+    struct Records(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+    impl crate::Backend for Records {
+        fn submit(&mut self, job: mailcraft_engine::model::Job) {
+            if let mailcraft_engine::model::Job::FetchIcon { url, .. } = job {
+                self.0.lock().unwrap().push(url);
+            }
+        }
+        fn poll(&mut self) -> Vec<MailEvent> {
+            vec![]
+        }
+    }
+    let asks: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+    let mut a = MailApp::new(Session::open(Some(store), Clock::new(NOW, 0)), Box::new(Records(asks.clone())), Box::new(NullServices(NOW)));
+    let ctx = egui::Context::default();
+    a.run("view.senderIcons", json!({"on": true}));
+    for _ in 0..2 {
+        frame(&ctx, &mut a, vec![]);
+    }
+    let _ = a.session.take_jobs();
+    let drawn = |ctx: &egui::Context| {
+        ctx.tex_manager()
+            .read()
+            .allocated()
+            .map(|(_, m)| (m.name.clone(), m.size))
+            .filter(|(n, _)| n.starts_with("favicon:"))
+            .map(|(_, s)| s)
+            .collect::<Vec<[usize; 2]>>()
+    };
+    let answer = |a: &mut MailApp, ctx: &egui::Context, data: &[u8]| {
+        a.session.apply(MailEvent::IconFetched {
+            url: "https://studio.example/favicon.ico".into(),
+            final_url: "https://studio.example/favicon.ico".into(),
+            data: Some(data.to_vec()),
+            error: None,
+        });
+        for _ in 0..2 {
+            frame(ctx, a, vec![]);
+        }
+    };
+    // An SVG whose tags don't close: read as nothing, no texture made of it.
+    answer(&mut a, &ctx, b"<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"8\" height=\"8\"");
+    assert!(drawn(&ctx).is_empty(), "{:?}", drawn(&ctx));
+    // A zero square: the renderer's own default square stands in for it, never a zero texture
+    // that the painter would divide by.
+    answer(&mut a, &ctx, b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"0\" height=\"0\"><rect width=\"8\" height=\"8\" fill=\"#0a5\"/></svg>");
+    let sizes = drawn(&ctx);
+    assert!(sizes.iter().all(|[w, h]| *w > 0 && *h > 0), "{sizes:?}");
+    // An SVG that says a vast size with no viewBox: drawn at the list's own square, not the
+    // SVG's own (nothing the size of a poster is ever made of one).
+    answer(&mut a, &ctx, b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"999999\" height=\"999999\"><rect width=\"999999\" height=\"999999\" fill=\"#0a5\"/></svg>");
+    let sizes = drawn(&ctx);
+    assert!(sizes.iter().all(|[w, h]| *w < 100 && *h < 100), "{sizes:?}");
 }

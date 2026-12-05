@@ -298,6 +298,32 @@ fn send_to(req: &Request, public_only: bool) -> Result<Response> {
     follow(req, |req, url| exchange(&mut connect(url, public_only)?, req, url))
 }
 
+/// GET from the internet only ([`stream::tcp_public`]), kept on one site: the icon ask a
+/// sender's own server is given. Every redirect must stay on the site the ask went to (`site`,
+/// a plain host name) and on HTTPS — an escape to another site, a port, a private address or
+/// plain HTTP refuses the ask whole, as the privacy boundary the icon setting promises. The
+/// answer comes with the address it was read from, after the redirects.
+pub fn get_icon(url: &str, site: &str, max: usize) -> Result<(Response, String)> {
+    let first = Url::parse(url)?;
+    if first.host != site.to_ascii_lowercase() {
+        return Err(NetError::Protocol(format!("not the site asked: {url}")));
+    }
+    let mut url = first;
+    for _ in 0..=MAX_REDIRECTS {
+        let resp = exchange(&mut connect(&url, true)?, &Request::get(&(url.origin() + &url.path), max), &url)?;
+        let Some(next) = next_hop(&url, &resp)? else {
+            return Ok((resp, url.origin() + &url.path));
+        };
+        // The hop itself judged: https only, the same site only, plain host only. A refused
+        // hop ends the ask (the stage's "none"), never a wider fetch.
+        if !next.https || next.port != default_port(true) || next.host.contains(':') || !same_site(&url.host, &next.host) {
+            return Err(NetError::Protocol(format!("a senders' icon is asked of {site} alone, not {}", next.host)));
+        }
+        url = next;
+    }
+    Err(NetError::Protocol("too many redirects".into()))
+}
+
 pub fn get(url: &str, max: usize) -> Result<Response> {
     send(&Request::get(url, max))
 }

@@ -156,6 +156,7 @@ pub(super) async fn job(sh: &Rcs, id: &str, j: Job) {
         | Job::StopSearch
         | Job::Remove { .. }
         | Job::FetchUrl { .. }
+        | Job::FetchIcon { .. }
         | Job::FetchCalendar { .. }
         | Job::Discover { .. }
         | Job::SignIn { .. }

@@ -209,12 +209,17 @@ impl Session {
                 };
             }
             Event::Fetched { url, data, error } => {
-                self.icon_came(&url, data.as_deref(), error.as_ref());
                 let p = match (data, error) {
                     (Some(d), _) => Picture::Ready(Arc::new(d)),
                     (None, e) => Picture::Failed(e.unwrap_or_default()),
                 };
                 self.pictures.insert(url, p);
+            }
+            Event::IconFetched { url, final_url, data, error } => {
+                // A sender's domain icon ask ([`Job::FetchIcon`]): its answer goes to the
+                // icons' own path alone — never kept as a message picture, and the page's
+                // links read from the address the answer came from after the redirects.
+                self.icon_came(&url, &final_url, data.as_deref(), error.as_ref());
             }
             Event::DraftSaved { account, message_id, error } => self.draft_saved(&account, &message_id, error),
             Event::Notice { account, message } => {

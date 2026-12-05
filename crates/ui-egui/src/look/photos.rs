@@ -63,9 +63,10 @@ fn svg_pixels(b: &[u8], max: u32) -> Option<(egui::ColorImage, egui::TextureOpti
 #[derive(Default)]
 struct Kept {
     textures: HashMap<String, (Arc<[u8]>, Option<egui::TextureHandle>)>,
-    /// The domains' icons drawn, by domain (`None`: it couldn't be read, not tried again
-    /// every frame).
-    favicons: HashMap<String, Option<egui::TextureHandle>>,
+    /// The domains' icons drawn, by domain: the bytes each texture was made from (to tell
+    /// when the session's icon changed) and the picture (`None`: it couldn't be read; new
+    /// bytes are tried again).
+    favicons: HashMap<String, (Arc<[u8]>, Option<egui::TextureHandle>)>,
     shown: Vec<String>,
     /// The senders whose row showed no photo: the session asks after their domains' icons
     /// ([`take_icon_senders`]).
@@ -150,10 +151,14 @@ fn photo_texture(k: &mut Kept, ui: &Ui, email: &str, photo: &Arc<[u8]>) -> Optio
     k.textures.get(&key).and_then(|(_, t)| t.clone())
 }
 
-/// A domain's icon as a picture, made once per domain.
+/// A domain's icon as a picture, made once for the bytes it's made from — the session may hand
+/// different bytes for the same domain (its icon re-read, or the linked icon after the page),
+/// and the texture then made again from the new ones; one that couldn't be read is tried
+/// again on new bytes, not stuck failed for the run.
 fn favicon_texture(k: &mut Kept, ui: &Ui, email: &str, icon: &Arc<[u8]>) -> Option<egui::TextureHandle> {
     let domain = mailcraft_engine::domain_of(email)?;
-    if !k.favicons.contains_key(&domain) {
+    let fresh = k.favicons.get(&domain).is_some_and(|(made_of, _)| Arc::ptr_eq(made_of, icon));
+    if !fresh {
         if k.favicons.len() >= MAX_FAVICONS {
             k.favicons.clear();
         }
@@ -164,9 +169,9 @@ fn favicon_texture(k: &mut Kept, ui: &Ui, email: &str, icon: &Arc<[u8]>) -> Opti
         let tex = drawn.map(|(image, filter)| {
             ui.ctx().load_texture(format!("favicon:{domain}"), image, egui::TextureOptions { magnification: egui::TextureFilter::Linear, ..filter })
         });
-        k.favicons.insert(domain.clone(), tex);
+        k.favicons.insert(domain.clone(), (icon.clone(), tex));
     }
-    k.favicons.get(&domain).cloned().flatten()
+    k.favicons.get(&domain).and_then(|(_, t)| t.clone())
 }
 
 /// A photo in a circle: the middle of one that isn't square, as much as fills it.

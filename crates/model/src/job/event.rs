@@ -91,6 +91,16 @@ pub enum Event {
         data: Option<Vec<u8>>,
         error: Option<String>,
     },
+    /// What a sender's domain icon ask ([`Job::FetchIcon`]) read: the bytes (`data`) as they
+    /// answer at `url`, or why they couldn't be fetched; `final_url` the address the answer
+    /// came from once the server's redirects were followed. Only the icons' own path takes
+    /// this: a message picture never asks.
+    IconFetched {
+        url: String,
+        final_url: String,
+        data: Option<Vec<u8>>,
+        error: Option<String>,
+    },
     /// What [`Job::FetchCalendar`] read: the calendar (`ics`) with the version the server named,
     /// unchanged since the one asked about, or why it couldn't be read.
     CalendarFetched {
