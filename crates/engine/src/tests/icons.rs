@@ -98,30 +98,47 @@ fn each_domain_is_asked_once_of_its_own_server() {
     assert_eq!(s.icon("sam@prizes.example").as_deref(), Some(ICON));
     s.want_icons(&["sam@prizes.example".into(), "ana@contoso.example".into()]);
     assert!(asked(&mut s).is_empty());
-    // A page with no icon link (or no page: an error) is a "none", kept for hours, not asked
-    // and asked again; then asked again once the hours are gone.
+    // A page with no icon link (or no page: an error) sends the domain's `www.` asked once
+    // — where sites whose root serves a wall (a challenge page dressed as a 200) keep their
+    // icon — and "none" after that, kept for hours, not asked and asked again.
     s.want_icons(&["no@plain.example".into()]);
     let _ = asked(&mut s); // the .ico
-    s.apply(Event::Fetched { url: "https://plain.example/favicon.ico".into(), data: None, error: Some("HTTP 404".into()) });
-    let _ = asked(&mut s); // the page
+    s.apply(Event::Fetched {
+        url: "https://plain.example/favicon.ico".into(),
+        data: Some(b"<html>a wall, served as a 200</html>".to_vec()),
+        error: None,
+    });
+    assert_eq!(asked(&mut s), ["https://plain.example/"], "a 200 of HTML is no icon: the page read");
     s.apply(Event::Fetched { url: "https://plain.example/".into(), data: Some(b"<html><body>no icons here</body></html>".to_vec()), error: None });
-    assert!(asked(&mut s).is_empty(), "no link named, nothing more asked");
+    assert_eq!(asked(&mut s), ["https://www.plain.example/favicon.ico"], "the www asked last");
+    s.apply(Event::Fetched { url: "https://www.plain.example/favicon.ico".into(), data: None, error: Some("HTTP 404".into()) });
+    assert!(asked(&mut s).is_empty(), "none stands, nothing more asked");
     s.want_icons(&["no@plain.example".into()]);
-    assert!(asked(&mut s).is_empty());
+    assert!(asked(&mut s).is_empty(), "kept for the hours");
     s.clock.now += 7 * 3600;
     // (prizes.example has its icon now: not asked again, however long passes.)
     s.clock.now += 7 * 3600;
     s.want_icons(&["no@plain.example".into(), "sam@prizes.example".into()]);
     assert_eq!(asked(&mut s), ["https://plain.example/favicon.ico"]);
     // The page's own bytes are never an icon, whatever they look like: only what the page
-    // names is. And the icon address it names stays on that site: another host's is dropped.
+    // names is. The icon address it names is asked where it stands, as a browser reads the
+    // page — the author of the page says where their icon lives (a company's CDN, or the
+    // host its own redirect went to).
     s.want_icons(&["off@elsewhere.example".into()]);
     let _ = asked(&mut s);
     s.apply(Event::Fetched { url: "https://elsewhere.example/favicon.ico".into(), data: None, error: Some("HTTP 404".into()) });
     let _ = asked(&mut s);
-    let page = r#"<link rel="icon" href="https://icons-r-us.example/pick/elsewhere.example">"#;
+    let page = r#"<link rel="icon" href="https://cdn.elsewhere.example/pick/icon.svg">"#;
     s.apply(Event::Fetched { url: "https://elsewhere.example/".into(), data: Some(page.as_bytes().to_vec()), error: None });
-    assert!(asked(&mut s).is_empty(), "an icon service's address is never asked");
+    assert_eq!(asked(&mut s), ["https://cdn.elsewhere.example/pick/icon.svg"]);
+    // A domain that is already a www asks its own .ico last, not itself once more.
+    s.clock.now += 7 * 3600;
+    s.want_icons(&["x@www.dotted.example".into()]);
+    let _ = asked(&mut s);
+    s.apply(Event::Fetched { url: "https://www.dotted.example/favicon.ico".into(), data: None, error: Some("HTTP 404".into()) });
+    let _ = asked(&mut s);
+    s.apply(Event::Fetched { url: "https://www.dotted.example/".into(), data: Some(b"<html></html>".to_vec()), error: None });
+    assert!(asked(&mut s).is_empty(), "a www asks no www of itself");
     // A same-site subdomain (the www of it) is the sender's own site still.
     s.want_icons(&["www@w.example".into()]);
     let _ = asked(&mut s);
@@ -143,24 +160,24 @@ fn each_domain_is_asked_once_of_its_own_server() {
     assert!(asked(&mut s).is_empty());
 }
 
-/// The icon address a page named, joined to the page it named it on: https only, on that
-/// site or a host under it, nothing overlong or strange. Anything else — http, another
-/// server's, a bare path, an overlong one — asks no one.
+/// The icon address a page named, joined to the page it named it on: https only, on a plain
+/// host, nothing overlong or strange. Where the page points is asked — a company's CDN, or
+/// the host its own redirect went to, is who its author has the address for; never asked is
+/// plain http, a bare path, an overlong one, or anything no plain host stands under.
 #[test]
-fn a_pages_icon_address_stays_on_the_pages_own_site() {
+fn a_pages_icon_address_is_asked_https_whole_only() {
     let page = "https://site.example/";
     let on = |href: &str| crate::session::avatars::icons::page_icon_url(page, href);
     assert_eq!(on("/img/f.png").as_deref(), Some("https://site.example/img/f.png"));
     assert_eq!(on("//cdn.site.example/f.png").as_deref(), Some("https://cdn.site.example/f.png"));
     assert_eq!(on("https://site.example/f.png?x=1").as_deref(), Some("https://site.example/f.png?x=1"));
+    assert_eq!(on("https://cdn.other.example/f.png").as_deref(), Some("https://cdn.other.example/f.png"));
     // A query that names another address asks that other server nothing: the request stays on
-    // the page's own host, which is what the host check is for.
+    // the href's own host.
     assert_eq!(on("https://site.example/f.png?next=https://other.example").as_deref(), Some("https://site.example/f.png?next=https://other.example"));
     for none in [
         "http://site.example/f.png",                           // never plain http
-        "https://other.example/f.png",                         // another site's (an icon service's would be one)
-        "https://evilsite.example/f.png",                      // not a host under it, though it ends with it
-        "favicon.png",                                         // a path on its own: where it lands is no plain rule
+        "favicon.png",                                         // a path on its own: no plain rule puts it anywhere
         &format!("https://site.example/{}", "x".repeat(3000)), // overlong
         "https://site.example:8443/f.png",                     // a port isn't a plain address
         "",
@@ -188,7 +205,8 @@ fn a_page_too_big_to_read_gives_no_icon_link() {
     let mut page = b"<link rel=icon href=/f.png>".to_vec();
     page.extend(std::iter::repeat_n(b'x', crate::session::avatars::icons::PAGE_MAX));
     s.apply(Event::Fetched { url: "https://page.example/".into(), data: Some(page), error: None });
-    assert!(asked(&mut s).is_empty(), "no link read out of a page past its cap");
+    assert_eq!(asked(&mut s), ["https://www.page.example/favicon.ico"], "the page's link never read, the www asked");
+    s.apply(Event::Fetched { url: "https://www.page.example/favicon.ico".into(), data: None, error: Some("HTTP 404".into()) });
     assert!(s.icon("big@page.example").is_none());
 }
 

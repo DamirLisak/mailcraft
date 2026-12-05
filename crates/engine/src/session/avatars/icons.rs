@@ -4,15 +4,19 @@
 //! `favicon.ico` address, asked ([`Job::FetchUrl`]) only once the user turned the setting on.
 //! Asking tells that server that this computer receives its mail, so these guardrails hold:
 //! off until the user turns `view.senderIcons` on and, off, nothing is ever asked; never for a
-//! blocked sender, and the mail list never notes mail in Junk; only the sender's own web server
-//! from a plain host name ([`icon_url`]), never an icon service's. When the server has no
-//! `favicon.ico` (as many don't, naming their icon in the page's `<link rel=icon>` instead),
-//! the domain's own page ([`home_url`]) is read for that link, and the icon address it names
-//! ([`page_icon_url`]) is asked of that same site — the domain itself or a host under it, https,
-//! nothing longer than a plain address is. At most [`MAX_ASKING`] asked at once and
-//! [`MAX_TOTAL`] over a run; one attempt per domain at a time, a "none" kept for hours. Kept in
-//! memory only, as the people's photos ([`photos`]) are; drawn by the mail list, whose avatar
-//! falls back to the initials circle without one.
+//! blocked sender, and the mail list never notes mail in Junk; at most [`MAX_ASKING`] asked at
+//! once and [`MAX_TOTAL`] over a run; one attempt per domain at a time, a "none" kept for hours.
+//! An ask that is answered with no icon (404, an error, a wall dressed as a 200) moves the
+//! domain on, and no more than one ask of each kind stands at a time: the `.ico` at the domain,
+//! then the domain's own page ([`home_url`]) read for the icon its `<link rel=icon>` names, then
+//! the `.ico` at `www.` (where sites whose root serves a wall keep their icon). The address the
+//! page's link names is asked where it stands, as a browser reads it — the page itself was only
+//! fetched of the sender's own server, and what its author points at is who MailCraft asks;
+//! MailCraft never builds an icon service's address itself. Every answer is taken as an icon
+//! only when it answers as one ([`picture_like`], read from its own bytes); a wall is "none",
+//! never kept for the list to draw. Kept in memory only, as the people's photos ([`photos`]) are;
+//! drawn by the mail list, whose avatar falls back to the initials circle without one; an SVG an
+//! icon turns out to be is the mail list's to draw (crates/ui-egui/src/look/photos.rs).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -34,13 +38,15 @@ const MAX_BYTES: usize = 128 * 1024;
 /// The largest page read for an icon link — pages are bigger than icons, and one that says
 /// more than this is no page to read.
 pub(crate) const PAGE_MAX: usize = 1024 * 1024;
-/// The kinds of ask a domain can be in the middle of: the `.ico`, the page that names an icon
-/// where the `.ico` said none, or the icon that page named.
+/// The kinds of ask a domain can be in the middle of: the `.ico` at the domain, its page read
+/// for a link, the icon that link named, or the `.ico` at `www.` — what sites keep when their
+/// root serves a wall (LinkedIn's root serves one) instead of the icon.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Stage {
     Ico,
     Page,
     Icon,
+    Www,
 }
 
 /// What's known of each domain's icon, by the domain in lower case.
@@ -55,9 +61,17 @@ pub struct Icons {
 
 #[derive(Debug)]
 enum Known {
-    Asking { since: i64, stage: Stage },
+    /// The ask in the air, and the exact address it was asked of: an answer is matched to it
+    /// by that address, whatever host it sat on.
+    Asking {
+        since: i64,
+        stage: Stage,
+        url: String,
+    },
     Have(Arc<[u8]>),
-    None { at: i64 },
+    None {
+        at: i64,
+    },
 }
 
 /// The sender's domain as it's kept: lower case, trimmed.
@@ -94,9 +108,12 @@ pub fn valid_domain(domain: &str) -> Option<String> {
 }
 
 /// The web address asked for a domain's own icon: `https://{domain}/favicon.ico`, the address
-/// a browser would try. When the server says none there, its own page is read for one:
-/// [`home_url`], then the icon address the page's `<link rel=icon>` names ([`html_icon_links`]),
-/// which stays on that server (a subdomain of the domain counts as one site's).
+/// a browser would try. When the server says none there, its own page ([`home_url`]) is read
+/// for the icon its `<link rel=icon>` names ([`html_icon_links`]) — where the page says its
+/// icon lives, as a browser reads it (a site's icon is often on the CDN the page names, or
+/// reached by the server's own redirect), and the address the page answers to is only ever
+/// asked once per domain at a time, https, never built from a guess. A domain whose root
+/// serves a wall instead of its icon has its `www.` ([`www_url`]) asked at last.
 pub fn icon_url(domain: &str) -> String {
     format!("https://{domain}/favicon.ico")
 }
@@ -106,14 +123,20 @@ pub(crate) fn home_url(domain: &str) -> String {
     format!("https://{domain}/")
 }
 
+/// The address asked last, when all before gave none: the `www.` of the domain — its own site
+/// still, and where sites whose root answers a challenge keep their icon.
+pub(crate) fn www_url(domain: &str) -> String {
+    format!("https://www.{domain}/favicon.ico")
+}
+
 /// The domain the home page at `url` was read for: only ones [`home_url`] makes say it.
 pub(crate) fn home_host(url: &str) -> Option<String> {
     url.strip_prefix("https://").and_then(|rest| rest.strip_suffix('/')).and_then(valid_domain)
 }
 
-/// The icon address a page at `url` named, joined there, asked of that site or no one: its host
-/// must be `domain` itself or under it (`www.`), the address https, and none too long — what the
-/// page names is input from the network, taken as a plain address and nothing more.
+/// The icon address a page at `url` named, joined there, asked where the page said or no one:
+/// https, on a plain host, and none too long — what the page names is input from the network,
+/// taken as a plain address and nothing more.
 pub(crate) fn page_icon_url(page_url: &str, href: &str) -> Option<String> {
     let domain = home_host(page_url)?;
     let joined = if let Some(rest) = href.strip_prefix("https://") {
@@ -129,7 +152,7 @@ pub(crate) fn page_icon_url(page_url: &str, href: &str) -> Option<String> {
     if joined.len() > 2048 {
         return None;
     }
-    host_of(&joined).filter(|host| host == &domain || host.ends_with(&format!(".{domain}"))).map(|_| joined)
+    host_of(&joined).map(|_| joined)
 }
 
 /// The https host of an address (`https://www.site.example/a` is `www.site.example`).
@@ -139,9 +162,32 @@ fn host_of(url: &str) -> Option<String> {
     valid_domain(rest.get(..end)?)
 }
 
-/// The domain a favicon URL was asked of: only ones this module makes ([`icon_url`]) say it.
-fn favicon_host(url: &str) -> Option<String> {
-    url.strip_prefix("https://")?.strip_suffix("/favicon.ico").and_then(valid_domain)
+/// Whether bytes answer as a picture a list can draw: SVG, PNG, GIF, JPEG, BMP, WebP or a
+/// Windows .ico, read from the bytes' own start, whatever the server called them. Anything
+/// else — a bot wall's page, an error dressed as a 200 — is taken to mean the server said
+/// none, so the ask moves on instead of the list holding garbage it can't draw.
+fn picture_like(b: &[u8]) -> bool {
+    if b.len() < 4 {
+        return false;
+    }
+    // A text format first: SVG, by its own tag, however much whitespace or a byte-order mark
+    // a server put first.
+    let text = |n: usize| {
+        std::str::from_utf8(&b[..b.len().min(n)]).ok().is_some_and(|t| {
+            t.trim_start_matches('\u{feff}').trim_start().starts_with("<svg") || t.trim_start_matches('\u{feff}').trim_start().starts_with("<?xml")
+        })
+    };
+    if text(256) {
+        return true;
+    }
+    let starts = |m: &[u8]| b.starts_with(m);
+    starts(b"\x89PNG")
+        || starts(b"GIF8")
+        || starts(b"\xFF\xD8\xFF")
+        || starts(b"BM")
+        || (starts(b"RIFF") && b.get(8..12) == Some(b"WEBP"))
+        // A Windows .ico: reserved 0, type 1, image count.
+        || (starts(&[0, 0, 1, 0]) && b[2] <= 4)
 }
 
 impl Session {
@@ -196,71 +242,77 @@ impl Session {
             }
             self.icons.asked += 1;
             budget -= 1;
-            self.icons.known.insert(domain.clone(), Known::Asking { since: now, stage: Stage::Ico });
-            self.jobs.push(Job::FetchUrl { url: icon_url(&domain) });
+            let url = icon_url(&domain);
+            self.icons.known.insert(domain.clone(), Known::Asking { since: now, stage: Stage::Ico, url: url.clone() });
+            self.jobs.push(Job::FetchUrl { url });
             asking += 1;
         }
     }
 
-    /// What the sender's server said; only what was asked for is kept, and only addresses this
-    /// module asks about are noticed. An icon's absence at the `.ico` address sends the domain
-    /// on to read its own page for one; a page's icon address is asked of that same site.
+    /// What a server answered an ask; only what was asked for is kept, and only answers to
+    /// asks this module has in the air are noticed, by the exact address they went to. An
+    /// answer of no icon (404, an error, a wall dressed as a 200) sends the domain on: to its
+    /// page for the icon link it names, and from no such link to its `www.`, before "none"
+    /// stands for the hours.
     pub(crate) fn icon_came(&mut self, url: &str, data: Option<&[u8]>, error: Option<&String>) {
         let now = self.clock.now;
-        // Which ask the answer answers: the `.ico` (its address says the domain, and only
-        // while that domain's ask is in the air), the page read for a link (only while that
-        // page is the one asked for), or the page's own icon address (only while a domain
-        // waits for it).
-        let stage_of = |s: &Session, url: &str| -> Option<(String, Stage)> {
-            if let Some(domain) = favicon_host(url) {
-                return matches!(s.icons.known.get(&domain), Some(Known::Asking { stage: Stage::Ico, .. })).then_some((domain, Stage::Ico));
-            }
-            if let Some(domain) = home_host(url) {
-                return matches!(s.icons.known.get(&domain), Some(Known::Asking { stage: Stage::Page, .. })).then_some((domain, Stage::Page));
-            }
-            let host = host_of(url)?;
-            s.icons.known.iter().find_map(|(domain, k)| {
-                let on_site = host == *domain || host.ends_with(&format!(".{domain}"));
-                matches!(k, Known::Asking { stage: Stage::Icon, .. }).then(|| domain.clone()).filter(|_| on_site).map(|d| (d, Stage::Icon))
-            })
+        // Which ask in the air went to exactly this address.
+        let Some((domain, stage)) = self.icons.known.iter().find_map(|(domain, k)| match k {
+            Known::Asking { stage, url: asked, .. } if asked == url => Some((domain.clone(), *stage)),
+            _ => None,
+        }) else {
+            return;
         };
-        let Some((domain, stage)) = stage_of(self, url) else { return };
         if let Some(e) = error {
             log::info!("icon: {e}");
         }
-        // A page's answer is judged by the page's cap, an icon's by the icon's.
+        // A page's answer is judged by the page's cap, an icon's by the icon's; and an answer
+        // that is bytes but no picture (a wall for a 200) means none, for any stage.
         let cap = if stage == Stage::Page { PAGE_MAX } else { MAX_BYTES };
-        let came = data.filter(|d| !d.is_empty() && d.len() <= cap);
+        let came = data.filter(|d| !d.is_empty() && d.len() <= cap).filter(|d| stage == Stage::Page || picture_like(d));
         // The page's own bytes are never an icon: only its `<link rel=icon>` says the icon.
-        let next = match (stage, came) {
-            (Stage::Ico, Some(d)) => Known::Have(d.into()),
-            (Stage::Icon, Some(d)) => Known::Have(d.into()),
+        match (stage, came) {
+            (Stage::Ico | Stage::Icon | Stage::Www, Some(d)) => {
+                self.icons.known.insert(domain, Known::Have(d.into()));
+            }
             (Stage::Page, _) => {
-                // The page read: the first icon address it names that stays on that site is
-                // asked of it; none said, the domain keeps no icon.
-                if let Some(href) = match came {
-                    Some(d) => mailcraft_mime::html_icon_links(&String::from_utf8_lossy(d)).into_iter().find(|h| page_icon_url(url, h).is_some()),
-                    None => None,
-                } {
-                    self.icons.known.insert(domain.clone(), Known::Asking { since: now, stage: Stage::Icon });
-                    if let Some(icon) = page_icon_url(url, &href) {
-                        self.jobs.push(Job::FetchUrl { url: icon });
-                        self.icons.rev = self.icons.rev.wrapping_add(1);
-                        return;
-                    }
+                // The page read: the first icon address it names that joins is asked where it
+                // stands; none said, the domain's `www.` read last (a site whose root serves
+                // a wall keeps its icon beside its www), and none after that.
+                if let Some(icon) =
+                    came.and_then(|d| mailcraft_mime::html_icon_links(&String::from_utf8_lossy(d)).into_iter().find_map(|h| page_icon_url(url, &h)))
+                {
+                    self.icons.known.insert(domain.clone(), Known::Asking { since: now, stage: Stage::Icon, url: icon.clone() });
+                    self.jobs.push(Job::FetchUrl { url: icon });
+                } else {
+                    self.after_the_page(now, url, domain);
                 }
-                Known::None { at: now }
             }
             (Stage::Ico, None) => {
                 // Nothing at the `.ico` address: the domain's own page read for one.
-                self.icons.known.insert(domain.clone(), Known::Asking { since: now, stage: Stage::Page });
-                self.jobs.push(Job::FetchUrl { url: home_url(&domain) });
-                self.icons.rev = self.icons.rev.wrapping_add(1);
-                return;
+                self.ask_page(now, Stage::Page, home_url(&domain), domain);
             }
-            (Stage::Icon, None) => Known::None { at: now },
+            (Stage::Icon | Stage::Www, None) => {
+                self.icons.known.insert(domain, Known::None { at: now });
+            }
         };
-        self.icons.known.insert(domain, next);
         self.icons.rev = self.icons.rev.wrapping_add(1);
+    }
+
+    /// After a page said no icon: the domain's `www.` asked once, whose host is the domain's
+    /// own site still, unless the domain is already a `www` (the one asked then is the one it
+    /// asked of) or the page the answer answered wasn't the domain's own root.
+    fn after_the_page(&mut self, now: i64, page_url: &str, domain: String) {
+        if Some(&domain) == home_host(page_url).as_ref() && !domain.starts_with("www.") {
+            self.ask_page(now, Stage::Www, www_url(&domain), domain);
+        } else {
+            self.icons.known.insert(domain, Known::None { at: now });
+        }
+    }
+
+    /// The next ask put in the air, where it goes and what its answer is matched by.
+    fn ask_page(&mut self, now: i64, stage: Stage, url: String, domain: String) {
+        self.icons.known.insert(domain, Known::Asking { since: now, stage, url: url.clone() });
+        self.jobs.push(Job::FetchUrl { url });
     }
 }
