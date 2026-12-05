@@ -234,6 +234,12 @@ pub fn decode_base64(text: &str) -> Option<Vec<u8>> {
     encodify::base64::LENIENT.decode(&clean).ok()
 }
 
+/// The bytes as base64 text (standard alphabet, padded), as [`decode_base64`] reads them back:
+/// a document that can't hold bytes (JSON) holds these instead.
+pub fn encode_base64(bytes: &[u8]) -> String {
+    encodify::base64::STANDARD.encode(bytes)
+}
+
 /// How important the sender marked a message: 1 high, -1 low, 0 normal. `Importance` (RFC 2156),
 /// else the de-facto `X-Priority` (1–2 high, 4–5 low), else `Priority` (urgent, non-urgent).
 pub(crate) fn importance(m: &Message<'_>) -> i8 {

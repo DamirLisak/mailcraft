@@ -14,9 +14,11 @@
 //! fetched of the sender's own server, and what its author points at is who MailCraft asks;
 //! MailCraft never builds an icon service's address itself. Every answer is taken as an icon
 //! only when it answers as one ([`picture_like`], read from its own bytes); a wall is "none",
-//! never kept for the list to draw. Kept in memory only, as the people's photos ([`photos`]) are;
-//! drawn by the mail list, whose avatar falls back to the initials circle without one; an SVG an
-//! icon turns out to be is the mail list's to draw (crates/ui-egui/src/look/photos.rs).
+//! never kept for the list to draw. Kept across launches in the store's [`ICONS_DOC`] — icons
+//! asked again after [`HAVE_FOR`], "none"s after [`NONE_FOR_DISK`] — and in memory for the run,
+//! as the people's photos ([`photos`]) are; drawn by the mail list, whose avatar falls back to
+//! the initials circle without one; an SVG an icon turns out to be is the mail list's to draw
+//! (crates/ui-egui/src/look/photos.rs).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -25,12 +27,22 @@ use super::*;
 
 /// The most domains whose icon, or that they have none, is kept.
 const MAX_KNOWN: usize = 400;
+/// The most icons kept on the disk (each of bytes up to [`MAX_BYTES`]): an icon cache past
+/// this drops its oldest, so the store's data folder stays small.
+const MAX_KEPT: usize = 200;
+/// The most domains' "none" kept on the disk.
+const MAX_NONES: usize = 400;
 /// The most asked of servers at once.
 const MAX_ASKING: usize = 8;
 /// The most asked of servers over a run: a list can hold thousands of senders.
 const MAX_TOTAL: usize = 200;
 /// How long a server's "none", or a failure to ask, stands before it's asked again.
 const NONE_FOR: i64 = 6 * 3600;
+/// How long a kept icon stands before its server is asked again: a site redesigns its page
+/// sometimes. A "none" kept on the disk stands [`NONE_FOR_DISK`] before it's asked again.
+const HAVE_FOR: i64 = 30 * 24 * 3600;
+/// How long a "none" kept on the disk stands: a site that has no icon yet may gain one.
+const NONE_FOR_DISK: i64 = 7 * 24 * 3600;
 /// How long a question unanswered stands (a worker gone) before it's asked again.
 const ASKING_FOR: i64 = 120;
 /// The largest icon kept — they're small, and a bigger answer is hostile input.
@@ -59,18 +71,114 @@ pub struct Icons {
     pub rev: u64,
 }
 
+/// What the disk keeps of a domain's icon, between launches: the icon's bytes and when they
+/// were read (asked again after [`HAVE_FOR`]), or that the domain has none and when that was
+/// found out (asked again after [`NONE_FOR_DISK`]). Saved in the store's data folder as one
+/// document ([`ICONS_DOC`]); a damaged one is set aside by the store's reader, never fatal.
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Kept {
+    /// The icons, by domain, most recently read last (the cap drops the oldest).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) have: BTreeMap<String, KeptIcon>,
+    /// The domains found to have none, by domain, most recently found last.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) none: BTreeMap<String, i64>,
+}
+
+/// An icon's bytes as stored, at most [`MAX_BYTES`] (the ask's own cap; anything bigger was
+/// never kept in the first place).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) struct KeptIcon {
+    /// When the icon was read (the run's clock, as every time in MailCraft is).
+    pub(crate) when: i64,
+    /// The icon's bytes: an SVG, PNG, GIF, JPEG, BMP, WebP or .ico that drew.
+    #[serde(with = "base64_bytes")]
+    pub(crate) bytes: Vec<u8>,
+}
+
+/// Base64 in the document (a JSON document can't hold bytes); an unreadable one is no icon.
+mod base64_bytes {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub(crate) fn serialize<S: Serializer>(bytes: &[u8], s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&mailcraft_mime::encode_base64(bytes))
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
+        String::deserialize(d).and_then(|t| mailcraft_mime::decode_base64(&t).ok_or_else(|| serde::de::Error::custom("no base64")))
+    }
+}
+
+/// The domains' icons document, in the store's data folder.
+pub(crate) const ICONS_DOC: &str = "icons.json";
+
+/// What's known of a domain's icon, as the disk keeps it: bytes within their time, or "none"
+/// within its time. Nothing is left off at read-in: the times in [`Known`] say when each
+/// entry is asked again, and [`want_icons`] checks.
+pub(crate) fn kept_from(kept: &Kept) -> Icons {
+    let mut icons = Icons::default();
+    for (domain, icon) in &kept.have {
+        if let Some(domain) = valid_domain(domain)
+            && icon.bytes.len() <= MAX_BYTES
+        {
+            icons.known.insert(domain, Known::Have { bytes: Arc::from(icon.bytes.as_slice()), when: icon.when });
+        }
+    }
+    for (domain, when) in &kept.none {
+        if let Some(domain) = valid_domain(domain) {
+            icons.known.insert(domain, Known::None { at: *when, disk: true });
+        }
+    }
+    icons
+}
+
+/// What to keep of what's known now: the icons and "none"s worth their times, capped, the
+/// asks in the air left out (an ask lost to a restart is asked again).
+pub(crate) fn kept_of(icons: &Icons) -> Kept {
+    let mut kept = Kept::default();
+    let mut have: Vec<(&String, i64, &Arc<[u8]>)> = icons
+        .known
+        .iter()
+        .filter_map(|(d, k)| match k {
+            Known::Have { bytes, when } => Some((d, *when, bytes)),
+            _ => None,
+        })
+        .collect();
+    // Oldest first, so the cap keeps the most recently read.
+    have.sort_unstable_by_key(|(_, when, _)| *when);
+    for (domain, when, bytes) in have.into_iter().rev().take(MAX_KEPT) {
+        kept.have.insert(domain.clone(), KeptIcon { when, bytes: bytes.to_vec() });
+    }
+    let mut none: Vec<(&String, i64)> = icons
+        .known
+        .iter()
+        .filter_map(|(d, k)| match k {
+            Known::None { at, .. } => Some((d, *at)),
+            _ => None,
+        })
+        .collect();
+    none.sort_unstable_by_key(|(_, at)| *at);
+    for (domain, at) in none.into_iter().rev().take(MAX_NONES) {
+        kept.none.insert(domain.clone(), at);
+    }
+    kept
+}
+
 #[derive(Debug)]
 enum Known {
     /// The ask in the air, and the exact address it was asked of: an answer is matched to it
     /// by that address, whatever host it sat on.
-    Asking {
-        since: i64,
-        stage: Stage,
-        url: String,
+    Asking { since: i64, stage: Stage, url: String },
+    Have {
+        bytes: Arc<[u8]>,
+        /// When the bytes were read: in this run the ask's answer, off the disk what the
+        /// document kept (re-asked after [`HAVE_FOR`]).
+        when: i64,
     },
-    Have(Arc<[u8]>),
     None {
         at: i64,
+        /// From the disk: kept against re-asking for [`NONE_FOR_DISK`], not [`NONE_FOR`].
+        disk: bool,
     },
 }
 
@@ -198,7 +306,7 @@ impl Session {
             return None;
         }
         match self.icons.known.get(&domain_of(email)?) {
-            Some(Known::Have(b)) => Some(b.clone()),
+            Some(Known::Have { bytes, .. }) => Some(bytes.clone()),
             _ => None,
         }
     }
@@ -225,9 +333,9 @@ impl Session {
             let Some(domain) = domain_of(&k) else { continue };
             let stale = match self.icons.known.get(&domain) {
                 None => true,
-                Some(Known::Have(_)) => false,
+                Some(Known::Have { when, .. }) => now - *when >= HAVE_FOR,
                 Some(Known::Asking { since, .. }) => now - since >= ASKING_FOR,
-                Some(Known::None { at }) => now - at >= NONE_FOR,
+                Some(Known::None { at, disk }) => now - at >= if *disk { NONE_FOR_DISK } else { NONE_FOR },
             };
             if !stale {
                 continue;
@@ -273,7 +381,8 @@ impl Session {
         // The page's own bytes are never an icon: only its `<link rel=icon>` says the icon.
         match (stage, came) {
             (Stage::Ico | Stage::Icon | Stage::Www, Some(d)) => {
-                self.icons.known.insert(domain, Known::Have(d.into()));
+                self.icons.known.insert(domain, Known::Have { bytes: d.into(), when: now });
+                self.save_kept();
             }
             (Stage::Page, _) => {
                 // The page read: the first icon address it names that joins is asked where it
@@ -294,7 +403,8 @@ impl Session {
             }
             (Stage::Icon | Stage::Www, None) => {
                 log::info!("icon: {domain}: none found (its .ico, page and www gave none)");
-                self.icons.known.insert(domain, Known::None { at: now });
+                self.icons.known.insert(domain, Known::None { at: now, disk: false });
+                self.save_kept();
             }
         };
         self.icons.rev = self.icons.rev.wrapping_add(1);
@@ -308,7 +418,19 @@ impl Session {
             self.ask_page(now, Stage::Www, www_url(&domain), domain);
         } else {
             log::info!("icon: {domain}: none found (its page names none and its www gave none)");
-            self.icons.known.insert(domain, Known::None { at: now });
+            self.icons.known.insert(domain, Known::None { at: now, disk: false });
+            self.save_kept();
+        }
+    }
+
+    /// What the disk keeps of the domains' icons, written as a chain came to an end (an icon
+    /// read, or that the domain has none): so a restart doesn't ask the web servers again
+    /// within the times. Nothing but this; a run without a store keeps them in memory alone.
+    fn save_kept(&mut self) {
+        if let Some(store) = &self.store
+            && let Err(e) = store.save_doc(ICONS_DOC, &kept_of(&self.icons))
+        {
+            log::warn!("the domains' icons couldn't be saved: {e}");
         }
     }
 

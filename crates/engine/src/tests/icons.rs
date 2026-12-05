@@ -242,3 +242,86 @@ fn a_few_at_a_time_and_a_cap_over_the_run() {
     s.want_icons(&many);
     assert!(asked(&mut s).is_empty(), "nothing is asked past the cap");
 }
+
+#[test]
+fn an_icon_and_a_none_survive_a_restart_until_their_times() {
+    let mut s = sample_session("icons-kept");
+    s.prefs.sender_icons = true;
+    s.want_icons(&["ana@contoso.example".into()]);
+    s.apply(Event::Fetched { url: "https://contoso.example/favicon.ico".into(), data: Some(ICON.to_vec()), error: None });
+    s.want_icons(&["no@nowhere.example".into()]);
+    // The chain of nowhere.example: the .ico, then the page, then the www, each saying none.
+    loop {
+        let urls = asked(&mut s);
+        if urls.is_empty() {
+            break;
+        }
+        for url in urls {
+            s.apply(Event::Fetched { url, data: None, error: None });
+        }
+    }
+    assert!(s.icon("ana@contoso.example").is_some());
+    // Reopened in the same day: nothing asked again, both known from the document.
+    let root = s.store.as_ref().unwrap().root().to_path_buf();
+    let mut s2 = Session::open(Some(Store::open(&root).unwrap()), mailcraft_model::dates::Clock::new(NOW, 0));
+    s2.prefs.sender_icons = true;
+    assert_eq!(s2.icon("ana@contoso.example").as_deref(), Some(ICON));
+    s2.want_icons(&["ana@contoso.example".into(), "no@nowhere.example".into()]);
+    assert!(asked(&mut s2).is_empty(), "the disk's answers stand");
+    // A month on, the icon is asked again; a week on, the "none" is.
+    let mut s3 = Session::open(Some(Store::open(&root).unwrap()), mailcraft_model::dates::Clock::new(NOW + 30 * 24 * 3600 + 60, 0));
+    s3.prefs.sender_icons = true;
+    s3.want_icons(&["ana@contoso.example".into()]);
+    assert_eq!(asked(&mut s3), ["https://contoso.example/favicon.ico"]);
+    let mut s4 = Session::open(Some(Store::open(&root).unwrap()), mailcraft_model::dates::Clock::new(NOW + 7 * 24 * 3600 + 60, 0));
+    s4.prefs.sender_icons = true;
+    s4.want_icons(&["no@nowhere.example".into()]);
+    assert_eq!(asked(&mut s4), ["https://nowhere.example/favicon.ico"]);
+    // But the icon (30 days) isn't asked at a week.
+    s4.want_icons(&["ana@contoso.example".into()]);
+    assert!(asked(&mut s4).is_empty());
+}
+
+#[test]
+fn a_damaged_icons_document_reads_as_nothing() {
+    let store = temp("icons-damaged");
+    std::fs::write(store.root().join("icons.json"), b"{not json").unwrap();
+    let mut s = Session::open(Some(store), mailcraft_model::dates::Clock::new(NOW, 0));
+    s.prefs.sender_icons = true;
+    // Asked as ever: the document held nothing, and nothing crashed.
+    s.want_icons(&["ana@contoso.example".into()]);
+    assert_eq!(asked(&mut s), ["https://contoso.example/favicon.ico"]);
+}
+
+#[test]
+fn the_icons_document_is_capped() {
+    // The cap is on what's written: 250 domains' icons in, at most 200 back on the disk, the
+    // oldest read dropped first. (One run asks at most 200 anyway; this makes the trim
+    // reachable without counting on it.)
+    let store = temp("icons-cap-disk");
+    let mut kept = crate::session::avatars::icons::Kept::default();
+    for i in 0..250 {
+        let mut bytes = ICON.to_vec();
+        bytes.extend(format!("{i}").into_bytes());
+        kept.have.insert(format!("k{i}.example"), crate::session::avatars::icons::KeptIcon { when: NOW - (249 - i as i64) * 60, bytes });
+    }
+    let root = store.root().to_path_buf();
+    store.save_doc("icons.json", &kept).unwrap();
+    let mut s2 = Session::open(Some(Store::open(&root).unwrap()), mailcraft_model::dates::Clock::new(NOW, 0));
+    s2.prefs.sender_icons = true;
+    // All 250 came in (none was dropped at read-in; the ask's own caps decide asking)…
+    s2.want_icons(&many_senders());
+    assert_eq!(asked(&mut s2), ["https://k999.example/favicon.ico"], "everything known was kept in");
+    // …the one unknown domain asked; its answer saves a trimmed document: the oldest read
+    // (k0…) dropped first.
+    s2.apply(Event::Fetched { url: "https://k999.example/favicon.ico".into(), data: Some(b"\x89PNGnew".to_vec()), error: None });
+    let doc = Store::open(&root).unwrap().load_doc::<crate::session::avatars::icons::Kept>("icons.json").unwrap();
+    assert!(doc.have.len() <= 200, "the disk keeps at most 200 icons ({} kept)", doc.have.len());
+    assert!(!doc.have.contains_key("k0.example"), "the oldest read dropped");
+    assert!(doc.have.contains_key("k999.example"), "the one just answered kept");
+}
+
+/// Senders over the domains the capped document was seeded with (and one more).
+fn many_senders() -> Vec<String> {
+    (0..250).map(|i| format!("p{i}@k{i}.example")).chain(std::iter::once("q@k999.example".into())).collect()
+}

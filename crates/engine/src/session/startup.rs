@@ -202,6 +202,16 @@ impl Session {
                     s.docs_unread.insert(changing::DRAFT_FOLLOW_UPS);
                 }
             }
+            // The domains' icons and "none"s from the last runs: asked again only when their
+            // times are out (icons after a month, "none"s a week), not at every launch.
+            match store.load_doc::<avatars::icons::Kept>(avatars::icons::ICONS_DOC) {
+                Ok(kept) => s.icons = avatars::icons::kept_from(&kept),
+                Err(e) => {
+                    // A document that won't read is set aside by the store's reader; asking
+                    // again is what would have happened without the document.
+                    log::warn!("the domains' icons couldn't be read: {e}");
+                }
+            }
         }
         s.load_accounts();
         for id in s.accounts.iter().map(|a| a.config.id.clone()).collect::<Vec<_>>() {
