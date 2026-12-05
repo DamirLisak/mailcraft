@@ -147,8 +147,11 @@ pub enum Job {
     FetchUrl { url: String },
     /// Ask a sender's own web server for their domain's icon (only once the user turned the
     /// setting on): `max` bytes at most, answered by [`Event::IconFetched`] — never by
-    /// [`Event::Fetched`], so an icon ask's answer is never kept as a message picture.
-    FetchIcon { url: String, max: u32 },
+    /// [`Event::Fetched`], so an icon ask's answer is never kept as a message picture. `id`
+    /// names this one ask; an answer of another id is of an ask gone and ignored. `site` is
+    /// the plain host the ask sets out from; `moves` says the ask's chain may still take its
+    /// one redirect to another host (the owner's decision: one cross-domain move per chain).
+    FetchIcon { id: u32, site: String, moves: bool, url: String, max: u32 },
     /// Read a calendar subscribed to by its link (issue #7), unless it's unchanged since the
     /// version named by `etag` / `modified`; answered by [`Event::CalendarFetched`].
     FetchCalendar { account: String, calendar: String, url: String, etag: String, modified: String },

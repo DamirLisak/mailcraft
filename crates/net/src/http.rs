@@ -8,6 +8,8 @@
 
 use std::io::{Read, Write};
 
+use mailcraft_model::domain::valid_domain;
+
 use crate::stream::{self, Stream};
 use crate::{NetError, Result};
 
@@ -309,11 +311,12 @@ fn send_to(req: &Request, public_only: bool) -> Result<Response> {
 /// given. The ask always goes to the site it names (`site`, a plain host name) — and it follows
 /// only the redirects that answer names (the owner's decision, in the handover's review: a site
 /// that answers "moved" names where its icon stands now). The ask may never leave HTTPS (no
-/// downgrade, no port, no address literal), from the internet only, and a hop that can't be
-/// read refuses the ask whole. The answer comes with the address it was read from, after the
-/// redirects.
+/// downgrade, no port, no address literal; a plain domain name only), from the internet only,
+/// at most [`MAX_ICON_HOPS`] hops of the chain's one away-host move ([`get_icon_with_moves`];
+/// the engine passes that permission down each ask), and a hop that can't be read refuses the
+/// ask whole. The answer comes with the address it was read from, after the redirects.
 pub fn get_icon(url: &str, site: &str, max: usize) -> Result<(Response, String)> {
-    get_icon_with(url, site, max, |url| connect(url, true))
+    get_icon_with_moves(url, site, max, true)
 }
 
 /// [`get_icon`], on connections the caller opens. Tests use it to drive the loop over the
@@ -323,13 +326,29 @@ pub fn get_icon(url: &str, site: &str, max: usize) -> Result<(Response, String)>
 /// written "never a downgrade" rather than "https", so the same loop serves a plain-http ask
 /// in tests too — and on an https ask (every real one) that means https at the default port
 /// throughout.
-pub(crate) fn get_icon_with(url: &str, site: &str, max: usize, open: impl Fn(&Url) -> Result<Stream>) -> Result<(Response, String)> {
+pub(crate) fn get_icon_with_moves(url: &str, site: &str, max: usize, moves: bool) -> Result<(Response, String)> {
+    get_icon_with_tests(url, site, max, moves, |url| connect(url, true))
+}
+
+/// The [`get_icon_with_moves`] the tests drive. An https ask may hop to https at its default
+/// port only (never a downgrade, never a port), to a plain domain name only (no IP address
+/// literal, [`plain_domain`]), at most [`MAX_ICON_HOPS`] hops per ask and — the chain's
+/// whole-ask permission (`moves`) — at most one hop to another host across the chain. A
+/// refused move (none left) or hop ends the ask: the stage's "none", never a wider fetch.
+pub(crate) fn get_icon_with_tests(
+    url: &str,
+    site: &str,
+    max: usize,
+    moves: bool,
+    open: impl Fn(&Url) -> Result<Stream>,
+) -> Result<(Response, String)> {
     let first = Url::parse(url)?;
     if first.host != site.to_ascii_lowercase() {
         return Err(NetError::Protocol(format!("not the site asked: {url}")));
     }
     let mut url = first;
     let mut hops = 0usize;
+    let mut moved = false;
     loop {
         let resp = exchange(&mut open(&url)?, &Request::get(&(url.origin() + &url.path), max), &url)?;
         let Some(next) = next_hop(&url, &resp)? else {
@@ -337,17 +356,37 @@ pub(crate) fn get_icon_with(url: &str, site: &str, max: usize, open: impl Fn(&Ur
         };
         // The hop itself judged: never below what the ask stood on (an https ask is never
         // taken to plain http), an https hop at its default port only, a plain host name
-        // only, at most [`MAX_ICON_HOPS`] of them. A refused hop ends the ask (the stage's
-        // "none"), never a wider fetch.
-        if (url.https && !next.https) || (next.https && next.port != default_port(true)) || next.host.contains(':') || hops >= MAX_ICON_HOPS {
+        // only, at most [`MAX_ICON_HOPS`] of them, and — the chain's single permission —
+        // another host at most once over the chain's asks (`moves`, spent by the engine
+        // sending the follow-ups after this ask moved). A hop out of rules ends the ask.
+        if (url.https && !next.https)
+            || (next.https && next.port != default_port(true))
+            || next.host.contains(':')
+            || hops >= MAX_ICON_HOPS
+            || (next.host != url.host && (moved || !moves))
+        {
             return Err(NetError::Protocol(format!(
-                "a senders' icon ask follows {MAX_ICON_HOPS} redirect at most, on https at its own port, not {hops} to {}",
+                "a senders' icon ask follows {MAX_ICON_HOPS} redirect at most, on https at its own port, and its chain one host away at most, not {hops} to {}",
                 next.host
             )));
         }
         hops += 1;
+        moved |= next.host != url.host;
         url = next;
+        // The address the ask moves to is a plain domain name or no target at all: not an IP
+        // address (someone built that chain), never a single word or a malformed label.
+        plain_domain(&url.host)?;
     }
+}
+
+/// Is this a plain domain name of the kind a sender's icon ask follows a redirect to — the
+/// model's [`valid_domain`](mailcraft_model::domain) rule, shared with the browser's hop
+/// judgment. `Ok` when it is.
+pub(crate) fn plain_domain(host: &str) -> Result<()> {
+    if valid_domain(host).is_none() {
+        return Err(NetError::Protocol(format!("a senders' icon ask follows a plain domain name, not {host}")));
+    }
+    Ok(())
 }
 
 pub fn get(url: &str, max: usize) -> Result<Response> {

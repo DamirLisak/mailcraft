@@ -490,8 +490,11 @@ fn a_senders_icon_follows_one_redirect_at_most() {
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     drop(l);
-    let base = format!("http://127.0.0.1:{port}");
-    let site = "127.0.0.1".to_string();
+    // The ask's stand-in site (a plain domain — the hop rules name plain domains only) at the
+    // loopback server's port: the server below answers whatever host the request line names,
+    // and `open` connects to it whatever address a hop names — the stand-in for the TLS
+    // connect production makes.
+    let site = "stand-in.example".to_string();
     let open = move |_url: &Url| crate::stream::tcp("127.0.0.1", port).map(Stream::Plain);
 
     // The one hop: read where the answer named, and the server saw only the ask's two reads.
@@ -502,7 +505,7 @@ fn a_senders_icon_follows_one_redirect_at_most() {
             b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_vec(),
         ],
     );
-    let (resp, final_url) = get_icon_with(&format!("{base}/favicon.ico"), &site, 100, open).unwrap();
+    let (resp, final_url) = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), &site, 100, true, open).unwrap();
     assert!(resp.ok());
     assert_eq!(final_url, format!("https://{site}/elsewhere"));
     assert_eq!(h.join().unwrap().len(), 2);
@@ -515,7 +518,89 @@ fn a_senders_icon_follows_one_redirect_at_most() {
             format!("HTTP/1.1 301 Moved Permanently\r\nLocation: https://{site}/third\r\n\r\n").into_bytes(),
         ],
     );
-    let e = get_icon_with(&format!("{base}/favicon.ico"), &site, 100, open).err().unwrap();
+    let e = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), &site, 100, true, open).err().unwrap();
     assert!(e.to_string().contains("redirect at most"), "{e}");
     assert_eq!(h.join().unwrap().len(), 2, "no third request written");
+}
+
+/// The chain's one cross-domain move (the owner's decision: one redirect to another host per
+/// whole chain, spent on the ask that takes it) — the same ask follows where its site named on
+/// its own host freely ([`MAX_ICON_HOPS`] of them), but a move to another host is allowed to
+/// the ask with the chain's permission only, and once that permission is spent (`moves =
+/// false`), a second ask of the chain follows on its own host only. A hop to an IP address
+/// (no plain domain name) is refused whatever the chain says.
+#[test]
+fn a_chain_moves_to_another_host_once() {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    drop(l);
+    // The ask's stand-in site, as in [`a_senders_icon_follows_one_redirect_at_most`]: a plain
+    // domain at the loopback server's port, `open` connecting there whatever a hop names.
+    let site = "stand-in.example".to_string();
+    let open = move |_url: &Url| crate::stream::tcp("127.0.0.1", port).map(Stream::Plain);
+
+    // The chain's move: the ask with the permission follows the site's one "moved" answer to
+    // another host, and reads there.
+    let h = serve_on(
+        &format!("127.0.0.1:{port}"),
+        vec![
+            b"HTTP/1.1 301 Moved Permanently\r\nLocation: https://other.example/icon\r\n\r\n".to_vec(),
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_vec(),
+        ],
+    );
+    let (resp, final_url) = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), &site, 100, true, open).unwrap();
+    assert!(resp.ok());
+    assert_eq!(final_url, "https://other.example/icon");
+    assert_eq!(h.join().unwrap().len(), 2);
+
+    // The permission spent: this ask (the chain's follow-up) is not let away, however the
+    // server answers.
+    let h = serve_on(&format!("127.0.0.1:{port}"), vec![b"HTTP/1.1 301 Moved Permanently\r\nLocation: https://elsewhere.example/i\r\n\r\n".to_vec()]);
+    let e = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), &site, 100, false, open).err().unwrap();
+    assert!(e.to_string().contains("one host away"), "{e}");
+    assert_eq!(h.join().unwrap().len(), 1, "the refused move's answer not read");
+
+    // A redirect to an address (two all-digit labels) is never followed: a plain domain
+    // name only, a move or not.
+    let h = serve_on(&format!("127.0.0.1:{port}"), vec![b"HTTP/1.1 301 Moved Permanently\r\nLocation: https://93.184.216.34/i\r\n\r\n".to_vec()]);
+    let e = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), &site, 100, true, open).err().unwrap();
+    assert!(e.to_string().contains("plain domain name"), "{e}");
+    assert_eq!(h.join().unwrap().len(), 1);
+
+    // A user-info host (`user@host`, how a URL's authority can carry more than a host) and
+    // an IPv6 literal are refused the same way (each before its exchange: the user-info one
+    // as no web address, the IPv6 literal in the loop's own-host rules) — a third request is
+    // never written either way.
+    for next in ["https://user@www.example.com/i", "https://[2001:db8::1]/i"] {
+        let h = serve_on(&format!("127.0.0.1:{port}"), vec![format!("HTTP/1.1 301 Moved Permanently\r\nLocation: {next}\r\n\r\n").into_bytes()]);
+        let e = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), &site, 100, true, open).err().unwrap();
+        assert!(e.to_string().contains("unexpected server response"), "{next}: {e}");
+        assert_eq!(h.join().unwrap().len(), 1);
+    }
+}
+
+/// [`plain_domain`]: the rules a redirect's target host must meet before the ask follows it —
+/// the engine's `valid_domain` rules where net can reach. A plain domain name passes; an IP
+/// address (all-digit last label), a single word, an empty label, an overlong label, a dash
+/// at a label's edge, a stray character and an IPv6 literal do not.
+#[test]
+fn a_redirect_target_is_a_plain_domain_name() {
+    for host in ["www.example.com", "dostofarm.com", "a-b.co", "x.io", "one.two.three.four"] {
+        plain_domain(host).unwrap();
+    }
+    for host in [
+        "",
+        "93.184.216.34",
+        "[2001:db8::1]",
+        "localhost",
+        "www..example.com",
+        ".example.com",
+        "example.com.",
+        "-www.example.com",
+        "www-.example.com",
+        "www.exa_mple.com",
+        "a.very-long-label-that-goes-on-and-on-and-on-and-on-and-on-and-on-and-on-and-and-on.example.com",
+    ] {
+        plain_domain(host).unwrap_err();
+    }
 }

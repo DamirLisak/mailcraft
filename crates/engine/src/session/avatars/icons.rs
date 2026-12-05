@@ -16,10 +16,13 @@
 //! was only fetched of the sender's own server, the ask never moves to a host of its own
 //! choosing (a page's link to a CDN or an icon service is not asked); MailCraft never builds
 //! an icon service's address itself. The servers' own redirects are followed — at most one
-//! of them, and never downward (the owner's decision, in the handover's review — dostofarm.de
-//! answers "moved" to dostofarm.com, and the site that names where its icon stands now is read
-//! there; a chain of hops is not a site moving but one someone built), on https at its own
-//! port, from the internet only ([`net`] reads `http::get_icon`). A chain whose ask goes unanswered
+//! hop per ask on https at its own port, and one host away at most over a chain's whole
+//! asking: once an ask lands on another host (the owner's decision, in the handover's review —
+//! dostofarm.de answers "moved" to dostofarm.com, and the site that names where its icon
+//! stands now is read there, its follow-ups asked at the new home), the chain's move is spent
+//! and no ask of it is let away again (a chain of hops is not a site moving but one someone
+//! built), from the internet only ([`net`] reads `http::get_icon`). A chain whose ask goes
+//! unanswered
 //! (offline, the server ill) ends as a "none" for this run alone ([`NoneFrom`]). Every answer
 //! is taken as an icon only when it answers as one ([`picture_like`], read from its own bytes);
 //! a wall is "none", never kept for the list to draw. Kept across launches in the store's
@@ -48,7 +51,7 @@ const MAX_TOTAL: usize = 200;
 const NONE_FOR: i64 = 6 * 3600;
 /// How long a kept icon stands before its server is asked again: a site redesigns its page
 /// sometimes. A "none" kept on the disk stands [`NONE_FOR_DISK`] before it's asked again.
-const HAVE_FOR: i64 = 30 * 24 * 3600;
+pub(crate) const HAVE_FOR: i64 = 30 * 24 * 3600;
 /// How long a "none" kept on the disk stands: a site that has no icon yet may gain one.
 const NONE_FOR_DISK: i64 = 7 * 24 * 3600;
 /// How old a kept time may be before the entry it's in is dropped at read-in ([`HAVE_FOR`] at
@@ -57,7 +60,11 @@ const NONE_FOR_DISK: i64 = 7 * 24 * 3600;
 const KEPT_OLDEST: i64 = 90 * 24 * 3600;
 /// How long a question unanswered stands (a worker gone) before its ask may be counted again
 /// and another put in the air: the old ask still counts among the outstanding until then.
-const ASKING_FOR: i64 = 120;
+pub(crate) const ASKING_FOR: i64 = 120;
+/// How long the domains' icons document stands unwritten before [`Session::icons_save_due`]
+/// writes it: a chain's answers mark the document dirty, and the one write follows — never
+/// one write per answer ([`Session::tick`] calls it every frame).
+pub(crate) const KEEP_FOR: i64 = 60;
 /// The largest icon kept — a bigger answer is hostile input. Icons are small; eurogerm-
 /// deutschland.com's own icon link names a 132 KB PNG (a header drawing), so the cap has room
 /// past that: two hundred icons at most ever kept, so even this square stays bounded.
@@ -69,7 +76,7 @@ pub(crate) const PAGE_MAX: usize = 1024 * 1024;
 /// for a link, the icon that link named, or the `.ico` at `www.` — what sites keep when their
 /// root serves a wall (LinkedIn's root serves one) instead of the icon.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Stage {
+pub(crate) enum Stage {
     Ico,
     Page,
     Icon,
@@ -79,9 +86,15 @@ enum Stage {
 /// What's known of each domain's icon, by the domain in lower case.
 #[derive(Debug, Default)]
 pub struct Icons {
-    known: HashMap<String, Known>,
+    pub(crate) known: HashMap<String, Known>,
     /// The domains asked of over this run ([`MAX_TOTAL`]).
     asked: usize,
+    /// The next ask's id ([`Known::Asking`]'s): every ask of the run names its own.
+    next_id: u32,
+    /// The document's save stood since (the run's clock): the chain's answers mark it, and
+    /// the write goes out once it has stood [`KEEP_FOR`] ([`Session::icons_save_due`]) —
+    /// a chain's every answer never writes alone.
+    pub(crate) dirty_since: Option<i64>,
     /// Bumped whenever an icon comes or goes: what the window drew from may have changed.
     pub rev: u64,
 }
@@ -126,6 +139,11 @@ mod base64_bytes {
 
 /// The domains' icons document, in the store's data folder.
 pub(crate) const ICONS_DOC: &str = "icons.json";
+/// The largest the document is ever read whole: 200 icons at most at [`MAX_BYTES`]' 256 KB
+/// base64 (~1.7 MB) plus the "none"s' names — and room to spare, since a bigger file than this
+/// stands only for damage (or a doctored one, which should cost no memory) ([`startup`]). One
+/// over it is set aside (`.json.bad`) and read as nothing.
+pub(crate) const ICONS_DOC_MAX: u64 = 8 << 20;
 
 /// What's known of a domain's icon, as the disk keeps it: bytes within their time, or "none"
 /// within its time. Nothing is left off for being out of date — the ages [`age_of`] works out
@@ -187,13 +205,16 @@ pub(crate) fn kept_of(icons: &Icons) -> Kept {
 }
 
 #[derive(Debug)]
-enum Known {
-    /// The ask in the air: the exact address it was asked of (an answer is matched to it by
-    /// that address, whatever host it sat on), at most that many bytes read, and the sender it
-    /// went out for (a chain stops when their mail may no longer be asked about). `failed` says
-    /// an ask of the chain so far went unanswered (offline, a DNS miss, the server ill): a
-    /// "none" that ends such a chain is this run's alone, never the disk's.
-    Asking { since: i64, stage: Stage, url: String, email: String, failed: bool },
+pub(crate) enum Known {
+    /// The ask in the air: `id` the ask's own ([`Job::FetchIcon`] carries it, and
+    /// [`Event::IconFetched`] answers by it — an answer of a superseded ask's id, or none of
+    /// this module's, is dropped whole), the exact address it was asked of, at most that many
+    /// bytes read, and the sender it went out for (a chain stops when their mail may no longer
+    /// be asked about). `moves` the chain's still-unspent one redirect to another host (spent
+    /// when the answer says the ask's redirects landed on one). `failed` says an ask of the
+    /// chain so far went unanswered (offline, a DNS miss, the server ill): a "none" that ends
+    /// such a chain is this run's alone, never the disk's.
+    Asking { id: u32, since: i64, stage: Stage, url: String, site: String, email: String, moves: bool, failed: bool },
     Have {
         bytes: Arc<[u8]>,
         /// When the bytes were read: in this run the ask's answer, off the disk what the
@@ -235,26 +256,10 @@ pub fn domain_of(email: &str) -> Option<String> {
     valid_domain(domain)
 }
 
-/// A plain host name out of what the sender's mail said: lower case, letters, digits, hyphens
-/// and dots, every part well formed, more than one part, its last not all digits. Anything else
-/// — a port, a path, an address literal, too long — is no website of anyone: `None`.
-pub fn valid_domain(domain: &str) -> Option<String> {
-    let domain = domain.trim().to_ascii_lowercase();
-    if domain.is_empty() || domain.len() > 253 || !domain.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.') {
-        return None;
-    }
-    let labels: Vec<&str> = domain.split('.').collect();
-    let last = labels.last()?;
-    if labels.len() < 2 || last.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    for label in labels {
-        if label.is_empty() || label.len() > 63 || label.starts_with('-') || label.ends_with('-') {
-            return None;
-        }
-    }
-    Some(domain)
-}
+/// A plain host name out of what the sender's mail said: [`mailcraft_model::domain::valid_domain`],
+/// re-exported so the icons' rule stays spoken of here. The redirect targets a hop follows are
+/// judged by the same rule (in `net`, which cannot reach this crate).
+pub use mailcraft_model::domain::valid_domain;
 
 /// The web address asked for a domain's own icon: `https://{domain}/favicon.ico`, the address
 /// a browser would try. When the server says none there, its own page ([`home_url`]) is read
@@ -434,39 +439,70 @@ impl Session {
             }
             budget -= 1;
             let url = icon_url(&domain);
-            self.icons.known.insert(domain.clone(), Known::Asking { since: now, stage: Stage::Ico, url: url.clone(), email: k, failed: false });
+            self.icons.known.insert(
+                domain.clone(),
+                Known::Asking {
+                    id: self.icons.next_id,
+                    since: now,
+                    stage: Stage::Ico,
+                    url: url.clone(),
+                    site: domain.clone(),
+                    email: k,
+                    moves: true,
+                    failed: false,
+                },
+            );
             if !self.ask(url, MAX_BYTES) {
                 // The run's budget spent: no ask was put in the air, and the domain back to
                 // unknown for the next `want_icons` (which still can't ask past the cap).
                 self.icons.known.remove(&domain);
                 break;
             }
+            self.icons.next_id = self.icons.next_id.wrapping_add(1);
             outstanding += 1;
         }
     }
 
     /// The ask put in the air, counted against the run's budget ([`MAX_TOTAL`]): every real
-    /// ask counts, a chain's follow-ups as much as a first one.
+    /// ask counts, a chain's follow-ups as much as a first one (a redirect is part of its
+    /// ask's one job — [`net`] reads it within the ask's own hop cap — never a fresh count).
     fn ask(&mut self, url: String, max: usize) -> bool {
         if self.icons.asked >= MAX_TOTAL {
             return false;
         }
         self.icons.asked += 1;
-        self.jobs.push(Job::FetchIcon { url, max: max as u32 });
+        // The ask's job carries who it is: its id (the answer answers by it), its site (where
+        // this ask sets out — the sender's own server, or the host its chain's one move
+        // landed at) and the chain's one unspent move.
+        let (id, site, moves) = self
+            .icons
+            .known
+            .values()
+            .find_map(|k| match k {
+                Known::Asking { id, url: asked, site, moves, .. } if *asked == url => Some((*id, site.clone(), *moves)),
+                _ => None,
+            })
+            .unwrap_or_default();
+        self.jobs.push(Job::FetchIcon { id, site, moves, url, max: max as u32 });
         true
     }
 
     /// What a server answered an icon ask ([`Job::FetchIcon`] through [`Event::IconFetched`]):
-    /// only answers to asks of this module's own are noticed, by the exact address they went
-    /// to. An answer of no icon (404, an error, a wall dressed as a 200) sends the domain on:
-    /// to its page for the icon link it names, and from no such link to its `www.`, before
-    /// "none" stands. Neither the bytes nor any answer is kept as a message picture — the
-    /// picture cache never sees an icon ask.
-    pub(crate) fn icon_came(&mut self, url: &str, final_url: &str, data: Option<&[u8]>, error: Option<&String>) {
+    /// only answers to asks of this module's own are noticed, by the ask's id — an answer of
+    /// a superseded ask's id (its [`ASKING_FOR`] hour passed and the domain asked again), or
+    /// of no ask of this module's at all, is dropped whole, and a late answer never stands in
+    /// for a newer one. An answer of no icon (404, an error, a wall dressed as a 200) sends
+    /// the domain on: to its page for the icon link it names, and from no such link to its
+    /// `www.`, before "none" stands. Neither the bytes nor any answer is kept as a message
+    /// picture — the picture cache never sees an icon ask.
+    pub(crate) fn icon_came(&mut self, id: u32, url: &str, final_url: &str, data: Option<&[u8]>, error: Option<&String>) {
         let now = self.clock.now;
-        // Which ask in the air went to exactly this address.
-        let Some((domain, stage, email, failed_so_far)) = self.icons.known.iter().find_map(|(domain, k)| match k {
-            Known::Asking { stage, url: asked, email, failed, .. } if asked == url => Some((domain.clone(), *stage, email.clone(), *failed)),
+        // Which ask in the air is this answer's — by its id (and its address beside, a belt
+        // against a worker that echoes one and names another).
+        let Some((domain, stage, email, site, moves, failed_so_far)) = self.icons.known.iter().find_map(|(domain, k)| match k {
+            Known::Asking { id: ask_id, stage, url: asked, site, email, moves, failed, .. } if *ask_id == id && asked == url => {
+                Some((domain.clone(), *stage, email.clone(), site.clone(), *moves, *failed))
+            }
             _ => None,
         }) else {
             return;
@@ -480,6 +516,13 @@ impl Session {
         // disk's (the next launch asks again, as it would without any cache).
         let said_no_page = error.is_some_and(|e| e.starts_with("HTTP 3") || e.starts_with("HTTP 4"));
         let failed = failed_so_far || (error.is_some() && !said_no_page);
+        // The chain's one redirect to another host: spent when this ask's answer names one
+        // (`final_url` stands elsewhere than the ask set out) — the site named its new home,
+        // and the chain's follow-ups stand there, never a second move.
+        let landed = (!final_url.is_empty()).then_some(final_url).and_then(home_host);
+        let moved = landed.filter(|h| h != &site);
+        let site = moved.clone().unwrap_or(site);
+        let moves = moves && moved.is_none();
         // A page's answer is judged by the page's cap, an icon's by the icon's; and an answer
         // that is bytes but no picture (a wall for a 200) means none, for any stage.
         let cap = if stage == Stage::Page { PAGE_MAX } else { MAX_BYTES };
@@ -488,25 +531,26 @@ impl Session {
         match (stage, came) {
             (Stage::Ico | Stage::Icon | Stage::Www, Some(d)) => {
                 self.icons.known.insert(domain, Known::Have { bytes: d.into(), when: now });
-                self.save_kept();
+                self.mark_kept();
             }
             (Stage::Page, _) => {
                 // The page read from where it answers: the first icon address it names that
                 // joins on the page's own host is asked where it stands; none said, the
-                // domain's `www.` read last (a site whose root serves a wall keeps its icon
-                // beside its www), and none after that.
+                // site's `www.` (its root's own host's) read last — when the site has one —
+                // and none after that.
                 let base = if final_url.is_empty() || home_host(final_url).is_none() { url } else { final_url };
                 match came
                     .and_then(|d| mailcraft_mime::html_icon_links(&String::from_utf8_lossy(d)).into_iter().find_map(|h| page_icon_url(base, &h)))
                 {
-                    Some(link) => self.chain_next(now, domain, email, Stage::Icon, link, MAX_BYTES, failed),
-                    None => self.after_the_page(now, base, domain, email, failed),
+                    Some(link) => self.chain_next(now, domain, email, site, moves, Stage::Icon, link, MAX_BYTES, failed),
+                    None => self.after_the_page(now, base, domain, email, site, moves, failed),
                 }
             }
             (Stage::Ico, None) => {
-                // Nothing at the `.ico` address: the domain's own page read for one.
-                let page = home_url(&domain);
-                self.chain_next(now, domain, email, Stage::Page, page, PAGE_MAX, failed);
+                // Nothing at the `.ico` address: the site's own page read for one — at where
+                // the site stands now (its own redirect's landing, when it moved).
+                let page = moved.map(|h| format!("https://{h}/")).unwrap_or_else(|| home_url(&domain));
+                self.chain_next(now, domain, email, site, moves, Stage::Page, page, PAGE_MAX, failed);
             }
             (Stage::Icon | Stage::Www, None) => {
                 if failed {
@@ -517,7 +561,7 @@ impl Session {
                     log::info!("icon: {domain}: none found (its .ico, page and www gave none)");
                 }
                 self.icons.known.insert(domain, Known::None { at: now, from: if failed { NoneFrom::Failed } else { NoneFrom::Answered } });
-                self.save_kept();
+                self.mark_kept();
             }
         };
         self.icons.rev = self.icons.rev.wrapping_add(1);
@@ -526,13 +570,27 @@ impl Session {
     /// The chain's next ask put in the air, when it may go on: the setting still on, the
     /// sender's mail still askable-about, and the run's budget still there. Everything else
     /// ends the chain here, and the half-known of it is left as it stood (an icon the setting
-    /// hides, a "none" this run alone); the next `want_icons` judges again.
-    fn chain_next(&mut self, now: i64, domain: String, email: String, stage: Stage, url: String, max: usize, failed: bool) {
+    /// hides, a "none" this run alone); the next `want_icons` judges again. `moves` is the
+    /// ask's chain's still-unspent one redirect to another host ([`icon_came`] spent it).
+    fn chain_next(
+        &mut self,
+        now: i64,
+        domain: String,
+        email: String,
+        site: String,
+        moves: bool,
+        stage: Stage,
+        url: String,
+        max: usize,
+        failed: bool,
+    ) {
         if !self.prefs.sender_icons || self.icons.asked >= MAX_TOTAL || self.sender_blocked(&email) {
             self.chain_stopped(domain, email);
             return;
         }
-        self.icons.known.insert(domain, Known::Asking { since: now, stage, url: url.clone(), email, failed });
+        let id = self.icons.next_id;
+        self.icons.next_id = self.icons.next_id.wrapping_add(1);
+        self.icons.known.insert(domain, Known::Asking { id, since: now, stage, url: url.clone(), site, email, moves, failed });
         self.ask(url, max);
     }
 
@@ -544,13 +602,14 @@ impl Session {
         self.icons.known.remove(&domain_of(&email).unwrap_or(domain));
     }
 
-    /// After a page said no icon: the domain's `www.` asked once, whose host is the domain's
-    /// own site still, unless the domain is already a `www` (the one asked then is the one it
-    /// asked of) or the page the answer answered wasn't the domain's own root.
-    fn after_the_page(&mut self, now: i64, page_url: &str, domain: String, email: String, failed: bool) {
-        if Some(&domain) == home_host(page_url).as_ref() && !domain.starts_with("www.") {
-            let www = www_url(&domain);
-            self.chain_next(now, domain, email, Stage::Www, www, MAX_BYTES, failed);
+    /// After a page said no icon: the site's `www.` (the domain's, at the domain itself — a
+    /// moved site answers at its landing, whose `www.` is a stranger's) asked once, whose host
+    /// is the site's own still, unless the site asked is already a `www` (the one asked then
+    /// is the one it asked of) or the page the answer answered wasn't the site's own root.
+    fn after_the_page(&mut self, now: i64, page_url: &str, domain: String, email: String, site: String, moves: bool, failed: bool) {
+        if Some(&site) == home_host(page_url).as_ref() && !site.starts_with("www.") {
+            let www = www_url(&site);
+            self.chain_next(now, domain, email, site, moves, Stage::Www, www, MAX_BYTES, failed);
         } else {
             if failed {
                 log::info!(
@@ -560,23 +619,53 @@ impl Session {
                 log::info!("icon: {domain}: none found (its page names none and its www gave none)");
             }
             self.icons.known.insert(domain, Known::None { at: now, from: if failed { NoneFrom::Failed } else { NoneFrom::Answered } });
-            self.save_kept();
+            self.mark_kept();
         }
     }
 
-    /// What the disk keeps of the domains' icons, written as a chain came to an end (an icon
-    /// read, or that the domain has none): so a restart doesn't ask the web servers again
-    /// within the times. Nothing but this; a run without a store keeps them in memory alone.
-    fn save_kept(&mut self) {
+    /// The document stands dirty: written when its dirt has stood [`KEEP_FOR`] seconds
+    /// ([`Session::icons_save_due`], called from [`Session::tick`]), so a chain's answers
+    /// never write one at a time — and once more when the window is put away
+    /// ([`Session::flush_icons`]). A run without a store keeps them in memory alone.
+    fn mark_kept(&mut self) {
+        if self.icons.dirty_since.is_none() {
+            self.icons.dirty_since = Some(self.clock.now);
+        }
+    }
+
+    /// The dirty document's write, once its dirt has stood [`KEEP_FOR`]: crash-safe by the
+    /// store's atomic write, so a crash mid-chain costs only re-asking (a lost ask is asked
+    /// again — its answer was never the only copy of anything).
+    pub(crate) fn icons_save_due(&mut self) {
+        let Some(since) = self.icons.dirty_since else { return };
+        if self.clock.now - since < KEEP_FOR {
+            return;
+        }
+        self.write_kept();
+    }
+
+    /// The dirty document's write now (the window's put away): whatever stood unwritten.
+    pub fn flush_icons(&mut self) {
+        if self.icons.dirty_since.take().is_some() {
+            self.write_kept();
+        }
+    }
+
+    /// The document's write ([`kept_of`]): a failed one is said in the log and the document
+    /// stands dirty — the next due (or the window's put away) tries again.
+    fn write_kept(&mut self) {
+        self.icons.dirty_since = None;
         if let Some(store) = &self.store
             && let Err(e) = store.save_doc(ICONS_DOC, &kept_of(&self.icons))
         {
             log::warn!("the domains' icons couldn't be saved: {e}");
+            self.mark_kept();
         }
     }
 
     /// The setting off, or the cache wanted empty: every icon and none forgotten, this run's
-    /// and the disk's, so the next on starts asking afresh ([`view.senderIcons`]).
+    /// and the disk's, so the next on starts asking afresh ([`view.senderIcons`]). Not the
+    /// debounced write: an emptiness asked for is written at once.
     pub fn forget_icons(&mut self) {
         self.icons = Icons::default();
         if let Some(store) = &self.store

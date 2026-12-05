@@ -215,11 +215,12 @@ impl Session {
                 };
                 self.pictures.insert(url, p);
             }
-            Event::IconFetched { url, final_url, data, error } => {
+            Event::IconFetched { id, url, final_url, data, error } => {
                 // A sender's domain icon ask ([`Job::FetchIcon`]): its answer goes to the
                 // icons' own path alone — never kept as a message picture, and the page's
-                // links read from the address the answer came from after the redirects.
-                self.icon_came(&url, &final_url, data.as_deref(), error.as_ref());
+                // links read from the address the answer came from after the redirects. An
+                // answer of an ask superseded (`id` gone) is dropped inside.
+                self.icon_came(id, &url, &final_url, data.as_deref(), error.as_ref());
             }
             Event::DraftSaved { account, message_id, error } => self.draft_saved(&account, &message_id, error),
             Event::Notice { account, message } => {

@@ -7,11 +7,13 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
+use mailcraft_engine::model::domain::valid_domain;
 use mailcraft_engine::model::job::{CompactReport, DataFileFacts};
 use mailcraft_engine::model::{AccountConfig, Event, Folder, FolderRole, Job, Op, SyncStatus, sort_folders};
 use mailcraft_engine::store::Store;
 use mailcraft_jmap::{Client, Error, State, SyncOptions};
 use mailcraft_ui_egui::Backend;
+use wasm_bindgen::JsCast as _;
 
 use crate::fetch::{Fetch, events, sleep};
 
@@ -555,18 +557,139 @@ async fn fetch_url(sh: Rcs, url: String) {
 
 /// Ask a sender's own web server for their domain's icon: the stage's cap (`max`), its answer
 /// through [`Event::IconFetched`] — a message picture never asks, so nothing an icon ask reads
-/// is kept as one. The page reads no redirect a browser follows for it: the ask itself went to
-/// the sender's own server, the link an answer named was judged by the engine, and a server
-/// that redirects off its own site answers a page's reads with nothing to read (CORS).
-async fn fetch_icon(sh: Rcs, url: String, max: u32) {
-    use mailcraft_jmap::Http as _;
-    let r = Fetch.send(mailcraft_jmap::Request::get(&url, max as usize)).await;
-    let e = match r {
-        Ok(resp) if (200..300).contains(&resp.status) => Event::IconFetched { url: url.clone(), final_url: url, data: Some(resp.body), error: None },
-        Ok(resp) => Event::IconFetched { url: url.clone(), final_url: url, data: None, error: Some(format!("HTTP {}", resp.status)) },
-        Err(e) => Event::IconFetched { url: url.clone(), final_url: url, data: None, error: Some(e.to_string()) },
+/// is kept as one. The ask sets out at the sender's own server (`site`), never away from what
+/// the ask names; the one redirect it follows is the one the server names itself, judged like
+/// the desktop's hop rules (https at its default port, a plain domain name only, the chain's
+/// one move spent here: `moves = false` after). A redirect the browser followed unseen is
+/// refused — a page can't judge what it never saw — and answers as the stage's "none".
+async fn fetch_icon(sh: Rcs, id: u32, site: String, moves: bool, url: String, max: u32) {
+    let asked = url.clone();
+    let e = match fetch_icon_hops(&site, moves, &url, max as usize).await {
+        Ok(Some((data, final_url))) => Event::IconFetched { id, url: asked.clone(), final_url, data: Some(data), error: None },
+        Ok(None) => Event::IconFetched { id, url: asked.clone(), final_url: asked, data: None, error: None },
+        Err(error) => Event::IconFetched { id, url: asked, final_url: url, data: None, error: Some(error) },
     };
     emit(&sh, e);
+}
+
+/// One [`fetch_icon`] read, or its one named hop: the ask's answer (`Ok(Some(..))`), a "none"
+/// (`Ok(None)`: no answer, or a redirect out of rules — the stage's "none"), or why. The URL
+/// the server named is judged by the same rules the desktop applies — https at its default
+/// port only, a plain domain name only ([`valid_domain`]), never off
+/// what the ask names
+/// (`site`), its chain's one move (`moves`) — and the hop is read with the browser's redirect
+/// behavior off, so no hop is ever taken unseen. A CORS or network error of the hop answers
+/// as a "none", its ask's "an ask on the way went unanswered".
+async fn fetch_icon_hops(site: &str, moves: bool, url: &str, max: usize) -> Result<Option<(Vec<u8>, String)>, String> {
+    if !url.starts_with("https://") {
+        return Err("a senders' icon ask is an https one".to_string());
+    }
+    let asked = match web_sys::Url::new(url) {
+        Ok(u) => u,
+        Err(_) => return Err(format!("a senders' icon ask follows its site alone, not {url}")),
+    };
+    if valid_domain(&asked.host()).is_none() || !asked.port().is_empty() || asked.host() != site {
+        return Err("a senders' icon ask sets out on https at its own port, at a plain domain name, its site".to_string());
+    }
+    let resp = fetch_no_redirects(url).await?;
+    if (300..400).contains(&resp.status()) {
+        // The only hop: where the server named, judged before anything is read there.
+        let Some(next) = resp.headers().get("Location").ok().flatten() else {
+            return Ok(None);
+        };
+        let next_url = match absolute_url(&asked, &next) {
+            Some(u) => u,
+            None => return Ok(None),
+        };
+        let next_host = next_url.host();
+        if next_url.protocol() != "https:"
+            || !next_url.port().is_empty()
+            || valid_domain(&next_host).is_none()
+            || (next_host != asked.host() && !moves)
+        {
+            return Ok(None);
+        }
+        let resp2 = fetch_no_redirects(&next_url.href()).await?;
+        if (300..400).contains(&resp2.status()) {
+            return Ok(None);
+        }
+        return answer(resp2, next_url.href(), max).await;
+    }
+    answer(resp, url.to_string(), max).await
+}
+
+/// A [`fetch_icon_hops`] read with the browser's redirect behavior off: the answer the ask's
+/// own server (or the one it named) gives, redirects visible to the caller only — never a hop
+/// the browser takes unseen. (No body cap here: [`body_of`] reads the answer in the caller's.)
+async fn fetch_no_redirects(url: &str) -> Result<web_sys::Response, String> {
+    let init = web_sys::RequestInit::new();
+    init.set_method("GET");
+    init.set_credentials(web_sys::RequestCredentials::Omit);
+    init.set_mode(web_sys::RequestMode::Cors);
+    init.set_redirect(web_sys::RequestRedirect::Error);
+    let request = web_sys::Request::new_with_str_and_init(url, &init).map_err(|e| crate::js(&e))?;
+    let window = web_sys::window().ok_or_else(|| "no window".to_string())?;
+    let answer = wasm_bindgen_futures::JsFuture::from(window.fetch_with_request(&request)).await.map_err(|e| crate::js(&e))?;
+    answer.dyn_into::<web_sys::Response>().map_err(|e| crate::js(&e))
+}
+
+/// The address a `Location` names, against the ask it answers: relative paths against the ask,
+/// absolute ones as they stand — and never anything but the http(s) same scheme family a hop
+/// follows (an odd scheme answers a "none", not a fetch).
+fn absolute_url(asked: &web_sys::Url, location: &str) -> Option<web_sys::Url> {
+    // The browser's URL parser resolves a reference against a base itself.
+    web_sys::Url::new_with_base(location, &asked.href()).ok().filter(|u| u.protocol() == "https:" || u.protocol() == "http:")
+}
+
+/// The body of a fetch answer, in the cap's bounds: refused before reading when the server
+/// says how big it is, otherwise counted as it comes (the same way [`Fetch`] reads a body).
+async fn body_of(resp: &web_sys::Response, max: usize) -> Result<Vec<u8>, String> {
+    if let Some(said) = resp.headers().get("Content-Length").ok().flatten().and_then(|n| n.trim().parse::<u64>().ok()) {
+        if said > u64::try_from(max).unwrap_or(u64::MAX) {
+            return Err(format!("the answer is larger than {max} bytes"));
+        }
+    }
+    let Some(stream) = resp.body() else { return Ok(Vec::new()) };
+    let reader: web_sys::ReadableStreamDefaultReader = match stream.get_reader().dyn_into() {
+        Ok(r) => r,
+        Err(_) => return Err("the answer's body couldn't be read".to_string()),
+    };
+    let mut body = Vec::new();
+    loop {
+        let chunk = match wasm_bindgen_futures::JsFuture::from(reader.read()).await {
+            Ok(c) => c,
+            Err(e) => return Err(crate::js(&e)),
+        };
+        let field = |name: &str| js_sys::Reflect::get(&chunk, &wasm_bindgen::JsValue::from_str(name)).unwrap_or(wasm_bindgen::JsValue::UNDEFINED);
+        if field("done").as_bool().unwrap_or(true) {
+            return Ok(body);
+        }
+        let Ok(chunk) = field("value").dyn_into::<js_sys::Uint8Array>() else {
+            return Err("the answer's body couldn't be read".to_string());
+        };
+        let len = usize::try_from(chunk.length()).unwrap_or(usize::MAX);
+        let start = body.len();
+        if start.saturating_add(len) > max {
+            let _ = reader.cancel();
+            return Err(format!("the answer is larger than {max} bytes"));
+        }
+        body.resize(start + len, 0);
+        if let Some(dst) = body.get_mut(start..) {
+            chunk.copy_to(dst);
+        }
+    }
+}
+
+/// A [`fetch_icon_hops`] read's answer: the bytes at the address they were read from, or a
+/// "none" when the server said none. The body is taken in the cap's bounds ([`body_of`]).
+async fn answer(resp: web_sys::Response, final_url: String, max: usize) -> Result<Option<(Vec<u8>, String)>, String> {
+    if !(200..300).contains(&resp.status()) {
+        return Ok(None);
+    }
+    match body_of(&resp, max).await {
+        Ok(body) => Ok(Some((body, final_url))),
+        Err(e) => Err(e),
+    }
 }
 
 /// A calendar subscribed to by its link (issue #7), read by the page: only from servers that
@@ -595,7 +718,7 @@ impl Backend for WebBackend {
         let sh = &self.shared;
         match job {
             Job::FetchUrl { url } => wasm_bindgen_futures::spawn_local(fetch_url(sh.clone(), url)),
-            Job::FetchIcon { url, max } => wasm_bindgen_futures::spawn_local(fetch_icon(sh.clone(), url, max)),
+            Job::FetchIcon { id, site, moves, url, max } => wasm_bindgen_futures::spawn_local(fetch_icon(sh.clone(), id, site, moves, url, max)),
             Job::FetchCalendar { account, calendar, url, .. } => {
                 wasm_bindgen_futures::spawn_local(fetch_calendar(sh.clone(), account, calendar, url))
             }

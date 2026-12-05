@@ -92,40 +92,55 @@ impl Pool {
     }
 
     pub(super) fn fetch_url(&mut self, url: String) {
-        self.fetch_url_with(|url, data, error, _| Event::Fetched { url, data, error }, MAX_PICTURE, url, None);
+        self.fetch_url_with(None, MAX_PICTURE, url, (String::new(), true));
     }
 
     /// A sender's domain icon ask: its own cap (`max`, the stage's) and its answer through
-    /// [`Event::IconFetched`], with the address the answer came from after the redirects.
-    /// Nothing an icon ask reads is kept as a message picture. The ask itself always goes to
-    /// the sender's own server; its redirects are answered where the server named them
-    /// ([`http::get_icon`]), https only — a refused hop answers as the stage's "none".
-    pub(super) fn fetch_icon(&mut self, url: String, max: u32) {
-        let site = url.strip_prefix("https://").and_then(|r| r.split('/').next()).unwrap_or_default().to_string();
-        self.fetch_url_with(|url, data, error, final_url| Event::IconFetched { url, final_url, data, error }, max as usize, url, Some(site));
+    /// [`Event::IconFetched`] (`id` says which ask: an answer of a superseded one is dropped by
+    /// the engine). Nothing an icon ask reads is kept as a message picture. The ask sets out
+    /// from the sender's own server (`site`); its redirects are answered where the server named
+    /// them ([`http::get_icon`]), at most [`MAX_ICON_HOPS`](crate::http) per ask and — while
+    /// `moves` still says so — one of them to another host, its chain's one move; https at its
+    /// own port only. A refused hop answers as the stage's "none".
+    pub(super) fn fetch_icon(&mut self, id: u32, site: String, moves: bool, url: String, max: u32) {
+        self.fetch_url_with(Some(id), max as usize, url, (site, moves));
     }
 
     /// The asks of pictures and icons go on a thread of their own (one for both, in turn): the
     /// network read never waits behind a sync, and the engine never waits for either. `site`,
-    /// when there is one, is the sender's own server only the ask may set out from
-    /// ([`fetch_icon`]).
-    fn fetch_url_with(&mut self, event: fn(String, Option<Vec<u8>>, Option<String>, String) -> Event, max: usize, url: String, site: Option<String>) {
+    /// when there is one (the sender's own server only the ask sets out from, [`fetch_icon`]),
+    /// makes the ask an icon's; `moves` its chain's unspent one-move permission.
+    fn fetch_url_with(&mut self, id: Option<u32>, max: usize, url: String, (site, moves): (String, bool)) {
         if self.fetcher.is_none() {
-            let (tx, rx) = mpsc::channel::<(String, usize, Option<String>)>();
+            let (tx, rx) = mpsc::channel::<(Option<u32>, usize, String, (String, bool))>();
             let sink = self.sink.clone();
             let spawned = std::thread::Builder::new().name("mail-pictures".into()).spawn(move || {
-                for (url, max, site) in rx {
+                for (id, max, url, (site, moves)) in rx {
                     // From the internet only, never this computer's network.
-                    let e = match &site {
-                        None => match crate::http::get_public(&url, max) {
-                            Ok(resp) if resp.ok() => event(url.clone(), Some(resp.body), None, url.clone()),
-                            Ok(resp) => event(url.clone(), None, Some(format!("HTTP {}", resp.status)), url.clone()),
-                            Err(e) => event(url.clone(), None, Some(e.to_string()), url.clone()),
+                    let e = match site.is_empty().then_some(true).filter(|_| id.is_none()) {
+                        Some(_) => match crate::http::get_public(&url, max) {
+                            Ok(resp) if resp.ok() => Event::Fetched { url: url.clone(), data: Some(resp.body), error: None },
+                            Ok(resp) => Event::Fetched { url, data: None, error: Some(format!("HTTP {}", resp.status)) },
+                            Err(e) => Event::Fetched { url, data: None, error: Some(e.to_string()) },
                         },
-                        Some(site) => match crate::http::get_icon(&url, site, max) {
-                            Ok((resp, final_url)) if resp.ok() => event(url, Some(resp.body), None, final_url),
-                            Ok((resp, final_url)) => event(url, None, Some(format!("HTTP {}", resp.status)), final_url),
-                            Err(e) => event(url, None, Some(e.to_string()), String::new()),
+                        None => match crate::http::get_icon_with_moves(&url, &site, max, moves) {
+                            Ok((resp, final_url)) if resp.ok() => {
+                                Event::IconFetched { id: id.unwrap_or_default(), url: url.clone(), final_url, data: Some(resp.body), error: None }
+                            }
+                            Ok((resp, final_url)) => Event::IconFetched {
+                                id: id.unwrap_or_default(),
+                                url: url.clone(),
+                                final_url,
+                                data: None,
+                                error: Some(format!("HTTP {}", resp.status)),
+                            },
+                            Err(e) => Event::IconFetched {
+                                id: id.unwrap_or_default(),
+                                url,
+                                final_url: String::new(),
+                                data: None,
+                                error: Some(e.to_string()),
+                            },
                         },
                     };
                     sink.emit(e);
@@ -135,11 +150,16 @@ impl Pool {
                 Ok(_) => self.fetcher = Some(tx),
                 // Nothing is left waiting for an answer that never comes: an answer of no ask
                 // is dropped where it's noticed, and this one said its failure.
-                Err(e) => return self.sink.emit(event(url.clone(), None, Some(e.to_string()), url)),
+                Err(e) => {
+                    return self.sink.emit(match id {
+                        Some(id) => Event::IconFetched { id, url, final_url: String::new(), data: None, error: Some(e.to_string()) },
+                        None => Event::Fetched { url, data: None, error: Some(e.to_string()) },
+                    });
+                }
             }
         }
         if let Some(tx) = &self.fetcher {
-            let _ = tx.send((url, max, site));
+            let _ = tx.send((id, max, url, (site, moves)));
         }
     }
 

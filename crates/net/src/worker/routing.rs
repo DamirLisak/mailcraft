@@ -34,7 +34,7 @@ impl Pool {
         }
         match job {
             Job::FetchUrl { url } => self.fetch_url(url),
-            Job::FetchIcon { url, max } => self.fetch_icon(url, max),
+            Job::FetchIcon { id, site, moves, url, max } => self.fetch_icon(id, site, moves, url, max),
             Job::FetchCalendar { account, calendar, url, etag, modified } => self.fetch_calendar(account, calendar, url, etag, modified),
             Job::StopSearch => self.search.store(0, Ordering::Relaxed),
             Job::Index { account, folders } => self.indexer.ask(&self.store, &self.sink, account, folders),

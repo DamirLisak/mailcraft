@@ -172,7 +172,7 @@ pub struct Pool {
     /// Picture asks and icon asks, on their own thread so they never wait behind a sync: the
     /// ask's address, its body cap ([`MAX_PICTURE`] for pictures, the stage's for icons) and
     /// the sender's own server an icon ask sets out from ([`Worker::fetch_icon`]).
-    fetcher: Option<Sender<(String, usize, Option<String>)>>,
+    fetcher: Option<Sender<(Option<u32>, usize, String, (String, bool))>>,
     /// Working offline: no account connects until it's turned off.
     offline: bool,
     /// The server search still wanted ([`Job::SearchServer`]'s `search`; 0: none), shared with

@@ -218,6 +218,7 @@ fn a_senders_website_icon_takes_the_place_of_their_initials() {
     // The server's answer: the icon draws where the initials were, asked with the .ico a real
     // server sends.
     a.session.apply(MailEvent::IconFetched {
+        id: 0,
         url: "https://studio.example/favicon.ico".into(),
         final_url: "https://studio.example/favicon.ico".into(),
         data: Some(ico),
@@ -273,6 +274,7 @@ fn an_svg_website_icon_draws_too() {
     }
     let _ = a.session.take_jobs(); // the .ico ask went out; the answer is the SVG
     a.session.apply(MailEvent::IconFetched {
+        id: 0,
         url: "https://studio.example/favicon.ico".into(),
         final_url: "https://studio.example/favicon.ico".into(),
         data: Some(svg),
@@ -325,6 +327,7 @@ fn an_icons_new_bytes_redraw_the_texture() {
     };
     let answer = |a: &mut MailApp, ctx: &egui::Context, data: Vec<u8>| {
         a.session.apply(MailEvent::IconFetched {
+            id: 0,
             url: "https://studio.example/favicon.ico".into(),
             final_url: "https://studio.example/favicon.ico".into(),
             data: Some(data),
@@ -397,6 +400,7 @@ fn a_malformed_svg_website_icon_draws_nothing() {
     };
     let answer = |a: &mut MailApp, ctx: &egui::Context, data: &[u8]| {
         a.session.apply(MailEvent::IconFetched {
+            id: 0,
             url: "https://studio.example/favicon.ico".into(),
             final_url: "https://studio.example/favicon.ico".into(),
             data: Some(data.to_vec()),

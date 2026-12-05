@@ -9,6 +9,7 @@
 pub mod addresses;
 pub mod app_link;
 pub mod dates;
+pub mod domain;
 pub mod encoding;
 pub mod job;
 pub mod mailto;

@@ -204,7 +204,7 @@ impl Session {
             }
             // The domains' icons and "none"s from the last runs: asked again only when their
             // times are out (icons after a month, "none"s a week), not at every launch.
-            match store.load_doc::<avatars::icons::Kept>(avatars::icons::ICONS_DOC) {
+            match store.load_doc_bounded::<avatars::icons::Kept>(avatars::icons::ICONS_DOC, avatars::icons::ICONS_DOC_MAX) {
                 Ok(kept) => s.icons = avatars::icons::kept_from(&kept),
                 Err(e) => {
                     // A document that won't read is set aside by the store's reader; asking

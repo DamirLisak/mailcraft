@@ -296,6 +296,24 @@ impl Store {
         self.read_json(&self.root.join(safe_doc(name)))
     }
 
+    /// A small document read in bounds: a file bigger than `max` bytes is never read at all —
+    /// a doctored or runaway one is set aside (`.{name}.bad`, as a damaged one is) and reads
+    /// as empty, so no parse ever holds more than the cap's worth of a cache (the domains'
+    /// icons document, whose every entry is capped beside this).
+    pub fn load_doc_bounded<T: DeserializeOwned + Default>(&self, name: &str, max: u64) -> Result<T> {
+        let path = self.root.join(safe_doc(name));
+        match std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) {
+            0 => return Ok(T::default()),
+            len if len > max => {
+                log::warn!("{}: {} bytes, bigger than its {} bound, set aside and read as nothing", path.display(), len, max);
+                let _ = self.files.rename(&path, &path.with_extension("json.bad"));
+                return Ok(T::default());
+            }
+            _ => {}
+        }
+        self.read_json(&path)
+    }
+
     pub fn save_doc<T: Serialize + ?Sized>(&self, name: &str, value: &T) -> Result<()> {
         self.write_json(&self.root.join(safe_doc(name)), value)
     }

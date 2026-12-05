@@ -241,6 +241,9 @@ impl App {
         if let Some(server) = &self.instance {
             server.close();
         }
+        // The domains' icons document, dirty within the debounce hour: written now (its
+        // write, at a chain's answer, is the tick's — anything still unwritten goes here).
+        app.session.flush_icons();
         // Agents' connection file and token go: nothing listens any more.
         self.agents.stop();
         // A test build downloaded and checked: installed now that MailCraft closes (unless it was

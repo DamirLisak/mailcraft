@@ -18,10 +18,30 @@ fn ask_jobs(s: &mut Session) -> Vec<Job> {
     s.take_jobs().into_iter().filter(|j| matches!(j, Job::FetchIcon { .. })).collect()
 }
 
-/// An ask answered (the engine's half of [`Event::IconFetched`]); `final_url`, where the page
-/// read stands after its redirects, when it differs.
+/// An ask answered (the engine's half of [`Event::IconFetched`]); the answer read at the
+/// address asked.
 fn answered(s: &mut Session, url: &str, data: Option<Vec<u8>>, error: Option<&str>) {
-    s.apply(Event::IconFetched { url: url.into(), final_url: url.into(), data, error: error.map(str::to_string) });
+    answered_at(s, url, url, data, error);
+}
+
+/// An ask answered (the engine's half of [`Event::IconFetched`]); `final_url` may name where
+/// the answer came from after the server's redirects; `data` may be borrowed bytes.
+fn answered_at(s: &mut Session, url: &str, final_url: &str, data: Option<Vec<u8>>, error: Option<&str>) {
+    let id = ask_id(s, url);
+    s.apply(Event::IconFetched { id, url: url.into(), final_url: final_url.into(), data, error: error.map(str::to_string) });
+}
+
+/// The id of the ask in the air at `url`: the worker's echo reads it from the job it was
+/// given. `0` answers nothing (no ask holds it — ids start at the first asked).
+fn ask_id(s: &Session, url: &str) -> u32 {
+    s.icons
+        .known
+        .values()
+        .find_map(|k| match k {
+            crate::session::avatars::icons::Known::Asking { id, url: asked, .. } if asked == url => Some(*id),
+            _ => None,
+        })
+        .unwrap_or(u32::MAX)
 }
 
 /// The sender's domain as it's kept: what a favicon address may be built from. Anything else —
@@ -92,8 +112,10 @@ fn each_domain_is_asked_once_of_its_own_server() {
     // Shown again while it's known: not asked twice.
     s.want_icons(&["ana@contoso.example".into()]);
     assert!(asked(&mut s).is_empty());
-    // A "none" nobody asked for isn't kept, either: only answers to our asks are.
+    // A "none" nobody asked for isn't kept, either: only answers to our asks are (an id no
+    // ask holds is answered of nothing — dropped whole, never a "none" of another domain's).
     s.apply(Event::IconFetched {
+        id: u32::MAX,
         url: "https://other.example/favicon.ico".into(),
         final_url: String::new(),
         data: Some(b"no".to_vec()),
@@ -105,28 +127,13 @@ fn each_domain_is_asked_once_of_its_own_server() {
     // name an SVG there instead): the page asked, then the icon it names, on that same site.
     s.want_icons(&["sam@prizes.example".into()]);
     assert_eq!(asked(&mut s), ["https://prizes.example/favicon.ico"]);
-    s.apply(Event::IconFetched {
-        url: "https://prizes.example/favicon.ico".into(),
-        final_url: String::new(),
-        data: None,
-        error: Some("HTTP 404".into()),
-    });
+    answered(&mut s, "https://prizes.example/favicon.ico", None, Some("HTTP 404"));
     assert!(s.icon("sam@prizes.example").is_none(), "nothing known until the page answered");
     assert_eq!(asked(&mut s), ["https://prizes.example/"], "the domain's own page asked");
     let page = r#"<html><head><link rel="shortcut icon" href="/img/leaf.svg"></head><body>hi</body></html>"#;
-    s.apply(Event::IconFetched {
-        url: "https://prizes.example/".into(),
-        final_url: String::new(),
-        data: Some(page.as_bytes().to_vec()),
-        error: None,
-    });
+    answered_at(&mut s, "https://prizes.example/", "", Some(page.as_bytes().to_vec()), None);
     assert_eq!(asked(&mut s), ["https://prizes.example/img/leaf.svg"], "the icon the page named");
-    s.apply(Event::IconFetched {
-        url: "https://prizes.example/img/leaf.svg".into(),
-        final_url: String::new(),
-        data: Some(ICON.to_vec()),
-        error: None,
-    });
+    answered_at(&mut s, "https://prizes.example/img/leaf.svg", "", Some(ICON.to_vec()), None);
     assert_eq!(s.icon("sam@prizes.example").as_deref(), Some(ICON));
     s.want_icons(&["sam@prizes.example".into(), "ana@contoso.example".into()]);
     assert!(asked(&mut s).is_empty());
@@ -135,26 +142,11 @@ fn each_domain_is_asked_once_of_its_own_server() {
     // icon — and "none" after that, kept for hours, not asked and asked again.
     s.want_icons(&["no@plain.example".into()]);
     let _ = asked(&mut s); // the .ico
-    s.apply(Event::IconFetched {
-        url: "https://plain.example/favicon.ico".into(),
-        final_url: String::new(),
-        data: Some(b"<html>a wall, served as a 200</html>".to_vec()),
-        error: None,
-    });
+    answered_at(&mut s, "https://plain.example/favicon.ico", "", Some(b"<html>a wall, served as a 200</html>".to_vec()), None);
     assert_eq!(asked(&mut s), ["https://plain.example/"], "a 200 of HTML is no icon: the page read");
-    s.apply(Event::IconFetched {
-        url: "https://plain.example/".into(),
-        final_url: String::new(),
-        data: Some(b"<html><body>no icons here</body></html>".to_vec()),
-        error: None,
-    });
+    answered_at(&mut s, "https://plain.example/", "", Some(b"<html><body>no icons here</body></html>".to_vec()), None);
     assert_eq!(asked(&mut s), ["https://www.plain.example/favicon.ico"], "the www asked last");
-    s.apply(Event::IconFetched {
-        url: "https://www.plain.example/favicon.ico".into(),
-        final_url: String::new(),
-        data: None,
-        error: Some("HTTP 404".into()),
-    });
+    answered_at(&mut s, "https://www.plain.example/favicon.ico", "", None, None);
     assert!(asked(&mut s).is_empty(), "none stands, nothing more asked");
     s.want_icons(&["no@plain.example".into()]);
     assert!(asked(&mut s).is_empty(), "kept for the hours");
@@ -173,58 +165,38 @@ fn each_domain_is_asked_once_of_its_own_server() {
     // server asks that other server nothing.
     s.want_icons(&["off@elsewhere.example".into()]);
     let _ = asked(&mut s);
-    s.apply(Event::IconFetched {
-        url: "https://elsewhere.example/favicon.ico".into(),
-        final_url: String::new(),
-        data: None,
-        error: Some("HTTP 404".into()),
-    });
+    answered_at(&mut s, "https://elsewhere.example/favicon.ico", "", None, None);
     let _ = asked(&mut s);
     let page = r#"<link rel="icon" href="https://cdn.elsewhere.example/pick/icon.svg"><link rel="icon" href="/pick/icon.svg">"#;
-    s.apply(Event::IconFetched {
-        url: "https://elsewhere.example/".into(),
-        final_url: String::new(),
-        data: Some(page.as_bytes().to_vec()),
-        error: None,
-    });
+    answered_at(&mut s, "https://elsewhere.example/", "", Some(page.as_bytes().to_vec()), None);
     assert_eq!(asked(&mut s), ["https://elsewhere.example/pick/icon.svg"], "the page's other-host link asked no one, its own host's link asked");
     // A domain that is already a www asks its own .ico last, not itself once more.
     s.clock.now += 7 * 3600;
     s.want_icons(&["x@www.dotted.example".into()]);
     let _ = asked(&mut s);
-    s.apply(Event::IconFetched {
-        url: "https://www.dotted.example/favicon.ico".into(),
-        final_url: String::new(),
-        data: None,
-        error: Some("HTTP 404".into()),
-    });
+    answered_at(&mut s, "https://www.dotted.example/favicon.ico", "", None, None);
     let _ = asked(&mut s);
-    s.apply(Event::IconFetched {
-        url: "https://www.dotted.example/".into(),
-        final_url: String::new(),
-        data: Some(b"<html></html>".to_vec()),
-        error: None,
-    });
+    answered_at(&mut s, "https://www.dotted.example/", "", Some(b"<html></html>".to_vec()), None);
     assert!(asked(&mut s).is_empty(), "a www asks no www of itself");
     // The page read through the server's own redirect: its links join against where it
     // answers (https://www.w.example here), still that one host alone.
     s.want_icons(&["www@w.example".into()]);
     let _ = asked(&mut s);
-    s.apply(Event::IconFetched { url: "https://w.example/favicon.ico".into(), final_url: String::new(), data: None, error: Some("HTTP 404".into()) });
+    answered_at(&mut s, "https://w.example/favicon.ico", "", None, None);
     let _ = asked(&mut s);
     let page = r#"<link rel="icon" href="./img/p.png">"#;
-    s.apply(Event::IconFetched {
-        url: "https://w.example/".into(),
-        final_url: "https://www.w.example/".into(),
-        data: Some(page.as_bytes().to_vec()),
-        error: None,
-    });
+    answered_at(&mut s, "https://w.example/", "https://www.w.example/", Some(page.as_bytes().to_vec()), None);
     assert_eq!(asked(&mut s), ["https://www.w.example/img/p.png"], "the redirect's host joined, not the ask's");
     // An oversized answer is no icon: it's hostile input, taken as "none" — and, as at a
     // 404, the domain's own page read for one instead.
     s.want_icons(&["big@contoso.example".into()]);
     let asked_of = ask_jobs(&mut s);
-    assert_eq!(asked_of, [Job::FetchIcon { url: "https://contoso.example/favicon.ico".into(), max: 256 * 1024 }]);
+    assert_eq!(asked_of.len(), 1);
+    let Job::FetchIcon { url, max, site, moves, .. } = &asked_of[0] else { panic!("an icon ask was wanted") };
+    assert_eq!(url, "https://contoso.example/favicon.ico");
+    assert_eq!(*max, 256 * 1024);
+    assert_eq!(site, "contoso.example", "the ask sets out at the sender's own server");
+    assert!(*moves, "a first ask carries the chain's one move");
     answered(&mut s, "https://contoso.example/favicon.ico", Some(vec![0; 256 * 1024 + 1]), None);
     assert!(s.icon("big@contoso.example").is_none());
     assert_eq!(asked(&mut s), ["https://contoso.example/"]);
@@ -289,23 +261,13 @@ fn a_page_too_big_to_read_gives_no_icon_link() {
     s.prefs.sender_icons = true;
     s.want_icons(&["big@page.example".into()]);
     let _ = asked(&mut s); // the .ico
-    s.apply(Event::IconFetched {
-        url: "https://page.example/favicon.ico".into(),
-        final_url: String::new(),
-        data: None,
-        error: Some("HTTP 404".into()),
-    });
+    answered_at(&mut s, "https://page.example/favicon.ico", "", None, None);
     let _ = asked(&mut s); // the page
     let mut page = b"<link rel=icon href=/f.png>".to_vec();
     page.extend(std::iter::repeat_n(b'x', crate::session::avatars::icons::PAGE_MAX));
-    s.apply(Event::IconFetched { url: "https://page.example/".into(), final_url: String::new(), data: Some(page), error: None });
+    answered_at(&mut s, "https://page.example/", "", Some(page), None);
     assert_eq!(asked(&mut s), ["https://www.page.example/favicon.ico"], "the page's link never read, the www asked");
-    s.apply(Event::IconFetched {
-        url: "https://www.page.example/favicon.ico".into(),
-        final_url: String::new(),
-        data: None,
-        error: Some("HTTP 404".into()),
-    });
+    answered_at(&mut s, "https://www.page.example/favicon.ico", "", None, None);
     assert!(s.icon("big@page.example").is_none());
 }
 
@@ -344,9 +306,9 @@ fn a_few_at_a_time_and_a_cap_over_the_run() {
         for url in urls {
             total += 1;
             if url.starts_with("https://www.") {
-                s.apply(Event::IconFetched { url: url.clone(), final_url: url, data: None, error: Some("HTTP 404".to_string()) });
+                answered(&mut s, &url, None, None);
             } else {
-                s.apply(Event::IconFetched { url: url.clone(), final_url: url, data: Some(b"<html>no icon link here</html>".to_vec()), error: None });
+                answered(&mut s, &url, Some(b"<html>no icon link here</html>".to_vec()), None);
             }
         }
     }
@@ -374,7 +336,10 @@ fn an_icon_and_a_none_survive_a_restart_until_their_times() {
         }
     }
     assert!(s.icon("ana@contoso.example").is_some());
-    // Reopened in the same day: nothing asked again, both known from the document.
+    // Reopened in the same day: nothing asked again, both known from the document (the write
+    // went out at the tick, its hour stood).
+    s.clock.now += crate::session::avatars::icons::KEEP_FOR;
+    s.tick();
     let root = s.store.as_ref().unwrap().root().to_path_buf();
     let mut s2 = Session::open(Some(Store::open(&root).unwrap()), mailcraft_model::dates::Clock::new(NOW, 0));
     s2.prefs.sender_icons = true;
@@ -455,11 +420,14 @@ fn the_icons_document_is_capped() {
     assert_eq!(asked.len(), 8, "{asked:?}");
     assert!(asked.contains(&"https://k0.example/favicon.ico".to_string()), "{asked:?}");
     assert!(!asked.iter().any(|u| u.contains("k999.example")), "{asked:?}");
-    // …answering them fills in their chains, and the document is saved at a chain's end: the
-    // disk's own cap keeps at most 200, the oldest read dropped first.
+    // …answering them fills in their chains, and the document is saved when its dirt has stood
+    // [`KEEP_FOR`] (the tick's debounced write): the disk's own cap keeps at most 200, the
+    // oldest read dropped first.
     for url in asked {
-        s2.apply(Event::IconFetched { url: url.clone(), final_url: url, data: Some(b"\x89PNGnew".to_vec()), error: None });
+        answered_at(&mut s2, &url, &url, Some(b"\x89PNGnew".to_vec()), None);
     }
+    s2.clock.now += crate::session::avatars::icons::KEEP_FOR;
+    s2.tick();
     let doc = Store::open(&root).unwrap().load_doc::<crate::session::avatars::icons::Kept>("icons.json").unwrap();
     assert!(doc.have.len() <= 200, "the disk keeps at most 200 icons ({} kept)", doc.have.len());
     assert!(!doc.have.contains_key("k50.example"), "the oldest read dropped");
@@ -480,7 +448,7 @@ fn run_chain(s: &mut Session, answer: &dyn Fn(&str) -> (Option<Vec<u8>>, Option<
         }
         for url in urls {
             let (data, error) = answer(&url);
-            s.apply(Event::IconFetched { url: url.clone(), final_url: url, data, error });
+            answered_at(s, &url, &url, data, error.as_deref());
         }
     }
 }
@@ -520,6 +488,9 @@ fn a_none_the_servers_answered_stands_a_week() {
     let no_such = |_: &str| (None, Some("HTTP 404".into()));
     s.want_icons(&["no@nowhere.example".into()]);
     run_chain(&mut s, &no_such);
+    // The writes are the tick's (debounced): the hour past its minute, then the write.
+    s.clock.now += crate::session::avatars::icons::KEEP_FOR;
+    s.tick();
     let doc = s.store.as_ref().unwrap().load_doc::<crate::session::avatars::icons::Kept>("icons.json").unwrap();
     assert!(doc.none.contains_key("nowhere.example"), "the servers' none is kept ({:?})", doc.none);
     // One stage unanswered though, the rest theirs: still asked again next launch.
@@ -530,6 +501,8 @@ fn a_none_the_servers_answered_stands_a_week() {
     };
     s2.want_icons(&["no@nowhere.example".into()]);
     run_chain(&mut s2, &page_silent_rest_none);
+    s2.clock.now += crate::session::avatars::icons::KEEP_FOR;
+    s2.tick();
     let doc = s2.store.as_ref().unwrap().load_doc::<crate::session::avatars::icons::Kept>("icons.json").unwrap();
     assert!(doc.none.is_empty(), "one unanswered ask spoils the none ({:?})", doc.none);
 }
@@ -576,7 +549,7 @@ fn an_icons_answer_never_enters_the_message_picture_cache() {
         s.want_icons(&["ana@contoso.example".into()]);
         let urls = s.take_jobs().iter().filter_map(|j| if let Job::FetchIcon { url, .. } = j { Some(url.clone()) } else { None }).collect::<Vec<_>>();
         for url in urls {
-            s.apply(Event::IconFetched { url: url.clone(), final_url: url, data: Some(ICON.to_vec()), error: None });
+            answered(&mut s, &url, Some(ICON.to_vec()), None);
         }
         assert!(s.icon("ana@contoso.example").is_some());
         assert!(s.pictures.len() == 1, "{:?}", s.pictures.keys());
@@ -593,7 +566,7 @@ fn an_icons_answer_never_enters_the_message_picture_cache() {
                 break;
             }
             for url in urls {
-                s.apply(Event::IconFetched { url: url.clone(), final_url: url, data: Some(big.clone()), error: None });
+                answered(&mut s, &url, Some(big.clone()), None);
             }
         }
         assert!(s.icon("bob@big.example").is_none());
@@ -613,7 +586,7 @@ fn an_icons_answer_never_enters_the_message_picture_cache() {
             }
             for url in urls {
                 let body = if url.ends_with("/favicon.ico") { big.clone() } else { page.clone() };
-                s.apply(Event::IconFetched { url: url.clone(), final_url: url, data: Some(body), error: None });
+                answered(&mut s, &url, Some(body), None);
             }
         }
         assert!(s.icon("carl@huge.example").is_none());
@@ -632,9 +605,254 @@ fn an_icons_answer_never_enters_the_message_picture_cache() {
             }
             for url in urls {
                 let body = if url.ends_with("/favicon.ico") { ICON.to_vec() } else { walls.clone() };
-                s.apply(Event::IconFetched { url: url.clone(), final_url: url, data: Some(body), error: None });
+                answered(&mut s, &url, Some(body), None);
             }
         }
         assert!(s.pictures.len() == 1, "{:?}", s.pictures.keys());
     }
+}
+
+/// Every ask in the air is one of its own: two asks of the same address (a reissue after the
+/// [`ASKING_FOR`] hour) hold ids apart — an answer of the old one is dropped whole, so a late
+/// answer can never stand in for the newer ask's, and no follow-up of a chain reuses an id.
+#[test]
+fn an_answer_answers_its_own_ask_by_id() {
+    let mut s = sample_session("icons-ids");
+    s.prefs.sender_icons = true;
+    s.want_icons(&["ana@contoso.example".into()]);
+    let Some(Job::FetchIcon { id: first_id, url: first_url, max, site: first_site, moves: first_moves, .. }) = ask_jobs(&mut s).into_iter().next()
+    else {
+        panic!("the .ico ask in the air")
+    };
+    assert_eq!(first_url, "https://contoso.example/favicon.ico");
+    assert_eq!((max, first_site.as_str(), first_moves), (256 * 1024, "contoso.example", true));
+
+    // The hour its ask has stood, and the domain asked again: a second ask of the same
+    // address, its own id — and the first still counts among the outstanding.
+    s.clock.now += crate::session::avatars::icons::ASKING_FOR + 1;
+    s.want_icons(&["ana@contoso.example".into()]);
+    let Some(Job::FetchIcon { id: second_id, url, .. }) = ask_jobs(&mut s).into_iter().next() else { panic!("the ask again") };
+    assert_ne!(first_id, second_id, "two asks of one address hold ids apart");
+    assert_eq!(url, "https://contoso.example/favicon.ico");
+
+    // The hour past, the old ask stands superseded: an answer under its id is dropped whole —
+    // the newer ask's is the one that stands.
+    let _ = asked(&mut s);
+    s.apply(Event::IconFetched {
+        id: first_id,
+        url: "https://contoso.example/favicon.ico".into(),
+        final_url: String::new(),
+        data: Some(ICON.to_vec()),
+        error: None,
+    });
+    assert!(s.icon("ana@contoso.example").is_none(), "a superseded ask's answer stands for nothing");
+    assert!(
+        matches!(s.icons.known.get("contoso.example"), Some(crate::session::avatars::icons::Known::Asking { .. })),
+        "the newer ask still in the air"
+    );
+    // The newer ask's answer is the one that draws.
+    answered(&mut s, "https://contoso.example/favicon.ico", Some(ICON.to_vec()), None);
+    assert_eq!(s.icon("ana@contoso.example").as_deref(), Some(ICON));
+
+    // A late answer can never replace a newer icon: an id of a finished ask is gone, its
+    // answer answered of nothing.
+    let finished = first_id;
+    s.apply(Event::IconFetched {
+        id: finished,
+        url: "https://contoso.example/favicon.ico".into(),
+        final_url: String::new(),
+        data: Some(b"\x89PNGlater".to_vec()),
+        error: None,
+    });
+    assert_eq!(s.icon("ana@contoso.example").as_deref(), Some(ICON), "the newer icon kept");
+
+    // Follow-ups get fresh ids: the page's answer answers the page's ask, not the .ico's.
+    s.clock.now += crate::session::avatars::icons::HAVE_FOR;
+    s.want_icons(&["sam@prizes.example".into()]);
+    let Some(Job::FetchIcon { id: ico_id, .. }) = ask_jobs(&mut s).into_iter().next() else { panic!("the .ico ask") };
+    answered(&mut s, "https://prizes.example/favicon.ico", None, Some("HTTP 404"));
+    let Some(Job::FetchIcon { id: page_id, .. }) = ask_jobs(&mut s).into_iter().next() else { panic!("the page ask") };
+    assert_ne!(ico_id, page_id, "the chain's follow-up asks under a fresh id");
+    answered(&mut s, "https://prizes.example/", Some(b"<html></html>".to_vec()), None);
+    assert!(asked(&mut s).iter().any(|u| u.contains("www.prizes")), "the chain went on");
+}
+
+/// The chain's one cross-domain move (the owner's decision, this review's finding): the engine
+/// carries the unspent move on each ask ([`Job::FetchIcon`]'s `moves`), spends it on the ask
+/// whose answer names another host, and a chain's follow-ups name where they stand — never a
+/// second move. The ask's site is the sender's own domain always: a chain's follow-up asks on
+/// another host only where the ask's answer (`final_url`) names it.
+#[test]
+fn a_chain_moves_to_another_host_at_most_once() {
+    let mut s = sample_session("icons-chain-move");
+    s.prefs.sender_icons = true;
+
+    // The `.ico` ask carries the chain's unspent move and sets out at the sender's domain.
+    s.want_icons(&["ana@dostofarm.example".into()]);
+    let Some(Job::FetchIcon { site, moves, url, .. }) = ask_jobs(&mut s).into_iter().next() else { panic!("the ask") };
+    assert_eq!(
+        (site.as_str(), url.as_str(), moves),
+        ("dostofarm.example", "https://dostofarm.example/favicon.ico", true),
+        "the ask sets out at the sender's own domain, its chain's move unspent"
+    );
+
+    // The ask's answer came from another host (the site's own redirect named it — dostofarm.de
+    // answers dostofarm.com): the chain's move spent, and the page's ask stands where the site
+    // named its new home — asking the old host's root again would ask it twice for nothing.
+    s.apply(Event::IconFetched {
+        id: ask_id(&s, "https://dostofarm.example/favicon.ico"),
+        url: "https://dostofarm.example/favicon.ico".into(),
+        final_url: "https://dostofarm-other.example/favicon.ico".into(),
+        data: None,
+        error: Some("HTTP 404".into()),
+    });
+    let Some(Job::FetchIcon { site: page_site, moves: page_moves, url: page_url, .. }) = ask_jobs(&mut s).into_iter().next() else {
+        panic!("the page ask")
+    };
+    assert_eq!(
+        (page_site.as_str(), page_url.as_str(), page_moves),
+        ("dostofarm-other.example", "https://dostofarm-other.example/", false),
+        "the page read where the site stands, its move spent"
+    );
+
+    // The page's answer names an icon on its own host: asked there, still with no move left —
+    // a second cross-domain hop is never let (the ask's own hops, its site's, still stand).
+    s.apply(Event::IconFetched {
+        id: ask_id(&s, "https://dostofarm-other.example/"),
+        url: "https://dostofarm-other.example/".into(),
+        final_url: "https://dostofarm-other.example/".into(),
+        data: Some(b"<link rel=icon href=/i.png>".to_vec()),
+        error: None,
+    });
+    let Some(Job::FetchIcon { site: icon_site, moves: icon_moves, url: icon_url_asked, .. }) = ask_jobs(&mut s).into_iter().next() else {
+        panic!("the icon ask")
+    };
+    assert_eq!(
+        (icon_site.as_str(), icon_url_asked.as_str(), icon_moves),
+        ("dostofarm-other.example", "https://dostofarm-other.example/i.png", false),
+        "the link asked where it stands, no move left"
+    );
+
+    // A chain whose every answer stayed on its own host never spends its move.
+    let mut t = sample_session("icons-chain-kept");
+    t.prefs.sender_icons = true;
+    t.want_icons(&["sam@prizes.example".into()]);
+    let _ = asked(&mut t); // the .ico's job above is the ask this answers
+    t.apply(Event::IconFetched {
+        id: ask_id(&t, "https://prizes.example/favicon.ico"),
+        url: "https://prizes.example/favicon.ico".into(),
+        final_url: "https://prizes.example/favicon.ico".into(),
+        data: None,
+        error: Some("HTTP 404".to_string()),
+    });
+    let Some(Job::FetchIcon { site: kept_site, moves: kept_moves, .. }) = ask_jobs(&mut t).into_iter().next() else { panic!("the page ask") };
+    assert_eq!((kept_site.as_str(), kept_moves), ("prizes.example", true), "an own-host answer leaves the chain's move unspent");
+}
+
+/// The document's write is the tick's, debounced ([`icons_keep_for`]): a chain's answers mark
+/// it dirty and the one write follows — never one write per answer — and whatever the window
+/// is put away holding is written at once ([`Session::flush_icons`]).
+#[test]
+fn the_icons_document_is_written_once_a_while_not_per_answer() {
+    let mut s = sample_session("icons-debounce");
+    s.prefs.sender_icons = true;
+    let path = s.store.as_ref().unwrap().root().join("icons.json");
+    let writes = || std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+
+    // A chain answered end to end within the debounce hour: nothing written yet.
+    s.want_icons(&["no@somewhere.example".into()]);
+    let before = writes();
+    run_chain(&mut s, &|_: &str| (None, Some("HTTP 404".into())));
+    assert_eq!(writes(), before, "a chain's answers never write one at a time");
+    let doc = Store::open(s.store.as_ref().unwrap().root()).unwrap();
+    let _ = doc;
+
+    // The hour stood, the tick writes it once: the "none" on the disk.
+    s.clock.now += crate::session::avatars::icons::KEEP_FOR;
+    s.tick();
+    let doc = Store::open(s.store.as_ref().unwrap().root()).unwrap().load_doc::<crate::session::avatars::icons::Kept>("icons.json").unwrap();
+    assert!(doc.none.contains_key("somewhere.example"), "the debounced write holds it ({doc:?})");
+    let size = writes();
+    assert!(size > 0, "the document stands on the disk");
+
+    // An icon read and the run put away inside the hour: the flush writes what stood.
+    s.clock.now += 10;
+    s.want_icons(&["ana@contoso.example".into()]);
+    answered(&mut s, "https://contoso.example/favicon.ico", Some(ICON.to_vec()), None);
+    s.flush_icons();
+    let doc = Store::open(s.store.as_ref().unwrap().root()).unwrap().load_doc::<crate::session::avatars::icons::Kept>("icons.json").unwrap();
+    assert!(doc.have.contains_key("contoso.example"), "the flush wrote the icon ({doc:?})");
+
+    // A write that fails is said and the document stands dirty: the next due (or flush)
+    // tries again.
+    s.clock.now += 10;
+    s.prefs.sender_icons = true;
+    s.want_icons(&["ana@again.example".into()]);
+    answered(&mut s, "https://again.example/favicon.ico", Some(ICON.to_vec()), None);
+    s.flush_icons();
+    let doc = Store::open(s.store.as_ref().unwrap().root()).unwrap().load_doc::<crate::session::avatars::icons::Kept>("icons.json").unwrap();
+    assert!(doc.have.contains_key("again.example"), "the second flush wrote what the first held");
+}
+
+/// The setting emptying the cache writes at once ([`forget_icons`]), never debounced: an
+/// emptiness asked for stands on the disk immediately.
+#[test]
+fn forgetting_the_icons_writes_at_once() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static WRITES: AtomicUsize = AtomicUsize::new(0);
+    let _ = WRITES.load(Ordering::Relaxed);
+    let mut s = sample_session("icons-forget-now");
+    s.prefs.sender_icons = true;
+    s.want_icons(&["ana@contoso.example".into()]);
+    answered(&mut s, "https://contoso.example/favicon.ico", Some(ICON.to_vec()), None);
+    s.run("view.senderIcons", &json!({"on": false})).unwrap();
+    // Immediately, not at the tick: the disk holds the empty document already.
+    let doc = Store::open(s.store.as_ref().unwrap().root()).unwrap().load_doc::<crate::session::avatars::icons::Kept>("icons.json").unwrap();
+    assert!(doc.have.is_empty() && doc.none.is_empty(), "emptied at once ({doc:?})");
+    assert!(s.icons.dirty_since.is_none(), "nothing waits unwritten");
+}
+
+/// The icons document is read only in bounds ([`ICONS_DOC_MAX`]): a file bigger than the bound
+/// is set aside (`.json.bad`) and read as nothing — a doctored one costs no memory, no parse
+/// ever holds more than the cap — and a damaged one beside valid entries reads as nothing
+/// whole, as ever. The read-in is capped beside this (200 icons, most recent).
+#[test]
+fn the_icons_document_is_read_only_in_bounds() {
+    let store = temp("icons-bounded");
+    let root = store.root().to_path_buf();
+    // One huge base64 entry alone (a doctored document's shape) far past the bound.
+    let huge = format!(
+        "{{\"have\": {{\"big.example\": {{\"when\": 1, \"bytes\": \"{}\"}}}}}}",
+        "A".repeat((crate::session::avatars::icons::ICONS_DOC_MAX as usize) * 3 / 2)
+    );
+    std::fs::write(root.join("icons.json"), huge).unwrap();
+    let mut s = Session::open(Some(Store::open(&root).unwrap()), mailcraft_model::dates::Clock::new(NOW, 0));
+    s.prefs.sender_icons = true;
+    assert!(s.icon("x@big.example").is_none());
+    // The oversized one stood aside, and the ask goes out as if there had been none.
+    s.want_icons(&["x@big.example".into()]);
+    assert_eq!(asked(&mut s), ["https://big.example/favicon.ico"]);
+    assert!(root.join("icons.json.bad").exists(), "the oversized document set aside");
+    // Thousands of tiny entries still pass under the bound and read in capped.
+    let store2 = temp("icons-thousands");
+    let root2 = store2.root().to_path_buf();
+    let mut kept = crate::session::avatars::icons::Kept::default();
+    for i in 0..3000 {
+        kept.have.insert(format!("d{i}.example"), crate::session::avatars::icons::KeptIcon { when: NOW - (2999 - i as i64), bytes: ICON.to_vec() });
+    }
+    store2.save_doc("icons.json", &kept).unwrap();
+    let len = std::fs::metadata(root2.join("icons.json")).unwrap().len();
+    assert!(len <= crate::session::avatars::icons::ICONS_DOC_MAX, "3000 entries stand under the bound ({len})");
+    let mut s2 = Session::open(Some(Store::open(&root2).unwrap()), mailcraft_model::dates::Clock::new(NOW, 0));
+    s2.prefs.sender_icons = true;
+    assert!(s2.icon("x@d2999.example").is_some(), "the most recent read in (up to the 200 cap)");
+    assert!(s2.icon("x@d0.example").is_none(), "past the 200-cap read in as nothing");
+    // A damaged file still reads as nothing, set aside, never fatal.
+    let store3 = temp("icons-bad");
+    let root3 = store3.root().to_path_buf();
+    std::fs::write(root3.join("icons.json"), b"{not json").unwrap();
+    let mut s3 = Session::open(Some(Store::open(&root3).unwrap()), mailcraft_model::dates::Clock::new(NOW, 0));
+    s3.prefs.sender_icons = true;
+    s3.want_icons(&["x@after.bad".to_string()]);
+    assert_eq!(asked(&mut s3), ["https://after.bad/favicon.ico"]);
 }

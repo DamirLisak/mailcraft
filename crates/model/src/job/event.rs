@@ -93,9 +93,11 @@ pub enum Event {
     },
     /// What a sender's domain icon ask ([`Job::FetchIcon`]) read: the bytes (`data`) as they
     /// answer at `url`, or why they couldn't be fetched; `final_url` the address the answer
-    /// came from once the server's redirects were followed. Only the icons' own path takes
-    /// this: a message picture never asks.
+    /// came from once the server's redirects were followed. `id` says which ask: an answer of
+    /// an id the engine no longer waits for (superseded, or a late one) is dropped whole. Only
+    /// the icons' own path takes this: a message picture never asks.
     IconFetched {
+        id: u32,
         url: String,
         final_url: String,
         data: Option<Vec<u8>>,
