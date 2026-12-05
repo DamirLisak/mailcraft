@@ -270,6 +270,33 @@ fn rich_html_keeps_formatting_links_and_pictures() {
     assert!(parse(SIMPLE).unwrap().rich.is_empty(), "plain mail has no rich body");
 }
 
+/// A page's icon links, as a browser picks them: `<link rel>` with `icon` in it (`shortcut
+/// icon`, `mask-icon`, `apple-touch-icon`), not a plain link or a style sheet, `href` whole and
+/// as written.
+#[test]
+fn icon_links_come_out_of_a_pages_head() {
+    let page = concat!(
+        "<head>",
+        r#"<link rel="stylesheet" href="/style.css">"#,
+        r#"<meta charset=utf-8>"#,
+        r#"<link rel="shortcut icon" href="/favicon.png" sizes="any">"#,
+        r#"<LINK REL='icon' HREF='/other.svg' TYPE='image/svg+xml'>"#,
+        r#"<link rel=apple-touch-icon href=/touch.png>"#,
+        r#"<link rel="icon" href="data:image/png;base64,AAA">"#, // kept, as written; the reader judges
+        r#"<a href="/not-an-icon">link</a>"#,
+        "</head>"
+    );
+    assert_eq!(
+        html_icon_links(page),
+        ["/favicon.png", "/other.svg", "/touch.png", "data:image/png;base64,AAA"].iter().map(|s| s.to_string()).collect::<Vec<_>>()
+    );
+    assert!(html_icon_links("").is_empty());
+    assert!(html_icon_links("no page here").is_empty());
+    // Hostile input: a never-closed tag, its link cut at the page's end, doesn't stall or read past.
+    assert_eq!(html_icon_links(r#"<link rel="icon" href="/cut"#), ["/cut"]);
+    assert_eq!(html_icon_links(&format!("<link rel=icon href={}>{}</link>", "x".repeat(5000), "y".repeat(100))).len(), 0);
+}
+
 /// Issue #271: an empty line in a heading (paragraphs apart by `<br><br>` in an `<h3>`, as a
 /// survey's mail had them) is an empty line, where it showed the heading's marks, `###`. A
 /// paragraph that says `###` still does.

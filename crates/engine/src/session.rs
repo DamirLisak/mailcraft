@@ -21,7 +21,7 @@ use serde_json::Value;
 use crate::{CmdError, CmdResult, Registry};
 
 mod accounts;
-mod avatars;
+pub(crate) mod avatars;
 mod changing;
 mod events;
 mod mailboxes;

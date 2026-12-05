@@ -551,6 +551,41 @@ pub fn html_images(html: &str) -> Vec<String> {
     out
 }
 
+/// The addresses a page names for its icons (`<link rel="… icon…" href>`: `icon`, `shortcut icon`,
+/// `mask-icon`, `apple-touch-icon`), as a browser picks them: once each, in page order,
+/// whole (unlike [`html_links`], which keeps whole `href`s elsewhere on it). A relative `href` is
+/// given as written; the reader joins it to the page's own address. Only what a tag scanner reads
+/// a browser to read; bounded in what it reads and returns.
+pub fn html_icon_links(html: &str) -> Vec<String> {
+    let html = match html.char_indices().nth(HTML_MAX) {
+        Some((i, _)) => html.get(..i).unwrap_or(html),
+        None => html,
+    };
+    let lower = html.to_ascii_lowercase();
+    let mut out: Vec<String> = Vec::new();
+    let mut from = 0;
+    while let Some(i) = lower.get(from..).and_then(|r| r.find("<link")) {
+        let start = from + i;
+        let end = crate::html::tag_end(lower.as_bytes(), start + 1).unwrap_or(lower.len());
+        let tag = html.get(start..end).unwrap_or("");
+        if let (Some(rel), Some(href)) = (attribute(tag, "rel"), attribute(tag, "href"))
+            && rel.split_ascii_whitespace().any(|w| w == "icon" || w.ends_with("-icon"))
+            && href.len() < 4096
+            && !out.iter().any(|u| u == href)
+        {
+            let href = decode_refs(href, Refs::Value).into_owned();
+            if !href.is_empty() && !href.contains(char::is_whitespace) {
+                out.push(href);
+                if out.len() >= 30 {
+                    break;
+                }
+            }
+        }
+        from = end.max(start + 5);
+    }
+    out
+}
+
 /// An HTML body's words for a preview: as [`html_to_text`] reads it, without its marks for bold
 /// and the like.
 pub(crate) fn html_to_words(html: &str) -> String {
