@@ -17,6 +17,13 @@ pub use streamed::{exchange_into, get_into};
 
 /// Longest header block accepted.
 const MAX_HEAD: usize = 64 << 10;
+/// How many redirects a senders' icon ask may follow. One covers the real web — a site that
+/// answers "moved" names its new home (dostofarm.de answers dostofarm.com), and the few that
+/// chain twice (`de` → old host → current host) are still covered; every hop past one is not
+/// a site moving but a chain someone built, and a hostile one tells more servers along it that
+/// this computer asks for favicons. More than one: refused (the stage's "none"), as any hop's
+/// other refusals are.
+pub(crate) const MAX_ICON_HOPS: usize = 1;
 pub(crate) const MAX_REDIRECTS: usize = 5;
 
 /// A parsed `http(s)://host[:port]/path?query` URL.
@@ -306,24 +313,41 @@ fn send_to(req: &Request, public_only: bool) -> Result<Response> {
 /// read refuses the ask whole. The answer comes with the address it was read from, after the
 /// redirects.
 pub fn get_icon(url: &str, site: &str, max: usize) -> Result<(Response, String)> {
+    get_icon_with(url, site, max, |url| connect(url, true))
+}
+
+/// [`get_icon`], on connections the caller opens. Tests use it to drive the loop over the
+/// loopback server, which [`stream::tcp_public`] refuses by design (only internet addresses
+/// are fetched); the shipped path is `connect(url, true)`, public only. The ask is always an
+/// https one (the engine builds its address from the sender's own domain); the hop rules are
+/// written "never a downgrade" rather than "https", so the same loop serves a plain-http ask
+/// in tests too — and on an https ask (every real one) that means https at the default port
+/// throughout.
+pub(crate) fn get_icon_with(url: &str, site: &str, max: usize, open: impl Fn(&Url) -> Result<Stream>) -> Result<(Response, String)> {
     let first = Url::parse(url)?;
     if first.host != site.to_ascii_lowercase() {
         return Err(NetError::Protocol(format!("not the site asked: {url}")));
     }
     let mut url = first;
-    for _ in 0..=MAX_REDIRECTS {
-        let resp = exchange(&mut connect(&url, true)?, &Request::get(&(url.origin() + &url.path), max), &url)?;
+    let mut hops = 0usize;
+    loop {
+        let resp = exchange(&mut open(&url)?, &Request::get(&(url.origin() + &url.path), max), &url)?;
         let Some(next) = next_hop(&url, &resp)? else {
             return Ok((resp, url.origin() + &url.path));
         };
-        // The hop itself judged: https, its own port, a plain host name only. A refused hop
-        // ends the ask (the stage's "none"), never a wider fetch.
-        if !next.https || next.port != default_port(true) || next.host.contains(':') {
-            return Err(NetError::Protocol(format!("a senders' icon ask stays on https at its own port, not {}", next.host)));
+        // The hop itself judged: never below what the ask stood on (an https ask is never
+        // taken to plain http), an https hop at its default port only, a plain host name
+        // only, at most [`MAX_ICON_HOPS`] of them. A refused hop ends the ask (the stage's
+        // "none"), never a wider fetch.
+        if (url.https && !next.https) || (next.https && next.port != default_port(true)) || next.host.contains(':') || hops >= MAX_ICON_HOPS {
+            return Err(NetError::Protocol(format!(
+                "a senders' icon ask follows {MAX_ICON_HOPS} redirect at most, on https at its own port, not {hops} to {}",
+                next.host
+            )));
         }
+        hops += 1;
         url = next;
     }
-    Err(NetError::Protocol("too many redirects".into()))
 }
 
 pub fn get(url: &str, max: usize) -> Result<Response> {

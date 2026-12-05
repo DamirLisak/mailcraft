@@ -68,12 +68,20 @@ pub(crate) fn accept_within(l: &TcpListener, wait: Duration) -> Option<TcpStream
 /// the requests received. A request that doesn't come within [`TEST_SERVER_WAIT`] fails the
 /// server's thread, and so whoever joins it, saying how many came.
 pub(crate) fn serve(responses: Vec<Vec<u8>>) -> (String, std::thread::JoinHandle<Vec<String>>) {
-    serve_within(responses, TEST_SERVER_WAIT)
+    serve_within("127.0.0.1:0", responses, TEST_SERVER_WAIT)
+}
+
+/// [`serve`], on the address named (`addr`: a host:port the caller holds — a senders'-icon
+/// test names its port in a hop's https address and opens it over plain TCP).
+#[cfg(test)]
+pub(crate) fn serve_on(addr: &str, responses: Vec<Vec<u8>>) -> std::thread::JoinHandle<Vec<String>> {
+    let (_, h) = serve_within(addr, responses, TEST_SERVER_WAIT);
+    h
 }
 
 /// [`serve`], waiting `wait` for each request.
-fn serve_within(responses: Vec<Vec<u8>>, wait: Duration) -> (String, std::thread::JoinHandle<Vec<String>>) {
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+fn serve_within(addr: &str, responses: Vec<Vec<u8>>, wait: Duration) -> (String, std::thread::JoinHandle<Vec<String>>) {
+    let l = TcpListener::bind(addr).unwrap();
     let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
     let h = std::thread::spawn(move || {
         let mut seen = Vec::new();
@@ -112,7 +120,7 @@ fn serve_within(responses: Vec<Vec<u8>>, wait: Duration) -> (String, std::thread
 #[test]
 fn a_test_server_waits_for_its_requests_only_so_long() {
     let ok = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_vec();
-    let (base, h) = serve_within(vec![ok.clone(), ok], Duration::from_millis(300));
+    let (base, h) = serve_within("127.0.0.1:0", vec![ok.clone(), ok], Duration::from_millis(300));
     assert_eq!(get(&base, 100).unwrap().body, b"ok");
     let began = Instant::now();
     let why = h.join().expect_err("the second request never came");
@@ -120,7 +128,7 @@ fn a_test_server_waits_for_its_requests_only_so_long() {
     let why = why.downcast_ref::<String>().cloned().unwrap_or_default();
     assert!(why.contains("1 of its 2 requests"), "{why}");
     // A client that connects and says nothing is let go as soon.
-    let (base, h) = serve_within(vec![b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec()], Duration::from_millis(300));
+    let (base, h) = serve_within("127.0.0.1:0", vec![b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec()], Duration::from_millis(300));
     let quiet = TcpStream::connect(base.trim_start_matches("http://")).unwrap();
     let seen = h.join();
     drop(quiet);
@@ -464,4 +472,50 @@ fn a_senders_icon_is_asked_of_its_site_from_the_internet_only() {
     // A private network address: the same.
     let e = get_icon("https://192.168.1.10/favicon.ico", "192.168.1.10", 100).err().unwrap();
     assert!(e.to_string().contains("only addresses on the internet"), "{e}");
+}
+
+/// A senders' icon ask follows at most one redirect — the site's own "moved" answer
+/// (dostofarm.de answers dostofarm.com, its icon there now). A second hop is a chain someone
+/// built, not a site moving: refused whole (the stage's "none"), and no third request is ever
+/// written. The asks and their hops in real runs are https at its default port from internet
+/// hosts ([`stream::tcp_public`], [`a_senders_icon_is_asked_of_its_site_from_the_internet_only`]);
+/// the loop here is driven over the loopback server, whose address stands in for the https
+/// one the redirect names.
+#[test]
+fn a_senders_icon_follows_one_redirect_at_most() {
+    // `open` connects to the loopback server whatever https address a hop names — the stand-in
+    // for the TLS connect production makes. The hop's https address names the ask's own port.
+    // The ask's address on a free port: a listener taken, held, and handed to the server
+    // below, so the ask's own host:port and a hop's named one are the same server.
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    drop(l);
+    let base = format!("http://127.0.0.1:{port}");
+    let site = "127.0.0.1".to_string();
+    let open = move |_url: &Url| crate::stream::tcp("127.0.0.1", port).map(Stream::Plain);
+
+    // The one hop: read where the answer named, and the server saw only the ask's two reads.
+    let h = serve_on(
+        &format!("127.0.0.1:{port}"),
+        vec![
+            format!("HTTP/1.1 301 Moved Permanently\r\nLocation: https://{site}/elsewhere\r\n\r\n").into_bytes(),
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_vec(),
+        ],
+    );
+    let (resp, final_url) = get_icon_with(&format!("{base}/favicon.ico"), &site, 100, open).unwrap();
+    assert!(resp.ok());
+    assert_eq!(final_url, format!("https://{site}/elsewhere"));
+    assert_eq!(h.join().unwrap().len(), 2);
+
+    // A second hop refused, the stage's "none", the third request never written.
+    let h = serve_on(
+        &format!("127.0.0.1:{port}"),
+        vec![
+            format!("HTTP/1.1 301 Moved Permanently\r\nLocation: https://{site}/second\r\n\r\n").into_bytes(),
+            format!("HTTP/1.1 301 Moved Permanently\r\nLocation: https://{site}/third\r\n\r\n").into_bytes(),
+        ],
+    );
+    let e = get_icon_with(&format!("{base}/favicon.ico"), &site, 100, open).err().unwrap();
+    assert!(e.to_string().contains("redirect at most"), "{e}");
+    assert_eq!(h.join().unwrap().len(), 2, "no third request written");
 }

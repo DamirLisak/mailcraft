@@ -15,10 +15,11 @@
 //! joins it against the address the page was read from after its redirects — the page itself
 //! was only fetched of the sender's own server, the ask never moves to a host of its own
 //! choosing (a page's link to a CDN or an icon service is not asked); MailCraft never builds
-//! an icon service's address itself. The servers' own redirects are followed (the owner's
-//! decision, in the handover's review — dostofarm.de answers "moved" to dostofarm.com, and the
-//! site that names where its icon stands now is read there), https only, from the internet
-//! only ([`net`] reads `http::get_icon`). A chain whose ask goes unanswered
+//! an icon service's address itself. The servers' own redirects are followed — at most one
+//! of them, and never downward (the owner's decision, in the handover's review — dostofarm.de
+//! answers "moved" to dostofarm.com, and the site that names where its icon stands now is read
+//! there; a chain of hops is not a site moving but one someone built), on https at its own
+//! port, from the internet only ([`net`] reads `http::get_icon`). A chain whose ask goes unanswered
 //! (offline, the server ill) ends as a "none" for this run alone ([`NoneFrom`]). Every answer
 //! is taken as an icon only when it answers as one ([`picture_like`], read from its own bytes);
 //! a wall is "none", never kept for the list to draw. Kept across launches in the store's
