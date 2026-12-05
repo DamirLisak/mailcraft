@@ -238,3 +238,39 @@ fn a_senders_website_icon_takes_the_place_of_their_initials() {
     assert!(a.session.icon("zoe@studio.example").is_none());
     assert!(!a.session.take_jobs().iter().any(|j| matches!(j, mailcraft_engine::model::Job::FetchUrl { .. })), "no more asks");
 }
+
+/// An SVG icon (what a page's `<link rel=icon>` most often names) draws where the sender's
+/// initials were, read by its own renderer (`resvg`), where `image` reads nothing.
+#[test]
+fn an_svg_website_icon_draws_too() {
+    let store_dir = scratch("people-icons-svg");
+    let store = scratch_store(Store::open(&store_dir).unwrap());
+    sample::seed_if_empty(&store, NOW).unwrap();
+    struct Records(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+    impl crate::Backend for Records {
+        fn submit(&mut self, job: mailcraft_engine::model::Job) {
+            if let mailcraft_engine::model::Job::FetchUrl { url } = job {
+                self.0.lock().unwrap().push(url);
+            }
+        }
+        fn poll(&mut self) -> Vec<MailEvent> {
+            vec![]
+        }
+    }
+    let asks: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+    let mut a = MailApp::new(Session::open(Some(store), Clock::new(NOW, 0)), Box::new(Records(asks.clone())), Box::new(NullServices(NOW)));
+    let ctx = egui::Context::default();
+    // A leaf of a website's own, the way a page names it: a drawing, not a photo's pixels.
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#0a5"/></svg>"##.to_vec();
+    a.run("view.senderIcons", json!({"on": true}));
+    for _ in 0..2 {
+        frame(&ctx, &mut a, vec![]);
+    }
+    let _ = a.session.take_jobs(); // the .ico ask went out; the answer is the SVG
+    a.session.apply(MailEvent::Fetched { url: "https://studio.example/favicon.ico".into(), data: Some(svg), error: None });
+    for _ in 0..2 {
+        frame(&ctx, &mut a, vec![]);
+    }
+    let drawn = ctx.tex_manager().read().allocated().map(|(_, m)| m.name.clone()).filter(|n| n.starts_with("favicon:")).collect::<Vec<String>>();
+    assert_eq!(drawn, ["favicon:studio.example"], "{drawn:?}");
+}

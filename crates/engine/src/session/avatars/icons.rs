@@ -31,6 +31,9 @@ const NONE_FOR: i64 = 6 * 3600;
 const ASKING_FOR: i64 = 120;
 /// The largest icon kept — they're small, and a bigger answer is hostile input.
 const MAX_BYTES: usize = 128 * 1024;
+/// The largest page read for an icon link — pages are bigger than icons, and one that says
+/// more than this is no page to read.
+pub(crate) const PAGE_MAX: usize = 1024 * 1024;
 /// The kinds of ask a domain can be in the middle of: the `.ico`, the page that names an icon
 /// where the `.ico` said none, or the icon that page named.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -225,7 +228,9 @@ impl Session {
         if let Some(e) = error {
             log::info!("icon: {e}");
         }
-        let came = data.filter(|d| !d.is_empty() && d.len() <= MAX_BYTES);
+        // A page's answer is judged by the page's cap, an icon's by the icon's.
+        let cap = if stage == Stage::Page { PAGE_MAX } else { MAX_BYTES };
+        let came = data.filter(|d| !d.is_empty() && d.len() <= cap);
         // The page's own bytes are never an icon: only its `<link rel=icon>` says the icon.
         let next = match (stage, came) {
             (Stage::Ico, Some(d)) => Known::Have(d.into()),

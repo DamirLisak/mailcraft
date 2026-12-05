@@ -175,6 +175,23 @@ fn a_pages_icon_address_stays_on_the_pages_own_site() {
     }
 }
 
+/// A page past the page cap is no page to read: its answer dropped, no link read, and the
+/// domain left with none — as at a page that names no icon.
+#[test]
+fn a_page_too_big_to_read_gives_no_icon_link() {
+    let mut s = sample_session("icons-pagecap");
+    s.prefs.sender_icons = true;
+    s.want_icons(&["big@page.example".into()]);
+    let _ = asked(&mut s); // the .ico
+    s.apply(Event::Fetched { url: "https://page.example/favicon.ico".into(), data: None, error: Some("HTTP 404".into()) });
+    let _ = asked(&mut s); // the page
+    let mut page = b"<link rel=icon href=/f.png>".to_vec();
+    page.extend(std::iter::repeat_n(b'x', crate::session::avatars::icons::PAGE_MAX));
+    s.apply(Event::Fetched { url: "https://page.example/".into(), data: Some(page), error: None });
+    assert!(asked(&mut s).is_empty(), "no link read out of a page past its cap");
+    assert!(s.icon("big@page.example").is_none());
+}
+
 #[test]
 fn a_blocked_senders_domain_is_never_asked() {
     let mut s = sample_session("icons-blocked");

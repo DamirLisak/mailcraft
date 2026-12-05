@@ -22,6 +22,41 @@ const DECODED: u32 = 160;
 /// smaller one never enlarged), and the most kept.
 const FAVICON_DECODED: u32 = 32;
 const MAX_FAVICONS: usize = 300;
+/// The largest SVG icon drawn: a bigger one is hostile input, never read.
+const SVG_MAX_BYTES: usize = 512 * 1024;
+
+/// Whether bytes begin as an SVG document (`<?xml …` or `<svg`, with whatever whitespace or
+/// byte-order mark a server put first), whatever its name or its MIME type said.
+fn is_svg(b: &[u8]) -> bool {
+    let head = match std::str::from_utf8(&b[..b.len().min(256)]) {
+        Ok(text) => text.trim_start_matches('\u{feff}').trim_start(),
+        // Not text: an `<svg` tag in it is what an SVG still opens with, an XML declaration
+        // marks one a reader could be handed; anything else is a picture.
+        Err(_) => return b.windows(4).any(|w| w == b"<svg") || b.windows(5).any(|w| w == b"<?xml"),
+    };
+    head.starts_with("<svg") || head.starts_with("<?xml")
+}
+
+/// An SVG icon drawn at `max` points across, as [`crate::reading::decode_pixels`] draws a photo:
+/// its pixels and how to scale them, or `None` for one past a cap that keeps hostile input from
+/// the reader, or one that can't be read. The icon's own square, at most `max` — an icon whose
+/// viewbox says 16 keeps its 16 pixels, one that says 64 gets 64 then.
+fn svg_pixels(b: &[u8], max: u32) -> Option<(egui::ColorImage, egui::TextureOptions)> {
+    if b.len() > SVG_MAX_BYTES {
+        return None;
+    }
+    let tree = resvg::usvg::Tree::from_data(b, &resvg::usvg::Options::default()).ok()?;
+    let size = tree.size();
+    let scale = (max as f32 / size.width().max(size.height())).min(1.0);
+    let w = (size.width() * scale).round().max(1.0) as u32;
+    let h = (size.height() * scale).round().max(1.0) as u32;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)?;
+    resvg::render(&tree, resvg::tiny_skia::Transform::identity(), &mut pixmap.as_mut());
+    // Resvg gives premultiplied RGBA; egui reads that straight (`from_rgba_premultiplied`).
+    // A favicon sits on nothing: its pixels' alpha carries the shape, the painter crops the
+    // circle from it.
+    Some((egui::ColorImage::from_rgba_premultiplied([w as usize, h as usize], pixmap.data()), egui::TextureOptions::NEAREST))
+}
 
 /// The photos drawn, as pictures, by address: the photo each was made from (to tell when it
 /// changes), and the picture (`None`: it couldn't be read).
@@ -123,7 +158,10 @@ fn favicon_texture(k: &mut Kept, ui: &Ui, email: &str, icon: &Arc<[u8]>) -> Opti
             k.favicons.clear();
         }
         let limit = ui.ctx().input(|i| i.max_texture_side).try_into().unwrap_or(u32::MAX);
-        let tex = crate::reading::decode_pixels(&icon[..], FAVICON_DECODED, limit).map(|(image, filter)| {
+        // An SVG icon (what a page's `<link rel=icon>` most often names, and which `image`
+        // can't read) drawn at the icon's own square, everything else decoded as a photo is.
+        let drawn = if is_svg(icon) { svg_pixels(icon, FAVICON_DECODED) } else { crate::reading::decode_pixels(&icon[..], FAVICON_DECODED, limit) };
+        let tex = drawn.map(|(image, filter)| {
             ui.ctx().load_texture(format!("favicon:{domain}"), image, egui::TextureOptions { magnification: egui::TextureFilter::Linear, ..filter })
         });
         k.favicons.insert(domain.clone(), tex);

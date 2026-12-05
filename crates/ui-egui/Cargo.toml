@@ -36,6 +36,8 @@ sys-locale = "0.3"
 # Spelling as you type (issue #174): the Craft apps' own checker, its suggestions and the user's
 # words.
 craft-proof = { workspace = true }
+# SVG website icons (a favicon a page's <link> names is often an SVG, which `image` can't read).
+resvg = { version = "0.50", default-features = false }
 # HEIF photos (.heic, an iPhone's and a Mac's), which `image` doesn't read.
 craft-heif = { workspace = true }
 # PDF attachment thumbnails: a pure-Rust rasterizer (no unsafe code).
