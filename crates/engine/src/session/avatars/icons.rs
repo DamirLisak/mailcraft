@@ -293,6 +293,7 @@ impl Session {
                 self.ask_page(now, Stage::Page, home_url(&domain), domain);
             }
             (Stage::Icon | Stage::Www, None) => {
+                log::info!("icon: {domain}: none found (its .ico, page and www gave none)");
                 self.icons.known.insert(domain, Known::None { at: now });
             }
         };
@@ -306,6 +307,7 @@ impl Session {
         if Some(&domain) == home_host(page_url).as_ref() && !domain.starts_with("www.") {
             self.ask_page(now, Stage::Www, www_url(&domain), domain);
         } else {
+            log::info!("icon: {domain}: none found (its page names none and its www gave none)");
             self.icons.known.insert(domain, Known::None { at: now });
         }
     }
