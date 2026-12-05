@@ -298,11 +298,13 @@ fn send_to(req: &Request, public_only: bool) -> Result<Response> {
     follow(req, |req, url| exchange(&mut connect(url, public_only)?, req, url))
 }
 
-/// GET from the internet only ([`stream::tcp_public`]), kept on one site: the icon ask a
-/// sender's own server is given. Every redirect must stay on the site the ask went to (`site`,
-/// a plain host name) and on HTTPS — an escape to another site, a port, a private address or
-/// plain HTTP refuses the ask whole, as the privacy boundary the icon setting promises. The
-/// answer comes with the address it was read from, after the redirects.
+/// GET from the internet only ([`stream::tcp_public`]), the icon ask a sender's own server is
+/// given. The ask always goes to the site it names (`site`, a plain host name) — and it follows
+/// only the redirects that answer names (the owner's decision, in the handover's review: a site
+/// that answers "moved" names where its icon stands now). The ask may never leave HTTPS (no
+/// downgrade, no port, no address literal), from the internet only, and a hop that can't be
+/// read refuses the ask whole. The answer comes with the address it was read from, after the
+/// redirects.
 pub fn get_icon(url: &str, site: &str, max: usize) -> Result<(Response, String)> {
     let first = Url::parse(url)?;
     if first.host != site.to_ascii_lowercase() {
@@ -314,10 +316,10 @@ pub fn get_icon(url: &str, site: &str, max: usize) -> Result<(Response, String)>
         let Some(next) = next_hop(&url, &resp)? else {
             return Ok((resp, url.origin() + &url.path));
         };
-        // The hop itself judged: https only, the same site only, plain host only. A refused
-        // hop ends the ask (the stage's "none"), never a wider fetch.
-        if !next.https || next.port != default_port(true) || next.host.contains(':') || !same_site(&url.host, &next.host) {
-            return Err(NetError::Protocol(format!("a senders' icon is asked of {site} alone, not {}", next.host)));
+        // The hop itself judged: https, its own port, a plain host name only. A refused hop
+        // ends the ask (the stage's "none"), never a wider fetch.
+        if !next.https || next.port != default_port(true) || next.host.contains(':') {
+            return Err(NetError::Protocol(format!("a senders' icon ask stays on https at its own port, not {}", next.host)));
         }
         url = next;
     }

@@ -97,8 +97,9 @@ impl Pool {
 
     /// A sender's domain icon ask: its own cap (`max`, the stage's) and its answer through
     /// [`Event::IconFetched`], with the address the answer came from after the redirects.
-    /// Nothing an icon ask reads is kept as a message picture. Every redirect stays on the
-    /// site of the ask ([`http::get_icon`]); a refused hop answers as the stage's "none".
+    /// Nothing an icon ask reads is kept as a message picture. The ask itself always goes to
+    /// the sender's own server; its redirects are answered where the server named them
+    /// ([`http::get_icon`]), https only — a refused hop answers as the stage's "none".
     pub(super) fn fetch_icon(&mut self, url: String, max: u32) {
         let site = url.strip_prefix("https://").and_then(|r| r.split('/').next()).unwrap_or_default().to_string();
         self.fetch_url_with(|url, data, error, final_url| Event::IconFetched { url, final_url, data, error }, max as usize, url, Some(site));
@@ -106,7 +107,8 @@ impl Pool {
 
     /// The asks of pictures and icons go on a thread of their own (one for both, in turn): the
     /// network read never waits behind a sync, and the engine never waits for either. `site`,
-    /// when there is one, keeps every redirect on the sender's own server ([`fetch_icon`]).
+    /// when there is one, is the sender's own server only the ask may set out from
+    /// ([`fetch_icon`]).
     fn fetch_url_with(&mut self, event: fn(String, Option<Vec<u8>>, Option<String>, String) -> Event, max: usize, url: String, site: Option<String>) {
         if self.fetcher.is_none() {
             let (tx, rx) = mpsc::channel::<(String, usize, Option<String>)>();

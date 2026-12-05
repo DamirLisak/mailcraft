@@ -171,7 +171,7 @@ pub struct Pool {
     pub sieve_port: u16,
     /// Picture asks and icon asks, on their own thread so they never wait behind a sync: the
     /// ask's address, its body cap ([`MAX_PICTURE`] for pictures, the stage's for icons) and
-    /// a confined site, when the ask is an icon's ([`Worker::fetch_icon`]).
+    /// the sender's own server an icon ask sets out from ([`Worker::fetch_icon`]).
     fetcher: Option<Sender<(String, usize, Option<String>)>>,
     /// Working offline: no account connects until it's turned off.
     offline: bool,

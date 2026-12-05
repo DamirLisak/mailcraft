@@ -224,8 +224,8 @@ fn each_domain_is_asked_once_of_its_own_server() {
     // 404, the domain's own page read for one instead.
     s.want_icons(&["big@contoso.example".into()]);
     let asked_of = ask_jobs(&mut s);
-    assert_eq!(asked_of, [Job::FetchIcon { url: "https://contoso.example/favicon.ico".into(), max: 128 * 1024 }]);
-    answered(&mut s, "https://contoso.example/favicon.ico", Some(vec![0; 128 * 1024 + 1]), None);
+    assert_eq!(asked_of, [Job::FetchIcon { url: "https://contoso.example/favicon.ico".into(), max: 256 * 1024 }]);
+    answered(&mut s, "https://contoso.example/favicon.ico", Some(vec![0; 256 * 1024 + 1]), None);
     assert!(s.icon("big@contoso.example").is_none());
     assert_eq!(asked(&mut s), ["https://contoso.example/"]);
     // An oversized ask, too long to be anyone's domain, is skipped outright.

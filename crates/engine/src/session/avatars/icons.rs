@@ -13,8 +13,12 @@
 //! names, then the `.ico` at `www.` (where sites whose root serves a wall keep their icon). The
 //! address the page's link names is asked on the page's own host alone, joined as a browser
 //! joins it against the address the page was read from after its redirects — the page itself
-//! was only fetched of the sender's own server, and the ask never moves to another site;
-//! MailCraft never builds an icon service's address itself. A chain whose ask goes unanswered
+//! was only fetched of the sender's own server, the ask never moves to a host of its own
+//! choosing (a page's link to a CDN or an icon service is not asked); MailCraft never builds
+//! an icon service's address itself. The servers' own redirects are followed (the owner's
+//! decision, in the handover's review — dostofarm.de answers "moved" to dostofarm.com, and the
+//! site that names where its icon stands now is read there), https only, from the internet
+//! only ([`net`] reads `http::get_icon`). A chain whose ask goes unanswered
 //! (offline, the server ill) ends as a "none" for this run alone ([`NoneFrom`]). Every answer
 //! is taken as an icon only when it answers as one ([`picture_like`], read from its own bytes);
 //! a wall is "none", never kept for the list to draw. Kept across launches in the store's
@@ -53,8 +57,10 @@ const KEPT_OLDEST: i64 = 90 * 24 * 3600;
 /// How long a question unanswered stands (a worker gone) before its ask may be counted again
 /// and another put in the air: the old ask still counts among the outstanding until then.
 const ASKING_FOR: i64 = 120;
-/// The largest icon kept — they're small, and a bigger answer is hostile input.
-pub(crate) const MAX_BYTES: usize = 128 * 1024;
+/// The largest icon kept — a bigger answer is hostile input. Icons are small; eurogerm-
+/// deutschland.com's own icon link names a 132 KB PNG (a header drawing), so the cap has room
+/// past that: two hundred icons at most ever kept, so even this square stays bounded.
+pub(crate) const MAX_BYTES: usize = 256 * 1024;
 /// The largest page read for an icon link — pages are bigger than icons, and one that says
 /// more than this is no page to read.
 pub(crate) const PAGE_MAX: usize = 1024 * 1024;
