@@ -52,6 +52,20 @@ fn mails() -> Vec<Mail> {
     vec![
         Mail {
             folder: "INBOX",
+            from: ("Test", "someone@crates.io"),
+            to: &[ME],
+            cc: &[],
+            subject: "An icon the browser may read",
+            body: "crates.io serves its favicon with Access-Control-Allow-Origin: *.",
+            ago: 30,
+            seen: false,
+            flagged: false,
+            attachments: &[],
+            reply_to_index: None,
+            html: None,
+        },
+        Mail {
+            folder: "INBOX",
             from: ("Zoe Park", "zoe@studio.example"),
             to: &[ME],
             cc: &[("Sam Okafor", "sam@studio.example")],
