@@ -137,6 +137,25 @@ fn disk_files(p: &Path, depth: usize, each: &mut dyn FnMut(&fs::DirEntry)) {
 }
 
 impl Files {
+    /// How big a file stands, read through its store (so a memory cache's files have a size
+    /// too, and a failing one's fault is met here as at a read): `None` for one there isn't —
+    /// the caller reads that as an empty file, as everywhere. A file kept in a data file (an
+    /// account's) has no size of its own: its entry is read whole for it, the only way its
+    /// bytes are reachable (this op serves the top documents, which no data file holds).
+    pub(super) fn len(&self, p: &Path) -> io::Result<Option<u64>> {
+        match self {
+            Files::Disk => Ok(fs::metadata(p).ok().map(|m| m.len())),
+            #[cfg(not(target_arch = "wasm32"))]
+            Files::Packed(x) => Ok(x.read(p).ok().map(|v| v.len() as u64)),
+            Files::Memory(m, _) => Ok(Files::with(m, |m| m.get(p).map(|v| v.len() as u64))),
+            Files::Failing(f) => {
+                f.tell(p);
+                Faults::check(&f.reads, p)?;
+                f.files.len(p)
+            }
+        }
+    }
+
     pub(super) fn with<T>(m: &Arc<Mutex<BTreeMap<PathBuf, Vec<u8>>>>, f: impl FnOnce(&mut BTreeMap<PathBuf, Vec<u8>>) -> T) -> T {
         let mut g = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         f(&mut g)
@@ -516,6 +535,11 @@ impl Routed {
 
     pub(super) fn read(&self, p: &Path) -> io::Result<Vec<u8>> {
         self.at(p).read(p)
+    }
+
+    /// [`Files::len`] of where `p` stands.
+    pub(super) fn len(&self, p: &Path) -> io::Result<Option<u64>> {
+        self.at(p).len(p)
     }
 
     pub(super) fn write(&self, p: &Path, bytes: &[u8]) -> Result<()> {

@@ -562,9 +562,9 @@ async fn fetch_url(sh: Rcs, url: String) {
 /// the desktop's hop rules (https at its default port, a plain domain name only, the chain's
 /// one move spent here: `moves = false` after). A redirect the browser followed unseen is
 /// refused — a page can't judge what it never saw — and answers as the stage's "none".
-async fn fetch_icon(sh: Rcs, id: u32, site: String, moves: bool, url: String, max: u32) {
+async fn fetch_icon(sh: Rcs, id: u32, _site: String, _moves: bool, url: String, max: u32) {
     let asked = url.clone();
-    let e = match fetch_icon_hops(&site, moves, &url, max as usize).await {
+    let e = match fetch_icon_bytes(&url, max as usize).await {
         Ok(Some((data, final_url))) => Event::IconFetched { id, url: asked.clone(), final_url, data: Some(data), error: None },
         Ok(None) => Event::IconFetched { id, url: asked.clone(), final_url: asked, data: None, error: None },
         Err(error) => Event::IconFetched { id, url: asked, final_url: url, data: None, error: Some(error) },
@@ -572,55 +572,37 @@ async fn fetch_icon(sh: Rcs, id: u32, site: String, moves: bool, url: String, ma
     emit(&sh, e);
 }
 
-/// One [`fetch_icon`] read, or its one named hop: the ask's answer (`Ok(Some(..))`), a "none"
-/// (`Ok(None)`: no answer, or a redirect out of rules — the stage's "none"), or why. The URL
-/// the server named is judged by the same rules the desktop applies — https at its default
-/// port only, a plain domain name only ([`valid_domain`]), never off
-/// what the ask names
-/// (`site`), its chain's one move (`moves`) — and the hop is read with the browser's redirect
-/// behavior off, so no hop is ever taken unseen. A CORS or network error of the hop answers
-/// as a "none", its ask's "an ask on the way went unanswered".
-async fn fetch_icon_hops(site: &str, moves: bool, url: &str, max: usize) -> Result<Option<(Vec<u8>, String)>, String> {
+/// The bytes of one [`fetch_icon`] read — the ask's answer (`Ok(Some(..))`), a "none"
+/// (`Ok(None)`), or why. The ask stands on https at its own port, at a plain domain name, at
+/// the site its job names; that is what the engine builds and holds every ask to, so here it
+/// is only checked. A redirect answers as "none": the browser gives a page's fetch no look at
+/// where a server said to go (`redirect: "error"` rejects the ask instead of naming one), so
+/// the same one-hop rule the desktop keeps cannot be kept here, and none is pretended — a
+/// redirecting site stands for this run as one without an icon (the owner's decision), asked
+/// again at the next opening. A CORS refusal — a site that names no one as a reader — and
+/// every other network error answer the same "none"; the engine never re-asks a "none" this
+/// run, so no ask goes out again behind one.
+async fn fetch_icon_bytes(url: &str, max: usize) -> Result<Option<(Vec<u8>, String)>, String> {
     if !url.starts_with("https://") {
         return Err("a senders' icon ask is an https one".to_string());
     }
-    let asked = match web_sys::Url::new(url) {
-        Ok(u) => u,
-        Err(_) => return Err(format!("a senders' icon ask follows its site alone, not {url}")),
-    };
-    if valid_domain(&asked.host()).is_none() || !asked.port().is_empty() || asked.host() != site {
-        return Err("a senders' icon ask sets out on https at its own port, at a plain domain name, its site".to_string());
+    {
+        let asked = web_sys::Url::new(url).map_err(|_| format!("a senders' icon ask follows its site alone, not {url}"))?;
+        if valid_domain(&asked.host()).is_none() || !asked.port().is_empty() {
+            return Err("a senders' icon ask sets out on https at its own port, at a plain domain name".to_string());
+        }
     }
     let resp = fetch_no_redirects(url).await?;
     if (300..400).contains(&resp.status()) {
-        // The only hop: where the server named, judged before anything is read there.
-        let Some(next) = resp.headers().get("Location").ok().flatten() else {
-            return Ok(None);
-        };
-        let next_url = match absolute_url(&asked, &next) {
-            Some(u) => u,
-            None => return Ok(None),
-        };
-        let next_host = next_url.host();
-        if next_url.protocol() != "https:"
-            || !next_url.port().is_empty()
-            || valid_domain(&next_host).is_none()
-            || (next_host != asked.host() && !moves)
-        {
-            return Ok(None);
-        }
-        let resp2 = fetch_no_redirects(&next_url.href()).await?;
-        if (300..400).contains(&resp2.status()) {
-            return Ok(None);
-        }
-        return answer(resp2, next_url.href(), max).await;
+        // A redirect the browser kept from us — as said above, no rules can be kept behind it.
+        return Ok(None);
     }
     answer(resp, url.to_string(), max).await
 }
 
-/// A [`fetch_icon_hops`] read with the browser's redirect behavior off: the answer the ask's
-/// own server (or the one it named) gives, redirects visible to the caller only — never a hop
-/// the browser takes unseen. (No body cap here: [`body_of`] reads the answer in the caller's.)
+/// A [`fetch_icon_bytes`] read with the browser's redirect behavior off: the answer the ask's
+/// own server gives, redirects visible to the caller only — never a hop the browser takes
+/// unseen. (No body cap here: [`body_of`] reads the answer in the caller's.)
 async fn fetch_no_redirects(url: &str) -> Result<web_sys::Response, String> {
     let init = web_sys::RequestInit::new();
     init.set_method("GET");
@@ -631,14 +613,6 @@ async fn fetch_no_redirects(url: &str) -> Result<web_sys::Response, String> {
     let window = web_sys::window().ok_or_else(|| "no window".to_string())?;
     let answer = wasm_bindgen_futures::JsFuture::from(window.fetch_with_request(&request)).await.map_err(|e| crate::js(&e))?;
     answer.dyn_into::<web_sys::Response>().map_err(|e| crate::js(&e))
-}
-
-/// The address a `Location` names, against the ask it answers: relative paths against the ask,
-/// absolute ones as they stand — and never anything but the http(s) same scheme family a hop
-/// follows (an odd scheme answers a "none", not a fetch).
-fn absolute_url(asked: &web_sys::Url, location: &str) -> Option<web_sys::Url> {
-    // The browser's URL parser resolves a reference against a base itself.
-    web_sys::Url::new_with_base(location, &asked.href()).ok().filter(|u| u.protocol() == "https:" || u.protocol() == "http:")
 }
 
 /// The body of a fetch answer, in the cap's bounds: refused before reading when the server
@@ -680,7 +654,7 @@ async fn body_of(resp: &web_sys::Response, max: usize) -> Result<Vec<u8>, String
     }
 }
 
-/// A [`fetch_icon_hops`] read's answer: the bytes at the address they were read from, or a
+/// A [`fetch_icon_bytes`] read's answer: the bytes at the address they were read from, or a
 /// "none" when the server said none. The body is taken in the cap's bounds ([`body_of`]).
 async fn answer(resp: web_sys::Response, final_url: String, max: usize) -> Result<Option<(Vec<u8>, String)>, String> {
     if !(200..300).contains(&resp.status()) {

@@ -356,3 +356,38 @@ fn online_only_with_a_file_that_cant_be_read_keeps_it() {
     s.set_online_only("a1", true).unwrap();
     assert_eq!((s.load_ops("a1").unwrap().len(), s.load_folder("a1", "INBOX").unwrap().messages.len()), (1, 1));
 }
+
+/// The bounded read goes through the store's own files ([`Files::len`]), not the disk alone: a
+/// memory cache's document has a size and reads in, an oversized one is set aside through the
+/// store, and a failing one's fault is met here as at a read.
+#[test]
+fn the_bounded_read_reads_every_store_the_same() {
+    // A memory cache: saved, read back in bounds — the diskless path the browser holds.
+    let m = Store::memory();
+    m.save_doc("icons.json", &serde_json::json!({ "kept": true })).unwrap();
+    let v: serde_json::Value = m.load_doc_bounded("icons.json", 1 << 20).unwrap();
+    assert_eq!(v["kept"], true, "the memory document read back");
+
+    // An oversized memory document: set aside, read as nothing — through the store, not the
+    // disk (a `memory` store has no disk file to check).
+    let m2 = Store::memory();
+    m2.save_doc("icons.json", &"A".repeat(2 << 20)).unwrap();
+    let v2: serde_json::Value = m2.load_doc_bounded("icons.json", 1 << 20).unwrap();
+    assert!(v2.is_null(), "the oversized memory document read as nothing");
+    let Files::Memory(files, _) = &m2.files.main else { panic!("a memory store") };
+    let held = files.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    assert!(!held.contains_key(&m2.root().join("icons.json")), "the oversized one out of the map");
+    assert!(held.contains_key(&m2.root().join("icons.json.bad")), "set aside through the store");
+    drop(held);
+
+    // A failing store's read fault reaches the bounded loader, as it reaches a plain read.
+    let f = Store::failing();
+    f.save_doc("icons.json", &serde_json::json!({ "kept": true })).unwrap();
+    f.fail(Some("icons.json"), None);
+    let e = f.load_doc_bounded::<serde_json::Value>("icons.json", 1 << 20).expect_err("the fault met");
+    assert!(e.to_string().contains("failed on purpose"), "{e}");
+    // And the same store without the fault reads it fine.
+    f.fail(None, None);
+    let v3: serde_json::Value = f.load_doc_bounded("icons.json", 1 << 20).unwrap();
+    assert_eq!(v3["kept"], true);
+}

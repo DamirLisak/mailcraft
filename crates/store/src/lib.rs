@@ -296,20 +296,19 @@ impl Store {
         self.read_json(&self.root.join(safe_doc(name)))
     }
 
-    /// A small document read in bounds: a file bigger than `max` bytes is never read at all —
-    /// a doctored or runaway one is set aside (`.{name}.bad`, as a damaged one is) and reads
-    /// as empty, so no parse ever holds more than the cap's worth of a cache (the domains'
-    /// icons document, whose every entry is capped beside this).
+    /// A small document read in bounds: read through its store (so a memory cache's document
+    /// has a size, and a failing one's fault is met), a file bigger than `max` bytes never
+    /// read at all — a doctored or runaway one is set aside (`.{name}.bad`, as a damaged one
+    /// is) and reads as empty, so no parse ever holds more than the cap's worth of a cache (the
+    /// domains' icons document, whose every entry is capped beside this). One the saver
+    /// promised to stay under `max` ([`kept_of`] keeps its own by the same bound) is read
+    /// whole; `name` is a plain file name.
     pub fn load_doc_bounded<T: DeserializeOwned + Default>(&self, name: &str, max: u64) -> Result<T> {
         let path = self.root.join(safe_doc(name));
-        match std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) {
-            0 => return Ok(T::default()),
-            len if len > max => {
-                log::warn!("{}: {} bytes, bigger than its {} bound, set aside and read as nothing", path.display(), len, max);
-                let _ = self.files.rename(&path, &path.with_extension("json.bad"));
-                return Ok(T::default());
-            }
-            _ => {}
+        if matches!(self.files.len(&path).map_err(io_err(&path))?, Some(len) if len > max) {
+            log::warn!("{}: bigger than its {max} bound, set aside and read as nothing", path.display());
+            let _ = self.files.rename(&path, &path.with_extension("json.bad"));
+            return Ok(T::default());
         }
         self.read_json(&path)
     }

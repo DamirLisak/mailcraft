@@ -21,9 +21,13 @@
 //! dostofarm.de answers "moved" to dostofarm.com, and the site that names where its icon
 //! stands now is read there, its follow-ups asked at the new home), the chain's move is spent
 //! and no ask of it is let away again (a chain of hops is not a site moving but one someone
-//! built), from the internet only ([`net`] reads `http::get_icon`). A chain whose ask goes
-//! unanswered
-//! (offline, the server ill) ends as a "none" for this run alone ([`NoneFrom`]). Every answer
+//! built), from the internet only ([`net`] reads `http::get_icon`). The browser's fetch
+//! exposes a redirect to no one — it answers `redirect: "error"` and never names where the
+//! server said to go — so the browser's ask treats a redirecting site as no answer for now
+//! (the owner's decision: the same rule as the desktop cannot be kept where the hop itself
+//! can't be seen), asked again at the next opening and drawn as the initials until one. A
+//! chain whose ask goes unanswered (offline, the server ill) ends as a "none" for this run
+//! alone ([`NoneFrom`]). Every answer
 //! is taken as an icon only when it answers as one ([`picture_like`], read from its own bytes);
 //! a wall is "none", never kept for the list to draw. Kept across launches in the store's
 //! [`ICONS_DOC`] — icons asked again after [`HAVE_FOR`], "none"s after [`NONE_FOR_DISK`] — and
@@ -40,12 +44,15 @@ use super::*;
 const MAX_KNOWN: usize = 400;
 /// The most icons kept on the disk (each of bytes up to [`MAX_BYTES`]): an icon cache past
 /// this drops its oldest, so the store's data folder stays small.
-const MAX_KEPT: usize = 200;
+pub(crate) const MAX_KEPT: usize = 200;
 /// The most domains' "none" kept on the disk.
-const MAX_NONES: usize = 400;
-/// The most asked of servers at once.
+pub(crate) const MAX_NONES: usize = 400;
+/// The most asked of servers at once: live asks (chain stages), one per domain — a stage's
+/// own hop (its job's second request, when its server names one) is part of the ask, never a
+/// second live ask. A reissue while one stands would break this, so none is ever made.
 const MAX_ASKING: usize = 8;
-/// The most asked of servers over a run: a list can hold thousands of senders.
+/// The most asked of servers over a run: a list can hold thousands of senders. Counts asks —
+/// chain stages, one job each, whose single hop is inside the job — not HTTP requests.
 const MAX_TOTAL: usize = 200;
 /// How long a server's "none", or a failure to ask, stands before it's asked again.
 const NONE_FOR: i64 = 6 * 3600;
@@ -58,9 +65,6 @@ const NONE_FOR_DISK: i64 = 7 * 24 * 3600;
 /// most, with room to spare): a document's times are hostile disk input, and one from before
 /// this stands for nothing.
 const KEPT_OLDEST: i64 = 90 * 24 * 3600;
-/// How long a question unanswered stands (a worker gone) before its ask may be counted again
-/// and another put in the air: the old ask still counts among the outstanding until then.
-pub(crate) const ASKING_FOR: i64 = 120;
 /// How long the domains' icons document stands unwritten before [`Session::icons_save_due`]
 /// writes it: a chain's answers mark the document dirty, and the one write follows — never
 /// one write per answer ([`Session::tick`] calls it every frame).
@@ -90,7 +94,7 @@ pub struct Icons {
     /// The domains asked of over this run ([`MAX_TOTAL`]).
     asked: usize,
     /// The next ask's id ([`Known::Asking`]'s): every ask of the run names its own.
-    next_id: u32,
+    pub(crate) next_id: u32,
     /// The document's save stood since (the run's clock): the chain's answers mark it, and
     /// the write goes out once it has stood [`KEEP_FOR`] ([`Session::icons_save_due`]) —
     /// a chain's every answer never writes alone.
@@ -139,10 +143,12 @@ mod base64_bytes {
 
 /// The domains' icons document, in the store's data folder.
 pub(crate) const ICONS_DOC: &str = "icons.json";
-/// The largest the document is ever read whole: 200 icons at most at [`MAX_BYTES`]' 256 KB
-/// base64 (~1.7 MB) plus the "none"s' names — and room to spare, since a bigger file than this
-/// stands only for damage (or a doctored one, which should cost no memory) ([`startup`]). One
-/// over it is set aside (`.json.bad`) and read as nothing.
+/// What the icons document may weigh, written and read alike — the one invariant between
+/// them: [`kept_of`] keeps nothing the document of which would go past this, and the loader
+/// ([`startup`]) reads nothing bigger, setting one over it aside (`.json.bad`) as damaged
+/// (only damage or doctoring can make one bigger — a doctored one should cost no memory).
+/// Two hundred icons at [`MAX_BYTES`]' 256 KB would base64 out far past it, so the size
+/// budget, not the count, is what binds: the newest icons and "none"s are the ones kept.
 pub(crate) const ICONS_DOC_MAX: u64 = 8 << 20;
 
 /// What's known of a domain's icon, as the disk keeps it: bytes within their time, or "none"
@@ -172,9 +178,25 @@ pub(crate) fn kept_from(kept: &Kept) -> Icons {
     icons
 }
 
-/// What to keep of what's known now: the icons and "none"s worth their times, capped, the
-/// asks in the air left out (an ask lost to a restart is asked again).
+/// What to keep of what's known now: the icons and "none"s worth their times, capped by count
+/// ([`MAX_KEPT`], [`MAX_NONES`]) and — the same rule the loader holds the file to — by the
+/// document's serialized size ([`ICONS_DOC_MAX`]): the oldest icons and "none"s are dropped
+/// first, until what's left fits. So a saved document is never bigger than its own read bound,
+/// however big its entries (a cache of the biggest icons keeps the newest two dozen or so, of
+/// smaller ones far more); what's dropped is asked again on its [`HAVE_FOR`]/[`NONE_FOR_DISK`]
+/// hour. The asks in the air are left out (an ask lost to a restart is asked again).
 pub(crate) fn kept_of(icons: &Icons) -> Kept {
+    // The size one kept icon costs in the document: its own JSON (its base64 bytes, its time)
+    // beside its domain's name, quoted, and the colon and comma around it.
+    let icon_cost = |domain: &str, when: i64, bytes: &[u8]| {
+        serde_json::to_vec(&KeptIcon { when, bytes: bytes.to_vec() }).map_or(usize::MAX, |j| j.len() + domain.len() + 4)
+    };
+    // A "none" costs its name and its time.
+    let none_cost = |domain: &str| domain.len() + 21;
+    // The document's own frame (`{"have":{...},"none":{...}}`, its empties skipped) with room
+    // to spare.
+    let frame = 64;
+    let mut budget = ICONS_DOC_MAX as usize - frame;
     let mut kept = Kept::default();
     let mut have: Vec<(&String, i64, &Arc<[u8]>)> = icons
         .known
@@ -184,9 +206,19 @@ pub(crate) fn kept_of(icons: &Icons) -> Kept {
             _ => None,
         })
         .collect();
-    // Oldest first, so the cap keeps the most recently read.
+    // Newest first, so the count cap and the size budget keep the most recently read.
     have.sort_unstable_by_key(|(_, when, _)| *when);
-    for (domain, when, bytes) in have.into_iter().rev().take(MAX_KEPT) {
+    for (domain, when, bytes) in have.into_iter().rev() {
+        if kept.have.len() >= MAX_KEPT {
+            break;
+        }
+        let cost = icon_cost(domain, when, bytes);
+        // One icon alone is bigger than the document may be: it can never be read back, so
+        // it's left out (and its server asked again when its hour stands).
+        if cost > budget {
+            continue;
+        }
+        budget -= cost;
         kept.have.insert(domain.clone(), KeptIcon { when, bytes: bytes.to_vec() });
     }
     let mut none: Vec<(&String, i64)> = icons
@@ -198,7 +230,15 @@ pub(crate) fn kept_of(icons: &Icons) -> Kept {
         })
         .collect();
     none.sort_unstable_by_key(|(_, at)| *at);
-    for (domain, at) in none.into_iter().rev().take(MAX_NONES) {
+    for (domain, at) in none.into_iter().rev() {
+        if kept.none.len() >= MAX_NONES {
+            break;
+        }
+        let cost = none_cost(domain);
+        if cost > budget {
+            break;
+        }
+        budget -= cost;
         kept.none.insert(domain.clone(), at);
     }
     kept
@@ -214,7 +254,7 @@ pub(crate) enum Known {
     /// when the answer says the ask's redirects landed on one). `failed` says an ask of the
     /// chain so far went unanswered (offline, a DNS miss, the server ill): a "none" that ends
     /// such a chain is this run's alone, never the disk's.
-    Asking { id: u32, since: i64, stage: Stage, url: String, site: String, email: String, moves: bool, failed: bool },
+    Asking { id: u32, stage: Stage, url: String, site: String, email: String, moves: bool, failed: bool },
     Have {
         bytes: Arc<[u8]>,
         /// When the bytes were read: in this run the ask's answer, off the disk what the
@@ -407,8 +447,13 @@ impl Session {
             return;
         }
         let now = self.clock.now;
-        // What's outstanding: every ask in the air, however long it has stood (a worker gone
-        // may still answer one; past [`ASKING_FOR`] its domain may ask again, and both count).
+        // What's outstanding: every ask in the air, however long it has stood. There is no
+        // taking a ask back from the network (a worker's answer is its only ending), so while
+        // one stands its domain asks never again this run: a reissue now would put two live
+        // asks in the air for the one domain — the cap of [`MAX_ASKING`] promises "at most
+        // this many asks live", and only this way does it hold. An ask lost whole (a worker
+        // gone without an answer) costs this run's icon and no more: the next launch asks
+        // afresh (asks are never kept on the disk).
         let mut outstanding = self.icons.known.values().filter(|k| matches!(k, Known::Asking { .. })).count();
         let mut budget = MAX_TOTAL - self.icons.asked;
         for email in emails {
@@ -421,10 +466,11 @@ impl Session {
             }
             let Some(domain) = domain_of(&k) else { continue };
             let stale = match self.icons.known.get(&domain) {
-                None => true,
+                // An ask in the air is never stale: see the outstanding above.
+                Some(Known::Asking { .. }) => false,
                 Some(Known::Have { when, .. }) => age_of(now, *when) >= HAVE_FOR,
-                Some(Known::Asking { since, .. }) => age_of(now, *since) >= ASKING_FOR,
                 Some(Known::None { at, from }) => age_of(now, *at) >= if *from == NoneFrom::Disk { NONE_FOR_DISK } else { NONE_FOR },
+                None => true,
             };
             if !stale {
                 continue;
@@ -443,7 +489,6 @@ impl Session {
                 domain.clone(),
                 Known::Asking {
                     id: self.icons.next_id,
-                    since: now,
                     stage: Stage::Ico,
                     url: url.clone(),
                     site: domain.clone(),
@@ -542,7 +587,7 @@ impl Session {
                 match came
                     .and_then(|d| mailcraft_mime::html_icon_links(&String::from_utf8_lossy(d)).into_iter().find_map(|h| page_icon_url(base, &h)))
                 {
-                    Some(link) => self.chain_next(now, domain, email, site, moves, Stage::Icon, link, MAX_BYTES, failed),
+                    Some(link) => self.chain_next(domain, email, site, moves, Stage::Icon, link, MAX_BYTES, failed),
                     None => self.after_the_page(now, base, domain, email, site, moves, failed),
                 }
             }
@@ -550,7 +595,7 @@ impl Session {
                 // Nothing at the `.ico` address: the site's own page read for one — at where
                 // the site stands now (its own redirect's landing, when it moved).
                 let page = moved.map(|h| format!("https://{h}/")).unwrap_or_else(|| home_url(&domain));
-                self.chain_next(now, domain, email, site, moves, Stage::Page, page, PAGE_MAX, failed);
+                self.chain_next(domain, email, site, moves, Stage::Page, page, PAGE_MAX, failed);
             }
             (Stage::Icon | Stage::Www, None) => {
                 if failed {
@@ -572,25 +617,14 @@ impl Session {
     /// ends the chain here, and the half-known of it is left as it stood (an icon the setting
     /// hides, a "none" this run alone); the next `want_icons` judges again. `moves` is the
     /// ask's chain's still-unspent one redirect to another host ([`icon_came`] spent it).
-    fn chain_next(
-        &mut self,
-        now: i64,
-        domain: String,
-        email: String,
-        site: String,
-        moves: bool,
-        stage: Stage,
-        url: String,
-        max: usize,
-        failed: bool,
-    ) {
+    fn chain_next(&mut self, domain: String, email: String, site: String, moves: bool, stage: Stage, url: String, max: usize, failed: bool) {
         if !self.prefs.sender_icons || self.icons.asked >= MAX_TOTAL || self.sender_blocked(&email) {
             self.chain_stopped(domain, email);
             return;
         }
         let id = self.icons.next_id;
         self.icons.next_id = self.icons.next_id.wrapping_add(1);
-        self.icons.known.insert(domain, Known::Asking { id, since: now, stage, url: url.clone(), site, email, moves, failed });
+        self.icons.known.insert(domain, Known::Asking { id, stage, url: url.clone(), site, email, moves, failed });
         self.ask(url, max);
     }
 
@@ -603,13 +637,15 @@ impl Session {
     }
 
     /// After a page said no icon: the site's `www.` (the domain's, at the domain itself — a
-    /// moved site answers at its landing, whose `www.` is a stranger's) asked once, whose host
-    /// is the site's own still, unless the site asked is already a `www` (the one asked then
-    /// is the one it asked of) or the page the answer answered wasn't the site's own root.
+    /// moved site answers at its landing, whose `www.` is a stranger's) asked once, whose job
+    /// stands at `www.` itself (the ask's `site` names the host it sets out from — the network
+    /// paths hold an ask to that — and is not another move of the chain), unless the site asked
+    /// is already a `www` (the one asked then is the one it asked of) or the page the answer
+    /// answered wasn't the site's own root.
     fn after_the_page(&mut self, now: i64, page_url: &str, domain: String, email: String, site: String, moves: bool, failed: bool) {
         if Some(&site) == home_host(page_url).as_ref() && !site.starts_with("www.") {
             let www = www_url(&site);
-            self.chain_next(now, domain, email, site, moves, Stage::Www, www, MAX_BYTES, failed);
+            self.chain_next(domain, email, format!("www.{site}"), moves, Stage::Www, www, MAX_BYTES, failed);
         } else {
             if failed {
                 log::info!(

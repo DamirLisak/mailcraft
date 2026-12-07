@@ -330,11 +330,15 @@ pub(crate) fn get_icon_with_moves(url: &str, site: &str, max: usize, moves: bool
     get_icon_with_tests(url, site, max, moves, |url| connect(url, true))
 }
 
-/// The [`get_icon_with_moves`] the tests drive. An https ask may hop to https at its default
-/// port only (never a downgrade, never a port), to a plain domain name only (no IP address
-/// literal, [`plain_domain`]), at most [`MAX_ICON_HOPS`] hops per ask and — the chain's
-/// whole-ask permission (`moves`) — at most one hop to another host across the chain. A
-/// refused move (none left) or hop ends the ask: the stage's "none", never a wider fetch.
+/// The [`get_icon_with_moves`] the tests drive. An ask's `site` names the host it sets out
+/// from — the engine holds every job to that (`www.`'s ask stands at `www.`), and an ask
+/// whose URL names another host is refused before anything connects. An https ask may hop to
+/// https at its default port only (never a downgrade, never a port), to a plain domain name
+/// only (no IP address literal, [`plain_domain`]), at most [`MAX_ICON_HOPS`] hops per ask and
+/// — the chain's whole-ask permission (`moves`) — at most one hop to another host across the
+/// chain. A refused move (none left) or hop ends the ask: the stage's "none", never a wider
+/// fetch. One ask is one job of at most two requests; the engine's budgets count asks (chain
+/// stages), this hop cap is what a request stands under.
 pub(crate) fn get_icon_with_tests(
     url: &str,
     site: &str,

@@ -604,3 +604,25 @@ fn a_redirect_target_is_a_plain_domain_name() {
         plain_domain(host).unwrap_err();
     }
 }
+
+/// The `www.` stage's job reaches the server: the engine names that ask's host (`www.`) in its
+/// `site` — an ask of `https://www.site/favicon.ico` whose `site` still named the bare domain
+/// would be refused here before a connection, and the chains' last stage would stand for
+/// nothing (this review's finding). The pair the engine now builds is read whole.
+#[test]
+fn the_www_stages_job_reaches_the_server() {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    drop(l);
+    let open = move |_url: &Url| crate::stream::tcp("127.0.0.1", port).map(Stream::Plain);
+    // The engine's www pair stands: the `www.` host named as the site, the ask answered.
+    let h = serve_on(&format!("127.0.0.1:{port}"), vec![b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_vec()]);
+    let (resp, final_url) =
+        get_icon_with_tests(&format!("https://www.stand-in.example:{port}/favicon.ico"), "www.stand-in.example", 100, true, open).unwrap();
+    assert!(resp.ok());
+    assert_eq!(final_url, format!("https://www.stand-in.example:{port}/favicon.ico"));
+    assert_eq!(h.join().unwrap().len(), 1);
+    // The old shape (the `www.` ask with the bare domain as its site) is refused still.
+    let e = get_icon_with_tests(&format!("https://www.stand-in.example:{port}/favicon.ico"), "stand-in.example", 100, true, open).err().unwrap();
+    assert!(e.to_string().contains("not the site asked"), "{e}");
+}
