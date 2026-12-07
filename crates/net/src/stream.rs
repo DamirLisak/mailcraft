@@ -228,6 +228,11 @@ pub fn starttls(plain: Stream, unread: usize, host: &str, trusted: Trusted<'_>) 
 /// The handshake of [`tls`] (`trusted` is `None`: a web address, checked as ever, wherever it
 /// is) and of [`tls_trusting`].
 fn handshake(sock: TcpStream, host: &str, trusted: Option<Trusted<'_>>) -> Result<Stream> {
+    // The connect laid the timeouts on the socket; the Tls wrapper reads through the same
+    // socket ([`Timeouts`]), so they hold through the handshake and every later read — an
+    // overall bound per read, which an ask's deadline stands beside.
+    let _ = sock.set_read_timeout(Some(IO_TIMEOUT));
+    let _ = sock.set_write_timeout(Some(IO_TIMEOUT));
     match trusted {
         Some(trusted) => tls_checked(sock, host, trust::system_verifier().map_err(NetError::Tls)?, trusted),
         None => secure(sock, host, tls_config()?, None),

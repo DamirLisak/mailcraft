@@ -391,3 +391,19 @@ fn the_bounded_read_reads_every_store_the_same() {
     let v3: serde_json::Value = f.load_doc_bounded("icons.json", 1 << 20).unwrap();
     assert_eq!(v3["kept"], true);
 }
+
+/// A packed cache's bounded read learns the size without anything whole: an oversized
+/// document inside a data file is set aside on the length its entry itself gives — proven by
+/// making a full read of it fail (`fail`'s rule) while the bounded loader still succeeds.
+#[test]
+fn packed_bounded_read_never_reads_an_oversized_document_whole() {
+    let root = crate::tests::scratch("store-packed-bounded");
+    let store = Store::open_packed(&root, &root).unwrap();
+    let oversized = "A".repeat(3 << 20);
+    store.save_doc("icons.json", &oversized).unwrap();
+    // A full read of the document fails from here on — the loader mustn't need one.
+    store.fail(Some("icons.json"), None);
+    let v: String = store.load_doc_bounded("icons.json", 1 << 20).unwrap();
+    assert!(v.is_empty(), "the oversized one read as nothing, without a read");
+    assert!(root.join("icons.json.bad").exists(), "set aside whole");
+}

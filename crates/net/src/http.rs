@@ -10,7 +10,7 @@ use std::io::{Read, Write};
 
 use mailcraft_model::domain::valid_domain;
 
-use crate::stream::{self, Stream};
+use crate::stream::{self, Stream, Timeouts};
 use crate::{NetError, Result};
 
 mod body;
@@ -326,9 +326,26 @@ pub fn get_icon(url: &str, site: &str, max: usize) -> Result<(Response, String)>
 /// written "never a downgrade" rather than "https", so the same loop serves a plain-http ask
 /// in tests too — and on an https ask (every real one) that means https at the default port
 /// throughout.
+/// One ask's whole asking, connect to answer read, stood under [`ICON_ASK_FOR`]: a server
+/// that trickles, or never answers at all, costs the ask its deadline and no longer holds a
+/// slot open for the run's rest.
 pub(crate) fn get_icon_with_moves(url: &str, site: &str, max: usize, moves: bool) -> Result<(Response, String)> {
-    get_icon_with_tests(url, site, max, moves, |url| connect(url, true))
+    // One ask, one deadline: each request of it (the first, and a hop's second) reads with
+    // the read timeout of what's left of [`ICON_ASK_FOR`] — so connect, hop and body stand
+    // under one bound, and a server that trickles or never answers costs the ask its slot no
+    // longer than the deadline. (Each `exchange` holds the whole answer before returning, and
+    // each request is one `open` + read; the leftover timeout is what bounds it.)
+    let began = std::time::Instant::now();
+    get_icon_with_tests(url, site, max, moves, |url| {
+        let mut s = connect(url, true)?;
+        s.set_read_timeout(Some((ICON_ASK_FOR.saturating_sub(began.elapsed())).max(std::time::Duration::from_secs(1))))?;
+        Ok(s)
+    })
 }
+
+/// How long one icon ask may hold: connect, its hop, and the answer's reading together — the
+/// engine's own bound ([`mailcraft_engine`]'s `ICON_ASK_FOR`), so both paths keep one number.
+const ICON_ASK_FOR: std::time::Duration = std::time::Duration::from_secs(mailcraft_model::domain::ICON_ASK_FOR);
 
 /// The [`get_icon_with_moves`] the tests drive. An ask's `site` names the host it sets out
 /// from — the engine holds every job to that (`www.`'s ask stands at `www.`), and an ask
@@ -353,6 +370,8 @@ pub(crate) fn get_icon_with_tests(
     let mut url = first;
     let mut hops = 0usize;
     let mut moved = false;
+    // The ask's deadline lives in [`get_icon_with_moves`]'s `open` (each request reads with
+    // what's left of [`ICON_ASK_FOR`]); the hop rules stand here as they do.
     loop {
         let resp = exchange(&mut open(&url)?, &Request::get(&(url.origin() + &url.path), max), &url)?;
         let Some(next) = next_hop(&url, &resp)? else {

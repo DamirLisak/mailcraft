@@ -139,14 +139,14 @@ fn disk_files(p: &Path, depth: usize, each: &mut dyn FnMut(&fs::DirEntry)) {
 impl Files {
     /// How big a file stands, read through its store (so a memory cache's files have a size
     /// too, and a failing one's fault is met here as at a read): `None` for one there isn't —
-    /// the caller reads that as an empty file, as everywhere. A file kept in a data file (an
-    /// account's) has no size of its own: its entry is read whole for it, the only way its
-    /// bytes are reachable (this op serves the top documents, which no data file holds).
+    /// the caller reads that as an empty file, as everywhere. Nothing is ever read whole for
+    /// a size: a file kept in a data file's length stands in its own entry (its piece note,
+    /// or the entry's own bytes), a root file's in the disk's metadata.
     pub(super) fn len(&self, p: &Path) -> io::Result<Option<u64>> {
         match self {
             Files::Disk => Ok(fs::metadata(p).ok().map(|m| m.len())),
             #[cfg(not(target_arch = "wasm32"))]
-            Files::Packed(x) => Ok(x.read(p).ok().map(|v| v.len() as u64)),
+            Files::Packed(x) => x.len(p),
             Files::Memory(m, _) => Ok(Files::with(m, |m| m.get(p).map(|v| v.len() as u64))),
             Files::Failing(f) => {
                 f.tell(p);

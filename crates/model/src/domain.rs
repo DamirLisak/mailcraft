@@ -24,6 +24,12 @@ pub fn valid_domain(domain: &str) -> Option<String> {
     Some(domain)
 }
 
+/// How long one ask of a sender's icon may hold — connect, its one hop, and the answer's
+/// reading together, the same on every path (the desktop's worker and the browser's fetch
+/// hold their job to it): a server that never answers, or one that trickles, costs the ask no
+/// longer than this, where it ends as that run's "none". Well past any honest site's answer.
+pub const ICON_ASK_FOR: u64 = 90;
+
 #[cfg(test)]
 mod tests {
     use super::*;

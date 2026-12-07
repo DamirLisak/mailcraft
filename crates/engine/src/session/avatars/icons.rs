@@ -186,13 +186,15 @@ pub(crate) fn kept_from(kept: &Kept) -> Icons {
 /// smaller ones far more); what's dropped is asked again on its [`HAVE_FOR`]/[`NONE_FOR_DISK`]
 /// hour. The asks in the air are left out (an ask lost to a restart is asked again).
 pub(crate) fn kept_of(icons: &Icons) -> Kept {
-    // The size one kept icon costs in the document: its own JSON (its base64 bytes, its time)
-    // beside its domain's name, quoted, and the colon and comma around it.
+    // Every cost is exact: what a `KeptIcon` or an `i64` time serializes to (a hostile time
+    // off the disk can be 20 digits and a sign — the estimate holds nothing back), beside its
+    // domain's name as JSON writes it (quoted, special characters escaped), and the colon and
+    // comma around the entry. A cost past the budget stands for "this entry doesn't fit".
+    let escaped = |domain: &str| serde_json::to_string(domain).map_or(usize::MAX, |j| j.len());
     let icon_cost = |domain: &str, when: i64, bytes: &[u8]| {
-        serde_json::to_vec(&KeptIcon { when, bytes: bytes.to_vec() }).map_or(usize::MAX, |j| j.len() + domain.len() + 4)
+        serde_json::to_vec(&KeptIcon { when, bytes: bytes.to_vec() }).map_or(usize::MAX, |j| j.len() + escaped(domain) + 4)
     };
-    // A "none" costs its name and its time.
-    let none_cost = |domain: &str| domain.len() + 21;
+    let none_cost = |domain: &str, at: i64| serde_json::to_string(&at).map_or(usize::MAX, |j| j.len() + escaped(domain) + 4);
     // The document's own frame (`{"have":{...},"none":{...}}`, its empties skipped) with room
     // to spare.
     let frame = 64;
@@ -234,7 +236,7 @@ pub(crate) fn kept_of(icons: &Icons) -> Kept {
         if kept.none.len() >= MAX_NONES {
             break;
         }
-        let cost = none_cost(domain);
+        let cost = none_cost(domain, at);
         if cost > budget {
             break;
         }

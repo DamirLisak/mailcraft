@@ -562,9 +562,9 @@ async fn fetch_url(sh: Rcs, url: String) {
 /// the desktop's hop rules (https at its default port, a plain domain name only, the chain's
 /// one move spent here: `moves = false` after). A redirect the browser followed unseen is
 /// refused — a page can't judge what it never saw — and answers as the stage's "none".
-async fn fetch_icon(sh: Rcs, id: u32, _site: String, _moves: bool, url: String, max: u32) {
+async fn fetch_icon(sh: Rcs, id: u32, site: String, _moves: bool, url: String, max: u32) {
     let asked = url.clone();
-    let e = match fetch_icon_bytes(&url, max as usize).await {
+    let e = match fetch_icon_bytes(&site, &url, max as usize).await {
         Ok(Some((data, final_url))) => Event::IconFetched { id, url: asked.clone(), final_url, data: Some(data), error: None },
         Ok(None) => Event::IconFetched { id, url: asked.clone(), final_url: asked, data: None, error: None },
         Err(error) => Event::IconFetched { id, url: asked, final_url: url, data: None, error: Some(error) },
@@ -574,15 +574,19 @@ async fn fetch_icon(sh: Rcs, id: u32, _site: String, _moves: bool, url: String, 
 
 /// The bytes of one [`fetch_icon`] read — the ask's answer (`Ok(Some(..))`), a "none"
 /// (`Ok(None)`), or why. The ask stands on https at its own port, at a plain domain name, at
-/// the site its job names; that is what the engine builds and holds every ask to, so here it
-/// is only checked. A redirect answers as "none": the browser gives a page's fetch no look at
-/// where a server said to go (`redirect: "error"` rejects the ask instead of naming one), so
-/// the same one-hop rule the desktop keeps cannot be kept here, and none is pretended — a
-/// redirecting site stands for this run as one without an icon (the owner's decision), asked
-/// again at the next opening. A CORS refusal — a site that names no one as a reader — and
-/// every other network error answer the same "none"; the engine never re-asks a "none" this
-/// run, so no ask goes out again behind one.
-async fn fetch_icon_bytes(url: &str, max: usize) -> Result<Option<(Vec<u8>, String)>, String> {
+/// the site its job names — the same check the desktop's [`net`] path makes (`site` the host
+/// the ask sets out from, judged before anything connects): a job whose URL named anything
+/// else answers here without a fetch. A redirect answers as "none": the browser gives a
+/// page's fetch no look at where a server said to go (`redirect: "error"` rejects the ask
+/// instead of naming one), so the same one-hop rule the desktop keeps cannot be kept here,
+/// and none is pretended — a redirecting site stands for this run as one without an icon (the
+/// owner's decision), asked again at the next opening. A CORS refusal — a site that names no
+/// one as a reader — and every other network error answer the same "none"; the engine never
+/// re-asks a "none" this run, so no ask goes out again behind one.
+async fn fetch_icon_bytes(site: &str, url: &str, max: usize) -> Result<Option<(Vec<u8>, String)>, String> {
+    if site != url.strip_prefix("https://").and_then(|rest| rest.split('/').next()).unwrap_or(url) {
+        return Err(format!("a senders' icon ask sets out at its site, {site}, not {url}"));
+    }
     if !url.starts_with("https://") {
         return Err("a senders' icon ask is an https one".to_string());
     }
@@ -592,7 +596,14 @@ async fn fetch_icon_bytes(url: &str, max: usize) -> Result<Option<(Vec<u8>, Stri
             return Err("a senders' icon ask sets out on https at its own port, at a plain domain name".to_string());
         }
     }
-    let resp = fetch_no_redirects(url).await?;
+    // The ask's one deadline ([`ICON_ASK_FOR`], the desktop's own): the controller aborts the
+    // fetch — its connect and its body — at the hour, and the read is given up whole (the
+    // ask's "none" for the run), never half-asked.
+    let stop = web_sys::AbortController::new().map_err(|_| "an ask couldn't be started".to_string())?;
+    let controller = js_sys::Function::new_with_args("controller, ms", "setTimeout(() => controller.abort(), ms)");
+    let ms = js_sys::Number::from((mailcraft_engine::model::domain::ICON_ASK_FOR as u32).saturating_mul(1000));
+    let _ = controller.call2(stop.as_ref(), &ms, &wasm_bindgen::JsValue::UNDEFINED);
+    let resp = fetch_deadlined(url, Some(stop.signal())).await?;
     if (300..400).contains(&resp.status()) {
         // A redirect the browser kept from us — as said above, no rules can be kept behind it.
         return Ok(None);
@@ -600,15 +611,20 @@ async fn fetch_icon_bytes(url: &str, max: usize) -> Result<Option<(Vec<u8>, Stri
     answer(resp, url.to_string(), max).await
 }
 
-/// A [`fetch_icon_bytes`] read with the browser's redirect behavior off: the answer the ask's
-/// own server gives, redirects visible to the caller only — never a hop the browser takes
-/// unseen. (No body cap here: [`body_of`] reads the answer in the caller's.)
-async fn fetch_no_redirects(url: &str) -> Result<web_sys::Response, String> {
+/// The ask's one fetch: the abort signal's timer — set by the caller against the engine's
+/// deadline ([`ICON_ASK_FOR`] through the model) — cancels the connect and the body read at
+/// the hour (`AbortError` answers as "an ask on the way went unanswered", the stage's "none"
+/// for the run). The ask always fetches with the browser's redirects off (the owner's
+/// decision: a page never sees where a server said to go, and nothing is followed unseen).
+async fn fetch_deadlined(url: &str, signal: Option<web_sys::AbortSignal>) -> Result<web_sys::Response, String> {
     let init = web_sys::RequestInit::new();
     init.set_method("GET");
     init.set_credentials(web_sys::RequestCredentials::Omit);
     init.set_mode(web_sys::RequestMode::Cors);
     init.set_redirect(web_sys::RequestRedirect::Error);
+    if let Some(signal) = signal {
+        init.set_signal(Some(&signal));
+    }
     let request = web_sys::Request::new_with_str_and_init(url, &init).map_err(|e| crate::js(&e))?;
     let window = web_sys::window().ok_or_else(|| "no window".to_string())?;
     let answer = wasm_bindgen_futures::JsFuture::from(window.fetch_with_request(&request)).await.map_err(|e| crate::js(&e))?;

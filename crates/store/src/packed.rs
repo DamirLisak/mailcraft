@@ -259,6 +259,20 @@ impl Packs {
         read_file(&tx, &table, key)
     }
 
+    /// How big the file at `key` stands, without reading it: a file kept whole is the length
+    /// its entry's own bytes give (the table's `get` hands it over as one read of the entry),
+    /// one kept in pieces the length its piece note says (the note is the entry's own head —
+    /// a few bytes, never the file itself). So a bounded read can judge a file's size before
+    /// anything is assembled of it, and an oversized one never costs its bytes.
+    pub(super) fn len_in(&self, account: &str, key: &str) -> io::Result<Option<u64>> {
+        let Some(db) = self.db(account, false)? else { return Ok(None) };
+        let tx = db.begin_read().map_err(other)?;
+        let Some(table) = files_of(&tx).map_err(other)? else { return Ok(None) };
+        let Some(v) = table.get(key).map_err(other)? else { return Ok(None) };
+        let whole = v.value();
+        Ok(Some(pieced_len(whole).unwrap_or(whole.len() as u64)))
+    }
+
     /// Whether a file is there (without reading it).
     fn has(&self, account: &str, key: &str) -> io::Result<bool> {
         let Some(db) = self.db(account, false)? else { return Ok(false) };
@@ -399,6 +413,16 @@ impl Packs {
             Place::In(a, k) => self.get(&a, &k)?.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound)),
             Place::Account(_) => Err(io::Error::from(io::ErrorKind::IsADirectory)),
             Place::Disk => fs::read(p),
+        }
+    }
+
+    /// [`read`]'s length, without anything read whole ([`Packs::len`]); a root file (the top
+    /// documents) stands on the disk, its metadata read as its size. `None` for one there isn't.
+    pub(crate) fn len(&self, p: &Path) -> io::Result<Option<u64>> {
+        match self.place(p) {
+            Place::In(a, k) => self.len_in(&a, &k),
+            Place::Account(_) => Ok(None),
+            Place::Disk => Ok(fs::metadata(p).ok().map(|m| m.len())),
         }
     }
 

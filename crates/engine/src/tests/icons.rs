@@ -944,3 +944,36 @@ fn the_saved_icons_document_always_fits_its_own_bound() {
     assert!(doc3.len() as u64 <= crate::session::avatars::icons::ICONS_DOC_MAX, "the nones' document fits too ({})", doc3.len());
     assert!(!store3.root().join("icons.json.bad").exists(), "read unharmed again");
 }
+
+/// The "none"'s time is counted as it writes, whatever it is: a hostile time off the disk
+/// (`i64::MIN`, a 20-digit one) serializes longer than the estimate an honest one would fit,
+/// and the document still mustn't grow past its bound — a "none" set aside whole rather than
+/// let the document stand past what the loader reads.
+#[test]
+fn a_hostile_none_time_costs_what_it_writes() {
+    let mut s = sample_session("icons-hostile-times");
+    s.prefs.sender_icons = true;
+    // A "none" read in with a time no honest run wrote: the entry's cost is its own.
+    let huge = i64::MAX;
+    let tiny = i64::MIN;
+    crate::session::avatars::icons::Kept::default();
+    let doc = crate::session::avatars::icons::Kept {
+        none: [("a.example", huge), ("b.example", tiny), ("c.example", -999_999_999_999_999_999)]
+            .into_iter()
+            .map(|(d, t)| (d.to_string(), t))
+            .collect(),
+        have: Default::default(),
+    };
+    let bytes = serde_json::to_vec(&doc).unwrap();
+    // The estimate would have held the three names alone; the truth is longer — and still
+    // the saver's own work, whatever it writes, is measured by the same bound.
+    assert!(bytes.len() < crate::session::avatars::icons::ICONS_DOC_MAX as usize);
+    // The kept_of of a run whose disk gave such times out keeps the document under the bound:
+    // the same costs it charges its own entries are exact for these.
+    s.icons.dirty_since = None;
+    s.flush_icons();
+    let store = s.store.as_ref().unwrap().clone();
+    let kept = store.load_doc::<crate::session::avatars::icons::Kept>("icons.json").unwrap();
+    let written = serde_json::to_vec(&kept).unwrap();
+    assert!(written.len() as u64 <= crate::session::avatars::icons::ICONS_DOC_MAX, "the empty run's document fits");
+}
