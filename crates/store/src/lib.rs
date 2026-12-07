@@ -297,20 +297,37 @@ impl Store {
     }
 
     /// A small document read in bounds: read through its store (so a memory cache's document
-    /// has a size, and a failing one's fault is met), a file bigger than `max` bytes never
-    /// read at all — a doctored or runaway one is set aside (`.{name}.bad`, as a damaged one
-    /// is) and reads as empty, so no parse ever holds more than the cap's worth of a cache (the
-    /// domains' icons document, whose every entry is capped beside this). One the saver
-    /// promised to stay under `max` ([`kept_of`] keeps its own by the same bound) is read
-    /// whole; `name` is a plain file name.
+    /// has a size, and a failing one's fault is met), held to `max` bytes in the reading — what
+    /// a parse of it would receive, never more ([`Files::read_bounded`]: a packed entry that
+    /// compresses is uncompressed only as far as the bound reaches, so one whose bytes as kept
+    /// stand under the bound can't hold its decoded size because of it). A bigger one is set
+    /// aside (`.{name}.bad`, as a damaged one is) and reads as empty, so no parse ever holds
+    /// more than the cap's worth of a cache (the domains' icons document, whose every entry is
+    /// capped beside this). One the saver promised to stay under `max` ([`kept_of`] keeps its
+    /// own by the same bound) is judged on its size before anything is assembled of it; `name`
+    /// is a plain file name.
     pub fn load_doc_bounded<T: DeserializeOwned + Default>(&self, name: &str, max: u64) -> Result<T> {
         let path = self.root.join(safe_doc(name));
-        if matches!(self.files.len(&path).map_err(io_err(&path))?, Some(len) if len > max) {
-            log::warn!("{}: bigger than its {max} bound, set aside and read as nothing", path.display());
-            let _ = self.files.rename(&path, &path.with_extension("json.bad"));
-            return Ok(T::default());
+        let bytes = match self.files.read_bounded(&path, max) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::FileTooLarge => {
+                log::warn!("{}: decoded bigger than its {max} bound, set aside and read as nothing", path.display());
+                let _ = self.files.rename(&path, &path.with_extension("json.bad"));
+                return Ok(T::default());
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
+            Err(e) => return Err(io_err(&path)(e)),
+        };
+        match serde_json::from_slice::<T>(&bytes) {
+            Ok(v) => Ok(v),
+            Err(source) => {
+                // A damaged cache file is not worth failing over: it is rebuilt by the next
+                // sync. Keep the bad copy for diagnosis.
+                log::warn!("{}: unreadable, starting fresh: {source}", path.display());
+                let _ = self.files.rename(&path, &path.with_extension("json.bad"));
+                Ok(T::default())
+            }
         }
-        self.read_json(&path)
     }
 
     pub fn save_doc<T: Serialize + ?Sized>(&self, name: &str, value: &T) -> Result<()> {

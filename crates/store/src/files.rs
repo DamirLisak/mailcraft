@@ -72,6 +72,12 @@ impl Faults {
     }
 }
 
+/// The decoded size of a file stood past its bound: told as [`FileTooLarge`], the one kind a
+/// bounded read answers for it (the caller sets the file aside, as a too-big one is).
+pub(crate) fn too_big(max: u64) -> io::Error {
+    io::Error::new(io::ErrorKind::FileTooLarge, format!("a file decoded bigger than its {max} bound"))
+}
+
 fn not_found() -> io::Error {
     io::Error::from(io::ErrorKind::NotFound)
 }
@@ -137,25 +143,6 @@ fn disk_files(p: &Path, depth: usize, each: &mut dyn FnMut(&fs::DirEntry)) {
 }
 
 impl Files {
-    /// How big a file stands, read through its store (so a memory cache's files have a size
-    /// too, and a failing one's fault is met here as at a read): `None` for one there isn't —
-    /// the caller reads that as an empty file, as everywhere. Nothing is ever read whole for
-    /// a size: a file kept in a data file's length stands in its own entry (its piece note,
-    /// or the entry's own bytes), a root file's in the disk's metadata.
-    pub(super) fn len(&self, p: &Path) -> io::Result<Option<u64>> {
-        match self {
-            Files::Disk => Ok(fs::metadata(p).ok().map(|m| m.len())),
-            #[cfg(not(target_arch = "wasm32"))]
-            Files::Packed(x) => x.len(p),
-            Files::Memory(m, _) => Ok(Files::with(m, |m| m.get(p).map(|v| v.len() as u64))),
-            Files::Failing(f) => {
-                f.tell(p);
-                Faults::check(&f.reads, p)?;
-                f.files.len(p)
-            }
-        }
-    }
-
     pub(super) fn with<T>(m: &Arc<Mutex<BTreeMap<PathBuf, Vec<u8>>>>, f: impl FnOnce(&mut BTreeMap<PathBuf, Vec<u8>>) -> T) -> T {
         let mut g = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         f(&mut g)
@@ -181,6 +168,37 @@ impl Files {
                 f.tell(p);
                 Faults::check(&f.reads, p)?;
                 f.files.read(p)
+            }
+        }
+    }
+
+    /// [`read`], in bounds: at most `max` decoded bytes come back — what a parse of the file
+    /// would receive, held to that size in the reading (a packed entry is stream-uncompressed
+    /// only as far as the bound reaches, [`Packs::read_bounded`]), so the check a bounded
+    /// document read makes stands in the size the bytes really have. Over the bound is
+    /// [`FileTooLarge`], which the read answers on (the caller sets the file aside as a
+    /// too-big one); a read the store faults is met here as anywhere.
+    pub(super) fn read_bounded(&self, p: &Path, max: u64) -> io::Result<Vec<u8>> {
+        match self {
+            Files::Disk => {
+                if let Some(len) = fs::metadata(p).ok().map(|m| m.len())
+                    && len > max
+                {
+                    return Err(too_big(max));
+                }
+                read_settled(p)
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Files::Packed(x) => x.read_bounded(p, max),
+            Files::Memory(m, _) => Files::with(m, |m| match m.get(p) {
+                Some(v) if v.len() as u64 > max => Err(too_big(max)),
+                Some(v) => Ok(v.clone()),
+                None => Err(not_found()),
+            }),
+            Files::Failing(f) => {
+                f.tell(p);
+                Faults::check(&f.reads, p)?;
+                f.files.read_bounded(p, max)
             }
         }
     }
@@ -537,9 +555,9 @@ impl Routed {
         self.at(p).read(p)
     }
 
-    /// [`Files::len`] of where `p` stands.
-    pub(super) fn len(&self, p: &Path) -> io::Result<Option<u64>> {
-        self.at(p).len(p)
+    /// [`Files::read_bounded`] of where `p` stands.
+    pub(super) fn read_bounded(&self, p: &Path, max: u64) -> io::Result<Vec<u8>> {
+        self.at(p).read_bounded(p, max)
     }
 
     pub(super) fn write(&self, p: &Path, bytes: &[u8]) -> Result<()> {

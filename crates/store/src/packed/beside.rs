@@ -137,7 +137,7 @@ fn note_of(path: &Path, source: &str) -> Option<Found> {
     let db = redb::ReadOnlyDatabase::open(path).ok()?;
     let tx = db.begin_read().ok()?;
     let table = tx.open_table(FILES).ok()?;
-    let read = |key: &str| read_file(&tx, &table, key).ok().flatten().filter(|b| b.len() <= NOTE_MAX);
+    let read = |key: &str| read_file(&tx, &table, key, INFLATE_MAX).ok().flatten().filter(|b| b.len() <= NOTE_MAX);
     let note: serde_json::Value = serde_json::from_slice(&read(NOTE)?).ok()?;
     let seen = table.get(crate::SEEN_DOC).ok().flatten().is_some();
     let (owner, owner_path) = owner_of(&tx);

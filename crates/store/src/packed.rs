@@ -39,6 +39,7 @@ mod names;
 mod open;
 mod owner;
 mod shrink;
+use crate::files::too_big;
 use commit::*;
 pub use compact::fuzz_data_file;
 use health::*;
@@ -256,14 +257,26 @@ impl Packs {
         let Some(db) = self.db(account, false)? else { return Ok(None) };
         let tx = db.begin_read().map_err(other)?;
         let Some(table) = files_of(&tx).map_err(other)? else { return Ok(None) };
-        read_file(&tx, &table, key)
+        read_file(&tx, &table, key, INFLATE_MAX)
+    }
+
+    /// The file at `key`, read back in bounds ([`read_bounded`]): decoded at most `max` bytes
+    /// — a compressed one stream-uncompressed only as far as the bound reaches ([`read_file`]).
+    fn get_bounded(&self, account: &str, key: &str, max: u64) -> io::Result<Vec<u8>> {
+        let gone = || io::Error::from(io::ErrorKind::NotFound);
+        let Some(db) = self.db(account, false)? else { return Err(gone()) };
+        let tx = db.begin_read().map_err(other)?;
+        let Some(table) = files_of(&tx).map_err(other)? else { return Err(gone()) };
+        read_file(&tx, &table, key, max)?.ok_or_else(gone)
     }
 
     /// How big the file at `key` stands, without reading it: a file kept whole is the length
     /// its entry's own bytes give (the table's `get` hands it over as one read of the entry),
     /// one kept in pieces the length its piece note says (the note is the entry's own head —
     /// a few bytes, never the file itself). So a bounded read can judge a file's size before
-    /// anything is assembled of it, and an oversized one never costs its bytes.
+    /// anything is assembled of it, and an oversized one never costs its bytes. The length is
+    /// the file as kept: a compressed entry's is what its deflate stream holds (its decoded
+    /// size is held to the read's own bound, [`read_bounded`], in the reading).
     pub(super) fn len_in(&self, account: &str, key: &str) -> io::Result<Option<u64>> {
         let Some(db) = self.db(account, false)? else { return Ok(None) };
         let tx = db.begin_read().map_err(other)?;
@@ -416,13 +429,35 @@ impl Packs {
         }
     }
 
-    /// [`read`]'s length, without anything read whole ([`Packs::len`]); a root file (the top
-    /// documents) stands on the disk, its metadata read as its size. `None` for one there isn't.
-    pub(crate) fn len(&self, p: &Path) -> io::Result<Option<u64>> {
+    /// [`read`], in bounds: at most `max` decoded bytes come back — what a parse of the file
+    /// would receive, held to that size in the reading ([`read_file`]'s bound), so a highly
+    /// compressible entry whose bytes as kept stand far under their decoded size can't get past
+    /// a check on the kept bytes and hold its decoded size whole. A file whose size already says
+    /// "over" is refused on that alone, nothing of it assembled ([`len_in`]: the raw one's bytes
+    /// are its decoded size, a pieced one's its note says) — an oversized one never costs its
+    /// bytes even so. Over the bound is [`FileTooLarge`], which the bounded read of a document
+    /// sets aside as a too-big one.
+    pub(crate) fn read_bounded(&self, p: &Path, max: u64) -> io::Result<Vec<u8>> {
         match self.place(p) {
-            Place::In(a, k) => self.len_in(&a, &k),
-            Place::Account(_) => Ok(None),
-            Place::Disk => Ok(fs::metadata(p).ok().map(|m| m.len())),
+            Place::In(a, k) => {
+                if let Some(len) = self.len_in(&a, &k)?
+                    && len > max
+                {
+                    return Err(too_big(max));
+                }
+                self.get_bounded(&a, &k, max)
+            }
+            Place::Account(_) => Err(io::Error::from(io::ErrorKind::IsADirectory)),
+            // A plain file on the drive: its size is what a parse receives (nothing is packed
+            // there), so the metadata's answer stands — read once, never packed.
+            Place::Disk => {
+                if let Some(len) = fs::metadata(p).ok().map(|m| m.len())
+                    && len > max
+                {
+                    return Err(too_big(max));
+                }
+                fs::read(p)
+            }
         }
     }
 
@@ -709,7 +744,7 @@ pub(crate) fn read_data_file(
         let (mut batch, mut size, mut n) = (Vec::new(), 0usize, 0usize);
         for item in table.iter().map_err(|e| not_ours(&e))? {
             let (k, _) = item.map_err(|e| not_ours(&e))?;
-            let Some(v) = read_file(&tx, &table, k.value()).map_err(|e| not_ours(&e))? else { continue };
+            let Some(v) = read_file(&tx, &table, k.value(), INFLATE_MAX).map_err(|e| not_ours(&e))? else { continue };
             size = size.saturating_add(v.len());
             batch.push((k.value().to_string(), v));
             n += 1;

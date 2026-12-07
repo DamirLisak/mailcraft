@@ -598,17 +598,47 @@ async fn fetch_icon_bytes(site: &str, url: &str, max: usize) -> Result<Option<(V
     }
     // The ask's one deadline ([`ICON_ASK_FOR`], the desktop's own): the controller aborts the
     // fetch — its connect and its body — at the hour, and the read is given up whole (the
-    // ask's "none" for the run), never half-asked.
+    // ask's "none" for the run), never half-asked. The timer's handle comes back, and its
+    // [`Timer`] kept: dropped on the ask's end, it clears the timer, so a finished fetch
+    // leaves no abort of an ask already over.
     let stop = web_sys::AbortController::new().map_err(|_| "an ask couldn't be started".to_string())?;
-    let controller = js_sys::Function::new_with_args("controller, ms", "setTimeout(() => controller.abort(), ms)");
-    let ms = js_sys::Number::from((mailcraft_engine::model::domain::ICON_ASK_FOR as u32).saturating_mul(1000));
-    let _ = controller.call2(stop.as_ref(), &ms, &wasm_bindgen::JsValue::UNDEFINED);
-    let resp = fetch_deadlined(url, Some(stop.signal())).await?;
+    let signal = stop.signal();
+    let timer = Timer::new(&stop, mailcraft_engine::model::domain::ICON_ASK_FOR)?;
+    let end = fetch_deadlined(url, Some(signal));
+    let resp = end.await;
+    drop(timer);
+    let resp = resp?;
     if (300..400).contains(&resp.status()) {
         // A redirect the browser kept from us — as said above, no rules can be kept behind it.
         return Ok(None);
     }
     answer(resp, url.to_string(), max).await
+}
+
+/// The abort timer behind one ask's deadline ([`ICON_ASK_FOR`]): made against the ask's
+/// controller, it stops the fetch — connect and body together — at the hour, and clearing it
+/// (dropped) when the fetch ends keeps nothing set against one already over. The timer is set
+/// through the window's own `setTimeout` ([`web_sys::Window`]), the controller handed as the
+/// callback's argument — so the call is the browser's own, and the timer cannot run against
+/// anything else (the call's failure, `Err`, is the ask's too).
+struct Timer(web_sys::Window, i32);
+
+impl Timer {
+    fn new(stop: &web_sys::AbortController, seconds: u64) -> Result<Self, String> {
+        let window = web_sys::window().ok_or_else(|| "no window".to_string())?;
+        let abort = js_sys::Function::new_with_args("controller", "controller.abort()");
+        let ms = (seconds as i32).saturating_mul(1000);
+        let handle =
+            window.set_timeout_with_callback_and_timeout_and_arguments(&abort, ms, &js_sys::Array::of1(stop.as_ref())).map_err(|e| crate::js(&e))?;
+        Ok(Timer(window, handle))
+    }
+}
+
+impl Drop for Timer {
+    fn drop(&mut self) {
+        // Cleared, and a cleared timer that already ran (the deadline met) is nothing.
+        self.0.clear_timeout_with_handle(self.1);
+    }
 }
 
 /// The ask's one fetch: the abort signal's timer — set by the caller against the engine's

@@ -4,7 +4,7 @@ use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
@@ -25,9 +25,18 @@ const SHORT_TRY: Duration = Duration::from_secs(3);
 /// Set the first time an IPv4 address connects after an IPv6 one of the same host didn't.
 static V4_LEADS: AtomicBool = AtomicBool::new(false);
 
-/// A stream whose read timeout can change (IDLE waits in short slices).
+/// A stream whose read timeout can change (IDLE waits in short slices); a write's bound set
+/// beside it (an ask's deadline holds a request's writing too).
 pub trait Timeouts {
     fn set_read_timeout(&mut self, t: Option<Duration>) -> io::Result<()>;
+    /// Only what the ask's deadline needs; a plain stream's writing is left at its connect's
+    /// setting ([`IO_TIMEOUT`]) when the ask stands on one. The default is the socket's, for
+    /// the [`Stream`]s the ask stands on; a type with nothing under it refuses (a test
+    /// stand-in's write is its own bound).
+    fn set_write_timeout(&mut self, t: Option<Duration>) -> io::Result<()> {
+        let _ = t;
+        Err(io::Error::other("no writing bound"))
+    }
 }
 
 pub enum Stream {
@@ -66,11 +75,20 @@ impl Timeouts for Stream {
             Stream::Tls(s) => s.sock.set_read_timeout(t),
         }
     }
+    fn set_write_timeout(&mut self, t: Option<Duration>) -> io::Result<()> {
+        match self {
+            Stream::Plain(s) => s.set_write_timeout(t),
+            Stream::Tls(s) => s.sock.set_write_timeout(t),
+        }
+    }
 }
 
 impl Timeouts for TcpStream {
     fn set_read_timeout(&mut self, t: Option<Duration>) -> io::Result<()> {
         TcpStream::set_read_timeout(self, t)
+    }
+    fn set_write_timeout(&mut self, t: Option<Duration>) -> io::Result<()> {
+        TcpStream::set_write_timeout(self, t)
     }
 }
 
@@ -163,6 +181,21 @@ fn connect(host: &str, port: u16, public_only: bool) -> Result<TcpStream> {
             format!("no server called {host} could be found: check the server name in Server settings, and that this computer is online ({e})"),
         ))
     })?;
+    Ok(candidates(host, port, public_only, addrs.take(64), None)?.0)
+}
+
+/// The addresses of a resolved name, connected to in their turn. The [`connect`] the mail
+/// servers stand on gives each its usual budget; [`tcp_public_within`], a senders' icon ask's
+/// own, cuts every attempt at `left` (the ask's deadline), and gives back what's left on the
+/// connection's socket (never asked for again).
+fn candidates(
+    host: &str,
+    port: u16,
+    public_only: bool,
+    addrs: impl Iterator<Item = SocketAddr>,
+    at_most: Option<Duration>,
+) -> Result<(TcpStream, Duration)> {
+    let begun = Instant::now();
     let mut last = io::Error::new(io::ErrorKind::NotFound, format!("{host}: no address"));
     let found: Vec<SocketAddr> = addrs.take(64).collect();
     let reachable: Vec<SocketAddr> = if public_only { found.iter().copied().filter(|a| is_public(a.ip())).collect() } else { found.clone() };
@@ -173,17 +206,26 @@ fn connect(host: &str, port: u16, public_only: bool) -> Result<TcpStream> {
     let mut v6_missed = false;
     let mut left = candidates.len();
     for a in &candidates {
+        let overall = at_most.map(|l| l.saturating_sub(begun.elapsed()));
+        if overall.is_some_and(|l| l.is_zero()) {
+            return Err(NetError::Io(io::Error::from(io::ErrorKind::TimedOut)));
+        }
         left -= 1;
-        let budget = if left == 0 { CONNECT_TIMEOUT } else { SHORT_TRY };
+        let budget = match overall {
+            Some(l) => l.min(if left == 0 { CONNECT_TIMEOUT } else { SHORT_TRY }),
+            None if left == 0 => CONNECT_TIMEOUT,
+            None => SHORT_TRY,
+        };
         match TcpStream::connect_timeout(a, budget) {
             Ok(s) => {
                 if v6_missed && a.is_ipv4() {
                     V4_LEADS.store(true, Ordering::Relaxed);
                 }
-                s.set_read_timeout(Some(IO_TIMEOUT))?;
-                s.set_write_timeout(Some(IO_TIMEOUT))?;
+                let left = overall.unwrap_or(IO_TIMEOUT);
+                s.set_read_timeout(Some(left))?;
+                s.set_write_timeout(Some(left))?;
                 let _ = s.set_nodelay(true);
-                return Ok(s);
+                return Ok((s, left));
             }
             Err(e) => {
                 v6_missed |= a.is_ipv6();
@@ -194,9 +236,31 @@ fn connect(host: &str, port: u16, public_only: bool) -> Result<TcpStream> {
     Err(NetError::Io(io::Error::new(last.kind(), format!("{host}:{port}: {last}"))))
 }
 
+/// [`tcp_public`] under one deadline: a senders' icon ask's connect — the name resolved, every
+/// address tried — stands at `left` all told. A resolver that never answers doesn't hold the
+/// ask either: the resolution is waited on no longer than the deadline leaves (that wait is in
+/// a thread of its own, which ends when the system's resolver does; asks are the one thing
+/// that wait on it this way, a handful at most a run). What's left when the connection is made
+/// is returned: the ask's reading and writing stand under the same deadline still.
+pub fn tcp_public_within(host: &str, port: u16, left: Duration) -> Result<(TcpStream, Duration)> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let named = format!("{host}\0{port}");
+    std::thread::Builder::new().name("resolve".into()).spawn(move || {
+        let Some((host, port)) = named.split_once('\0') else { return };
+        let Ok(port) = port.parse::<u16>() else { return };
+        if let Ok(resolved) = (host, port).to_socket_addrs() {
+            let _ = tx.send(resolved.collect::<Vec<_>>());
+        }
+    })?;
+    let addrs = rx
+        .recv_timeout(left)
+        .map_err(|_| NetError::Io(io::Error::new(io::ErrorKind::TimedOut, format!("{host}: the ask's deadline passed waiting for its addresses"))))?;
+    candidates(host, port, true, addrs.into_iter(), Some(left))
+}
+
 /// Wrap a TCP connection in TLS, verifying the certificate against `host`.
 pub fn tls(sock: TcpStream, host: &str) -> Result<Stream> {
-    handshake(sock, host, None)
+    handshake(sock, host, None, None)
 }
 
 /// Whether a connection is to this computer itself (a loopback address, whatever name led there).
@@ -208,7 +272,14 @@ pub(crate) fn on_this_computer(ip: std::net::IpAddr) -> bool {
 /// when the account trusts it (`trusted`, [`trust::Own`] says how far), and otherwise refused
 /// saying which it was ([`NetError::Untrusted`]), so the user can be asked.
 pub fn tls_trusting(sock: TcpStream, host: &str, trusted: Trusted<'_>) -> Result<Stream> {
-    handshake(sock, host, Some(trusted))
+    handshake(sock, host, Some(trusted), None)
+}
+
+/// [`tls_trusting`] cut at `ends` (a senders' icon ask's deadline): the handshake — a trickling
+/// server's every exchange in it — stands at the same overall instant the ask's connect and
+/// reading do.
+pub fn tls_within(sock: TcpStream, host: &str, ends: Instant) -> Result<Stream> {
+    handshake(sock, host, None, Some(ends))
 }
 
 /// The STARTTLS upgrade (IMAP, POP's STLS, ManageSieve) once the server has agreed: `plain`'s
@@ -226,16 +297,21 @@ pub fn starttls(plain: Stream, unread: usize, host: &str, trusted: Trusted<'_>) 
 }
 
 /// The handshake of [`tls`] (`trusted` is `None`: a web address, checked as ever, wherever it
-/// is) and of [`tls_trusting`].
-fn handshake(sock: TcpStream, host: &str, trusted: Option<Trusted<'_>>) -> Result<Stream> {
+/// is) and of [`tls_trusting`]; `ends`, an ask's deadline, bounds every exchange of it (the
+/// usual [`IO_TIMEOUT`] per exchange otherwise).
+fn handshake(sock: TcpStream, host: &str, trusted: Option<Trusted<'_>>, ends: Option<Instant>) -> Result<Stream> {
     // The connect laid the timeouts on the socket; the Tls wrapper reads through the same
     // socket ([`Timeouts`]), so they hold through the handshake and every later read — an
-    // overall bound per read, which an ask's deadline stands beside.
-    let _ = sock.set_read_timeout(Some(IO_TIMEOUT));
-    let _ = sock.set_write_timeout(Some(IO_TIMEOUT));
+    // overall bound per read, which an ask's deadline stands beside (and cuts).
+    let timeout = match ends {
+        Some(ends) => ends.saturating_duration_since(Instant::now()),
+        None => IO_TIMEOUT,
+    };
+    let _ = sock.set_read_timeout(Some(timeout));
+    let _ = sock.set_write_timeout(Some(timeout));
     match trusted {
         Some(trusted) => tls_checked(sock, host, trust::system_verifier().map_err(NetError::Tls)?, trusted),
-        None => secure(sock, host, tls_config()?, None),
+        None => secure(sock, host, tls_config()?, None, ends),
     }
 }
 
@@ -244,17 +320,24 @@ pub(crate) fn tls_checked(sock: TcpStream, host: &str, usual: Arc<trust::Distrus
     let here = sock.peer_addr().is_ok_and(|a| on_this_computer(a.ip()));
     let check = trust::Own::new(usual, trusted, host, here);
     let config = trust::client_config(Arc::clone(&check)).map_err(NetError::Tls)?;
-    secure(sock, host, config, Some(check))
+    secure(sock, host, config, Some(check), None)
 }
 
 /// The handshake itself, `config` checking the server's certificates; `local`, the account's
-/// own check, says which certificate it refused, for the user to be asked.
-fn secure(sock: TcpStream, host: &str, config: Arc<ClientConfig>, local: Option<Arc<trust::Own>>) -> Result<Stream> {
+/// own check, says which certificate it refused, for the user to be asked. `ends`, an ask's
+/// deadline, is checked between the handshake's every exchange, so a trickling one can't slip
+/// past its bound (each exchange's socket timeouts hold what's left).
+fn secure(sock: TcpStream, host: &str, config: Arc<ClientConfig>, local: Option<Arc<trust::Own>>, ends: Option<Instant>) -> Result<Stream> {
     let name = ServerName::try_from(host.to_string()).map_err(|e| NetError::Tls(format!("{host}: {e}")))?;
     let conn = ClientConnection::new(config, name).map_err(|e| NetError::Tls(e.to_string()))?;
     let mut s = StreamOwned::new(conn, sock);
     // Finish the handshake now so certificate problems surface as TLS errors, not later I/O.
     while s.conn.is_handshaking() {
+        if let Some(ends) = ends
+            && ends <= Instant::now()
+        {
+            return Err(NetError::Io(io::Error::new(io::ErrorKind::TimedOut, format!("{host}: the ask's deadline passed in the handshake"))));
+        }
         if let Err(e) = s.conn.complete_io(&mut s.sock) {
             return Err(match local.as_ref().and_then(|l| l.refused()) {
                 Some(shown) => NetError::Untrusted(Box::new(shown)),

@@ -157,6 +157,25 @@ impl Tally {
     }
 }
 
+/// [`unpack`], in bounds: at most `max` decoded bytes come back, and the stream is
+/// decompressed only as far as the bound reaches — so a highly compressible entry (its bytes
+/// as kept stand far under what a parse of it would hold) never gets to hold its decoded
+/// size because a check passed on what's kept. Over the bound is [`FileTooLarge`], which a
+/// bounded read quarantines the file on; a raw entry is its own decoded bytes (checked), and
+/// anything a parse would receive past the bound is never read.
+pub(crate) fn unpack_bounded(kept: Vec<u8>, max: u64) -> io::Result<Vec<u8>> {
+    use std::io::Read;
+    let Some(stream) = kept.strip_prefix(DEFLATED) else {
+        return if kept.len() as u64 > max { Err(too_big(max)) } else { Ok(kept) };
+    };
+    let mut out = Vec::with_capacity(stream.len().saturating_mul(3).min(64 << 20));
+    flate2::read::DeflateDecoder::new(stream).take(max.saturating_add(1)).read_to_end(&mut out)?;
+    if out.len() as u64 > max {
+        return Err(too_big(max));
+    }
+    Ok(out)
+}
+
 /// A file as kept, from its value in `FILES` (`v`: the file whole, or the note of one in pieces,
 /// read from `pieces`), to `each` a piece at a time, in order (a whole one as one piece): its
 /// length as kept, or `None` when it's damaged (its pieces gone, or not adding up to its note),
@@ -288,20 +307,20 @@ impl Tables<'_> {
     }
 }
 
-/// A file from a read transaction: whole, or put together from its pieces, and uncompressed.
-///
-/// A compressed file in pieces is uncompressed as its pieces are read, never held compressed
-/// whole besides: a source of 30 MB kept in 23 MB held both at once while it was uncompressed,
-/// and the search index's readers, eight such sources at a time, held most of what its pass
-/// added to the app's memory.
+/// A file from a read transaction: whole, or put together from its pieces, and uncompressed —
+/// at most `max` decoded bytes of it: a compressed file is uncompressed only as far as the
+/// bound reaches ([`unpack_bounded`]'s one rule), so what comes back is exactly what a parse
+/// would receive, judged in that size. `INFLATE_MAX` is the usual read's bound; a bounded
+/// document read hands its own in ([`Packs::read_bounded`]).
 pub(super) fn read_file(
     tx: &redb::ReadTransaction,
     files: &impl ReadableTable<&'static str, &'static [u8]>,
     key: &str,
+    max: u64,
 ) -> io::Result<Option<Vec<u8>>> {
     use std::io::Read;
     let Some(v) = files.get(key).map_err(other)?.map(|g| g.value().to_vec()) else { return Ok(None) };
-    let Some(len) = pieced_len(&v) else { return unpack(v).map(Some) };
+    let Some(len) = pieced_len(&v) else { return unpack_bounded(v, max).map(Some) };
     let pieces = tx.open_table(PIECES).map_err(other)?;
     let mut reader =
         PieceReader { pieces: pieces.range((key, 0)..=(key, u32::MAX)).map_err(other)?, piece: None, at: 0, tally: Tally::new(len), failed: false };
@@ -310,7 +329,7 @@ pub(super) fn read_file(
     (&mut reader).take(DEFLATED.len() as u64).read_to_end(&mut head)?;
     let out = if head == DEFLATED {
         let mut out = Vec::with_capacity(usize::try_from(len).unwrap_or(0).saturating_mul(3).min(RESERVE_MAX));
-        let inflated = flate2::read::DeflateDecoder::new(&mut reader).take(INFLATE_MAX + 1).read_to_end(&mut out);
+        let inflated = flate2::read::DeflateDecoder::new(&mut reader).take(max.saturating_add(1)).read_to_end(&mut out);
         if reader.failed {
             return Err(inflated.err().unwrap_or_else(|| io::Error::other("a piece couldn't be read")));
         }
@@ -321,8 +340,8 @@ pub(super) fn read_file(
             return Err(pieces_missing(key));
         }
         inflated?;
-        if out.len() as u64 > INFLATE_MAX {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "a compressed file is too big"));
+        if out.len() as u64 > max {
+            return Err(too_big(max));
         }
         out
     } else {
@@ -331,6 +350,9 @@ pub(super) fn read_file(
         reader.read_to_end(&mut out)?;
         if !reader.tally.whole() {
             return Err(pieces_missing(key));
+        }
+        if out.len() as u64 > max {
+            return Err(too_big(max));
         }
         out
     };

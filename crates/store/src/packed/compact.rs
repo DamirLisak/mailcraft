@@ -578,7 +578,7 @@ fn read_all(db: &Database) -> BTreeMap<String, Option<Vec<u8>>> {
     let Ok(iter) = files.iter() else { return out };
     let keys: Vec<String> = iter.filter_map(|i| i.ok().map(|(k, _)| k.value().to_string())).collect();
     for k in keys {
-        let v = read_file(&tx, &files, &k).ok().flatten();
+        let v = read_file(&tx, &files, &k, INFLATE_MAX).ok().flatten();
         out.insert(k, v);
     }
     out

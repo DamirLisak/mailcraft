@@ -6,7 +6,7 @@
 //! `Content-Length` and `chunked` bodies, a handful of redirects. Responses are hostile input:
 //! header and body sizes are capped and every number is checked.
 
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 
 use mailcraft_model::domain::valid_domain;
 
@@ -326,21 +326,33 @@ pub fn get_icon(url: &str, site: &str, max: usize) -> Result<(Response, String)>
 /// written "never a downgrade" rather than "https", so the same loop serves a plain-http ask
 /// in tests too — and on an https ask (every real one) that means https at the default port
 /// throughout.
-/// One ask's whole asking, connect to answer read, stood under [`ICON_ASK_FOR`]: a server
-/// that trickles, or never answers at all, costs the ask its deadline and no longer holds a
-/// slot open for the run's rest.
+/// One ask's whole asking stood under its [`Instant`] deadline: the name resolved, every
+/// address connected to, the handshake, a request's writing and reading, and a hop's second
+/// request — all share the one deadline ([`stream::tcp_public_within`], [`stream::tls_within`],
+/// [`Bounded`]), so a server that trickles, or never answers at all, costs the ask its deadline
+/// and no longer holds a slot open for the run's rest.
 pub(crate) fn get_icon_with_moves(url: &str, site: &str, max: usize, moves: bool) -> Result<(Response, String)> {
-    // One ask, one deadline: each request of it (the first, and a hop's second) reads with
-    // the read timeout of what's left of [`ICON_ASK_FOR`] — so connect, hop and body stand
-    // under one bound, and a server that trickles or never answers costs the ask its slot no
-    // longer than the deadline. (Each `exchange` holds the whole answer before returning, and
-    // each request is one `open` + read; the leftover timeout is what bounds it.)
-    let began = std::time::Instant::now();
-    get_icon_with_tests(url, site, max, moves, |url| {
-        let mut s = connect(url, true)?;
-        s.set_read_timeout(Some((ICON_ASK_FOR.saturating_sub(began.elapsed())).max(std::time::Duration::from_secs(1))))?;
-        Ok(s)
+    let ends = std::time::Instant::now() + ICON_ASK_FOR;
+    get_icon_with_tests(url, site, max, moves, ends, |url, ends| {
+        let left = ends.checked_duration_since(std::time::Instant::now()).ok_or_else(|| timed_out(url))?;
+        let (sock, left) = stream::tcp_public_within(&url.host, url.port, left)?;
+        if url.https {
+            stream::tls_within(sock, &url.host, ends)
+        } else {
+            // The plain ask exists for the tests (an https one is every real ask); its left is
+            // what's left of the deadline either way, and [`Bounded`] arms it as it reads.
+            let _ = sock.set_read_timeout(Some(left));
+            let _ = sock.set_write_timeout(Some(left));
+            Ok(Stream::Plain(sock))
+        }
     })
+}
+
+/// The deadline an ask has passed ([`ICON_ASK_FOR`]): the ask's whole time — connect, its hop,
+/// the answer's reading — is spent, told as the `TimedOut` kind the engine reads as one that
+/// went unanswered.
+fn timed_out(url: &Url) -> NetError {
+    NetError::Io(io::Error::new(io::ErrorKind::TimedOut, format!("{}: the ask's deadline passed", url.origin() + &url.path)))
 }
 
 /// How long one icon ask may hold: connect, its hop, and the answer's reading together — the
@@ -355,13 +367,15 @@ const ICON_ASK_FOR: std::time::Duration = std::time::Duration::from_secs(mailcra
 /// — the chain's whole-ask permission (`moves`) — at most one hop to another host across the
 /// chain. A refused move (none left) or hop ends the ask: the stage's "none", never a wider
 /// fetch. One ask is one job of at most two requests; the engine's budgets count asks (chain
-/// stages), this hop cap is what a request stands under.
+/// stages), this hop cap is what a request stands under. The tests hand `ends` in shortened,
+/// so the deadline holds without a test standing 90 seconds long.
 pub(crate) fn get_icon_with_tests(
     url: &str,
     site: &str,
     max: usize,
     moves: bool,
-    open: impl Fn(&Url) -> Result<Stream>,
+    ends: std::time::Instant,
+    open: impl Fn(&Url, std::time::Instant) -> Result<Stream>,
 ) -> Result<(Response, String)> {
     let first = Url::parse(url)?;
     if first.host != site.to_ascii_lowercase() {
@@ -370,10 +384,12 @@ pub(crate) fn get_icon_with_tests(
     let mut url = first;
     let mut hops = 0usize;
     let mut moved = false;
-    // The ask's deadline lives in [`get_icon_with_moves`]'s `open` (each request reads with
-    // what's left of [`ICON_ASK_FOR`]); the hop rules stand here as they do.
+    // The ask's deadline holds everything of it: the connection (its name resolved, its
+    // handshake, [`Bounded`]'s arming), and the reading of each request's answer. The hop
+    // rules stand here as they do.
     loop {
-        let resp = exchange(&mut open(&url)?, &Request::get(&(url.origin() + &url.path), max), &url)?;
+        let mut s = Bounded { s: open(&url, ends)?, ends };
+        let resp = exchange(&mut s, &Request::get(&(url.origin() + &url.path), max), &url)?;
         let Some(next) = next_hop(&url, &resp)? else {
             return Ok((resp, url.origin() + &url.path));
         };
@@ -427,6 +443,47 @@ fn connect(url: &Url, public_only: bool) -> Result<Stream> {
 pub fn exchange<S: Read + Write>(s: &mut S, req: &Request, url: &Url) -> Result<Response> {
     write_request(s, req, url, false)?;
     read_response(s, req.max, req.method == "HEAD")
+}
+
+/// A request's connection under the ask's one deadline: every read and write of it is armed
+/// first with what's left (`ends`) as the socket's timeout, and refused outright when none is.
+/// The arming at each call is what makes the deadline an overall one — a server that tricks
+/// the read along a byte at a time finds each next read armed with less, and the ask ends at
+/// the hour however much it dribbled ([`TimedOut`]); a request's writing (the headers, the
+/// body's first bytes) is bounded the same way.
+struct Bounded<S: Timeouts> {
+    s: S,
+    ends: std::time::Instant,
+}
+
+impl<S: Timeouts> Bounded<S> {
+    fn arm(&mut self) -> io::Result<()> {
+        match self.ends.checked_duration_since(std::time::Instant::now()) {
+            Some(left) => {
+                self.s.set_read_timeout(Some(left))?;
+                self.s.set_write_timeout(Some(left))
+            }
+            None => Err(io::Error::from(io::ErrorKind::TimedOut)),
+        }
+    }
+}
+
+impl<S: Timeouts + Read> Read for Bounded<S> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.arm()?;
+        self.s.read(buf)
+    }
+}
+
+impl<S: Timeouts + Write> Write for Bounded<S> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.arm()?;
+        self.s.write(buf)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.arm()?;
+        self.s.flush()
+    }
 }
 
 /// A connection kept open for several requests to one server (no redirects followed).

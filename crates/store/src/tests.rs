@@ -392,18 +392,57 @@ fn the_bounded_read_reads_every_store_the_same() {
     assert_eq!(v3["kept"], true);
 }
 
-/// A packed cache's bounded read learns the size without anything whole: an oversized
-/// document inside a data file is set aside on the length its entry itself gives — proven by
-/// making a full read of it fail (`fail`'s rule) while the bounded loader still succeeds.
+/// A packed cache's bounded read holds a document to its decoded size, held only as far as the
+/// reading reaches: a highly compressible entry inside a data file (its bytes as kept stand far
+/// under what a parse of it would hold) can't get past the bound because of its kept bytes.
+/// Every entry here is in the account's own data file ([`Place::In`], where entries are packed).
+#[test]
+fn packed_bounded_read_holds_the_decoded_size_whatever_the_kept_bytes_say() {
+    let root = crate::tests::scratch("store-packed-bounded");
+    let store = Store::open_packed(&root, &root).unwrap();
+    let path = root.join("a1").join("icons.json");
+    let max = 1 << 20;
+
+    // A whole entry, compressed: three megabytes of one letter stand as some bytes in the data
+    // file — under the bound by its own length, over it by what they decode to.
+    store.save_account_doc("a1", "icons.json", &"A".repeat(3 << 20)).unwrap();
+    let e = store.files.main.read_bounded(&path, max).expect_err("the decoded size held");
+    assert_eq!(e.kind(), io::ErrorKind::FileTooLarge, "{e}");
+    // The same file read without the bound (its own reader's) reads back as it was written.
+    assert_eq!(store.load_account_doc::<String>("a1", "icons.json").unwrap().len(), 3 << 20);
+
+    // An entry in pieces, compressed: two megabytes of mostly quiet text stand as some pieces
+    // of kilobytes — still far under the bound as kept, over it decoded.
+    let mut noisy = Vec::with_capacity(2 << 20);
+    for i in 0..512 {
+        noisy.extend((0..128).map(|b| (((i * 7 + b) % 94) as u8) + 33));
+        noisy.resize(noisy.len() + 3968, b'0');
+    }
+    let noisy = String::from_utf8(noisy).unwrap();
+    store.save_account_doc("a1", "icons.json", &noisy).unwrap();
+    let e = store.files.main.read_bounded(&path, max).expect_err("the decoded size held across the pieces");
+    assert_eq!(e.kind(), io::ErrorKind::FileTooLarge, "{e}");
+    // And read without the bound, back whole.
+    assert_eq!(store.load_account_doc::<String>("a1", "icons.json").unwrap(), noisy);
+
+    // A valid one just under the bound reads back bounded, whole and unharmed (the same bytes
+    // the store's own unbounded read gives).
+    let almost = "A".repeat((max - 2048) as usize);
+    store.save_account_doc("a1", "icons.json", &almost).unwrap();
+    let whole = store.load_account_doc_bytes("a1", "icons.json").unwrap().unwrap_or_default();
+    assert_eq!(store.files.main.read_bounded(&path, max).unwrap(), whole);
+}
+
+/// The bounded read of a document goes through the store's own files everywhere: a data file's
+/// oversized one (here a root document, which a packed cache keeps on the disk beside it) is
+/// set aside and read as nothing on the size its own place gives.
 #[test]
 fn packed_bounded_read_never_reads_an_oversized_document_whole() {
-    let root = crate::tests::scratch("store-packed-bounded");
+    let root = crate::tests::scratch("store-packed-bounded-root");
     let store = Store::open_packed(&root, &root).unwrap();
     let oversized = "A".repeat(3 << 20);
     store.save_doc("icons.json", &oversized).unwrap();
-    // A full read of the document fails from here on — the loader mustn't need one.
-    store.fail(Some("icons.json"), None);
     let v: String = store.load_doc_bounded("icons.json", 1 << 20).unwrap();
-    assert!(v.is_empty(), "the oversized one read as nothing, without a read");
+    assert!(v.is_empty(), "the oversized one read as nothing");
     assert!(root.join("icons.json.bad").exists(), "set aside whole");
 }

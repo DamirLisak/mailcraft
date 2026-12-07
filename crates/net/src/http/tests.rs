@@ -495,7 +495,8 @@ fn a_senders_icon_follows_one_redirect_at_most() {
     // and `open` connects to it whatever address a hop names — the stand-in for the TLS
     // connect production makes.
     let site = "stand-in.example".to_string();
-    let open = move |_url: &Url| crate::stream::tcp("127.0.0.1", port).map(Stream::Plain);
+    let ends = std::time::Instant::now() + std::time::Duration::from_secs(crate::http::ICON_ASK_FOR.as_secs());
+    let open = move |_url: &Url, _ends: std::time::Instant| crate::stream::tcp("127.0.0.1", port).map(Stream::Plain);
 
     // The one hop: read where the answer named, and the server saw only the ask's two reads.
     let h = serve_on(
@@ -505,7 +506,7 @@ fn a_senders_icon_follows_one_redirect_at_most() {
             b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_vec(),
         ],
     );
-    let (resp, final_url) = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), &site, 100, true, open).unwrap();
+    let (resp, final_url) = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), &site, 100, true, ends, open).unwrap();
     assert!(resp.ok());
     assert_eq!(final_url, format!("https://{site}/elsewhere"));
     assert_eq!(h.join().unwrap().len(), 2);
@@ -518,7 +519,7 @@ fn a_senders_icon_follows_one_redirect_at_most() {
             format!("HTTP/1.1 301 Moved Permanently\r\nLocation: https://{site}/third\r\n\r\n").into_bytes(),
         ],
     );
-    let e = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), &site, 100, true, open).err().unwrap();
+    let e = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), &site, 100, true, ends, open).err().unwrap();
     assert!(e.to_string().contains("redirect at most"), "{e}");
     assert_eq!(h.join().unwrap().len(), 2, "no third request written");
 }
@@ -537,7 +538,8 @@ fn a_chain_moves_to_another_host_once() {
     // The ask's stand-in site, as in [`a_senders_icon_follows_one_redirect_at_most`]: a plain
     // domain at the loopback server's port, `open` connecting there whatever a hop names.
     let site = "stand-in.example".to_string();
-    let open = move |_url: &Url| crate::stream::tcp("127.0.0.1", port).map(Stream::Plain);
+    let ends = std::time::Instant::now() + std::time::Duration::from_secs(crate::http::ICON_ASK_FOR.as_secs());
+    let open = move |_url: &Url, _ends: std::time::Instant| crate::stream::tcp("127.0.0.1", port).map(Stream::Plain);
 
     // The chain's move: the ask with the permission follows the site's one "moved" answer to
     // another host, and reads there.
@@ -548,7 +550,7 @@ fn a_chain_moves_to_another_host_once() {
             b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_vec(),
         ],
     );
-    let (resp, final_url) = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), &site, 100, true, open).unwrap();
+    let (resp, final_url) = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), &site, 100, true, ends, open).unwrap();
     assert!(resp.ok());
     assert_eq!(final_url, "https://other.example/icon");
     assert_eq!(h.join().unwrap().len(), 2);
@@ -556,14 +558,14 @@ fn a_chain_moves_to_another_host_once() {
     // The permission spent: this ask (the chain's follow-up) is not let away, however the
     // server answers.
     let h = serve_on(&format!("127.0.0.1:{port}"), vec![b"HTTP/1.1 301 Moved Permanently\r\nLocation: https://elsewhere.example/i\r\n\r\n".to_vec()]);
-    let e = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), &site, 100, false, open).err().unwrap();
+    let e = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), &site, 100, false, ends, open).err().unwrap();
     assert!(e.to_string().contains("one host away"), "{e}");
     assert_eq!(h.join().unwrap().len(), 1, "the refused move's answer not read");
 
     // A redirect to an address (two all-digit labels) is never followed: a plain domain
     // name only, a move or not.
     let h = serve_on(&format!("127.0.0.1:{port}"), vec![b"HTTP/1.1 301 Moved Permanently\r\nLocation: https://93.184.216.34/i\r\n\r\n".to_vec()]);
-    let e = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), &site, 100, true, open).err().unwrap();
+    let e = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), &site, 100, true, ends, open).err().unwrap();
     assert!(e.to_string().contains("plain domain name"), "{e}");
     assert_eq!(h.join().unwrap().len(), 1);
 
@@ -573,7 +575,7 @@ fn a_chain_moves_to_another_host_once() {
     // never written either way.
     for next in ["https://user@www.example.com/i", "https://[2001:db8::1]/i"] {
         let h = serve_on(&format!("127.0.0.1:{port}"), vec![format!("HTTP/1.1 301 Moved Permanently\r\nLocation: {next}\r\n\r\n").into_bytes()]);
-        let e = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), &site, 100, true, open).err().unwrap();
+        let e = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), &site, 100, true, ends, open).err().unwrap();
         assert!(e.to_string().contains("unexpected server response"), "{next}: {e}");
         assert_eq!(h.join().unwrap().len(), 1);
     }
@@ -614,15 +616,133 @@ fn the_www_stages_job_reaches_the_server() {
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     drop(l);
-    let open = move |_url: &Url| crate::stream::tcp("127.0.0.1", port).map(Stream::Plain);
+    let ends = std::time::Instant::now() + std::time::Duration::from_secs(crate::http::ICON_ASK_FOR.as_secs());
+    let open = move |_url: &Url, _ends: std::time::Instant| crate::stream::tcp("127.0.0.1", port).map(Stream::Plain);
     // The engine's www pair stands: the `www.` host named as the site, the ask answered.
     let h = serve_on(&format!("127.0.0.1:{port}"), vec![b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_vec()]);
     let (resp, final_url) =
-        get_icon_with_tests(&format!("https://www.stand-in.example:{port}/favicon.ico"), "www.stand-in.example", 100, true, open).unwrap();
+        get_icon_with_tests(&format!("https://www.stand-in.example:{port}/favicon.ico"), "www.stand-in.example", 100, true, ends, open).unwrap();
     assert!(resp.ok());
     assert_eq!(final_url, format!("https://www.stand-in.example:{port}/favicon.ico"));
     assert_eq!(h.join().unwrap().len(), 1);
     // The old shape (the `www.` ask with the bare domain as its site) is refused still.
-    let e = get_icon_with_tests(&format!("https://www.stand-in.example:{port}/favicon.ico"), "stand-in.example", 100, true, open).err().unwrap();
+    let e =
+        get_icon_with_tests(&format!("https://www.stand-in.example:{port}/favicon.ico"), "stand-in.example", 100, true, ends, open).err().unwrap();
     assert!(e.to_string().contains("not the site asked"), "{e}");
+}
+
+/// One ask's whole asking stands at its deadline ([`ICON_ASK_FOR`], injected short here): a
+/// server that takes the connection, takes the request, and never answers, costs the ask the
+/// deadline and ends it — told as a `TimedOut`, and no longer than the deadline stood (a few
+/// times of it for the test's own give).
+#[test]
+fn a_stalled_server_costs_the_ask_its_deadline_and_no_more() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let h = std::thread::spawn(move || {
+        let (s, _) = l.accept().unwrap();
+        let mut take = [0u8; 512];
+        let _ = (&s).read(&mut take); // the request (its writer is the ask)
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    });
+    let site = "stand-in.example";
+    let open = move |_: &Url, _: std::time::Instant| crate::stream::tcp("127.0.0.1", port).map(Stream::Plain);
+    let ends = std::time::Instant::now() + std::time::Duration::from_millis(200);
+    let began = std::time::Instant::now();
+    let e = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), site, 100, true, ends, open).err().unwrap();
+    let taken = began.elapsed();
+    assert!(past_the_deadline(&e), "{e}");
+    assert!(taken < std::time::Duration::from_millis(1600), "the ask ended at its deadline, not {taken:?}");
+    h.join().unwrap();
+}
+
+/// A body that trickles a byte at a time never outlives the deadline: each read of it is
+/// armed with what's left ([`Bounded`]), and the ask ends at the hour however much came.
+#[test]
+fn a_trickling_body_ends_at_the_deadline() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let h = std::thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 90\r\n\r\n").unwrap();
+        while s.write_all(b"x").is_ok() {
+            std::thread::sleep(std::time::Duration::from_millis(20)); // a byte each time: never done
+        }
+    });
+    let site = "stand-in.example";
+    let open = move |_: &Url, _: std::time::Instant| crate::stream::tcp("127.0.0.1", port).map(Stream::Plain);
+    let ends = std::time::Instant::now() + std::time::Duration::from_millis(300);
+    let began = std::time::Instant::now();
+    let e = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), site, 100, true, ends, open).err().unwrap();
+    let taken = began.elapsed();
+    assert!(past_the_deadline(&e), "{e}");
+    assert!(taken < std::time::Duration::from_millis(1600), "the trickling ask ended at its deadline, not {taken:?}");
+    h.join().unwrap();
+}
+
+/// A hop's second request can't be started on a deadline already spent: the first answer read
+/// to the very end of the ask's time, and the hop — its connection, its writing — refused on
+/// what's left (none). One request only ever reached the server.
+#[test]
+fn a_hop_cannot_start_past_the_deadline() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let site = "stand-in.example";
+    let h = std::thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        let mut take = [0u8; 512];
+        let _ = (&s).read(&mut take);
+        std::thread::sleep(std::time::Duration::from_millis(350)); // the answer late in the ask
+        s.write_all(format!("HTTP/1.1 301 Moved Permanently\r\nLocation: https://{site}/elsewhere\r\n\r\n").as_bytes()).unwrap();
+        // The hop's request may come; it gets no fresh time: holding the answer past the ask's
+        // deadline ends it (and the ask) there. Whether it comes at all stands on the timing —
+        // waited on a moment, not forever.
+        let _ = l.set_nonblocking(true);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+        let mut s2 = None;
+        while std::time::Instant::now() < deadline {
+            match l.accept() {
+                Ok((s, _)) => {
+                    s2 = Some(s);
+                    break;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(std::time::Duration::from_millis(10)),
+                Err(_) => break,
+            }
+        }
+        let _ = l.set_nonblocking(false);
+        if let Some(mut s2) = s2 {
+            let mut take = [0u8; 512];
+            let _ = (&s2).read(&mut take);
+            let _ = s2.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+        }
+    });
+    let open = move |_: &Url, _: std::time::Instant| crate::stream::tcp("127.0.0.1", port).map(Stream::Plain);
+    let ends = std::time::Instant::now() + std::time::Duration::from_millis(400);
+    let began = std::time::Instant::now();
+    let e = get_icon_with_tests(&format!("https://{site}:{port}/favicon.ico"), site, 100, true, ends, open).err().unwrap();
+    let taken = began.elapsed();
+    assert!(past_the_deadline(&e), "{e}");
+    assert!(taken < std::time::Duration::from_millis(1600), "the hop ran on what was left, not a fresh bound: {taken:?}");
+    h.join().unwrap();
+}
+
+/// The ask ended on its deadline: told as `TimedOut` where the deadline was checked outright,
+/// and (`WouldBlock`) where the socket's own timeout, armed with what was left, ran out.
+fn past_the_deadline(e: &NetError) -> bool {
+    matches!(e, NetError::Io(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock))
+}
+
+/// A connection that never completes costs the ask its deadline and no more: an address that
+/// takes no connection (a TEST-NET address, black-holed as a dead one is) is cut by what the
+/// ask has left, not by the connect's usual bound.
+#[test]
+fn a_connect_that_never_completes_ends_at_the_deadline() {
+    // An address on the internet (nothing reserved) that no host answers: the connect is
+    // waited on only as long as the ask has left.
+    let began = std::time::Instant::now();
+    let e = crate::stream::tcp_public_within("93.184.215.14", 4343, std::time::Duration::from_millis(250)).err().unwrap();
+    let taken = began.elapsed();
+    assert!(past_the_deadline(&e), "{e}");
+    assert!(taken < std::time::Duration::from_millis(1500), "the connect ended at the ask's deadline, not {taken:?}");
 }
