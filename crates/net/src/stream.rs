@@ -344,7 +344,6 @@ fn candidates_with(
     at_most: Option<Duration>,
     connect: &(impl Fn(SocketAddr, Duration) -> io::Result<TcpStream> + Sync),
 ) -> Result<(TcpStream, Duration)> {
-    let begun = Instant::now();
     let found: Vec<SocketAddr> = addrs.take(64).collect();
     let reachable: Vec<SocketAddr> = found.iter().copied().filter(|a| is_public(a.ip())).collect();
     if reachable.is_empty() && !found.is_empty() {
@@ -354,8 +353,12 @@ fn candidates_with(
     let mut last = io::Error::new(io::ErrorKind::NotFound, format!("{host}: no address"));
     let mut v6_missed = false;
     let mut left = candidates.len();
+    let attempt = Instant::now();
     for a in &candidates {
-        let overall = at_most.map(|l| l.saturating_sub(begun.elapsed()));
+        // The addresses share `at_most` all told: what the attempts before this one spent is
+        // cut off this one's budget, and the whole share stands at the one clock (`attempt`),
+        // not at each address's own.
+        let overall = at_most.map(|l| l.saturating_sub(attempt.elapsed()));
         if overall.is_some_and(|l| l.is_zero()) {
             return Err(NetError::Io(io::Error::from(io::ErrorKind::TimedOut)));
         }
@@ -366,9 +369,22 @@ fn candidates_with(
                 if v6_missed && a.is_ipv4() {
                     V4_LEADS.store(true, Ordering::Relaxed);
                 }
-                let left = overall.unwrap_or(IO_TIMEOUT);
-                s.set_read_timeout(Some(left))?;
-                s.set_write_timeout(Some(left))?;
+                // What the connecting itself spent is spent: the connection's reading and
+                // writing stand on what's left *now* — a connect that took most of its budget
+                // hands the connection the rest, not the budget it was granted (a deadline
+                // spent connecting is not handed back for the reading).
+                let left = overall.unwrap_or(IO_TIMEOUT).saturating_sub(attempt.elapsed());
+                if left.is_zero() {
+                    if at_most.is_some() {
+                        return Err(NetError::Io(io::Error::from(io::ErrorKind::TimedOut)));
+                    }
+                    // No deadline stood (the mail servers' own connect): the usual bound.
+                    let _ = s.set_read_timeout(Some(IO_TIMEOUT));
+                    let _ = s.set_write_timeout(Some(IO_TIMEOUT));
+                } else {
+                    s.set_read_timeout(Some(left))?;
+                    s.set_write_timeout(Some(left))?;
+                }
                 let _ = s.set_nodelay(true);
                 return Ok((s, left));
             }
@@ -542,6 +558,96 @@ mod tests {
     fn address(public: bool) -> SocketAddr {
         let ip: std::net::IpAddr = if public { "93.184.216.34".parse().unwrap() } else { "127.0.0.1".parse().unwrap() };
         SocketAddr::new(ip, 443)
+    }
+
+    /// The socket a successful stand-in hands back: a closed loopback pair's one end reads
+    /// nothing, says nothing, and takes whatever timeouts are laid on it — the connection's
+    /// post-connect arming, said in whether those holds and what they hold.
+    fn idle_socket() -> TcpStream {
+        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let given = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let (taken, _) = l.accept().unwrap();
+        // The server's end is dropped (its half closed); the ask's end stands.
+        drop(taken);
+        given
+    }
+
+    /// A connector that spends `spend` of whatever budget it was granted, then connects (as a
+    /// server slow to answer does): what it returns with, the ask's reading stands on.
+    fn slow_then_connect(spend: Duration) -> impl Fn(SocketAddr, Duration) -> io::Result<TcpStream> + Send + Sync + 'static {
+        move |_, budget| {
+            std::thread::sleep(spend.min(budget));
+            Ok(idle_socket())
+        }
+    }
+
+    /// A connection that spent most of its budget being made hands the reading only what was
+    /// left: the connection's own timeouts say so (what the reading will wait by), not the
+    /// budget the connect was granted.
+    #[test]
+    fn a_successful_slow_connect_hands_the_reading_what_is_left() {
+        let granted = Duration::from_secs(10);
+        let spent = Duration::from_secs(6);
+        let (_, taken) =
+            super::candidates_with("stand-in.example", 443, [address(true)].into_iter(), Some(granted), &slow_then_connect(spent)).unwrap();
+        // About four seconds: the budget the connect spent is not handed back.
+        assert!(taken <= granted - spent && taken >= granted - spent - Duration::from_millis(100), "{taken:?} after 6 of 10");
+        let (sock, left) = super::wait_and_connect("stand-in.example", 443, granted, || Ok(vec![address(true)]), slow_then_connect(spent)).unwrap();
+        // The ask's remainder agrees with the socket's (each within its own run's slack of
+        // four seconds — two runs connect twice, so none is held to the other's exact tick).
+        assert!(left <= granted - spent && left >= granted - spent - Duration::from_millis(100), "{left:?} after 6 of 10");
+        // The connection's own timeouts say the same: the reading will wait by what's left,
+        // not by the budget the connect was granted.
+        let armed = sock.read_timeout().unwrap();
+        assert!(armed.is_some_and(|t| t <= granted - spent), "the socket was armed with what the connect left: {armed:?}");
+    }
+
+    /// A connect that consumed the whole budget while succeeding has nothing left to read
+    /// by: the ask ends at its hour, told as its timeout — the connection is not let stand
+    /// with a stale bound it already spent.
+    #[test]
+    fn a_connect_that_spent_the_whole_budget_leaves_nothing_to_read_by() {
+        let granted = Duration::from_millis(300);
+        let e = super::candidates_with(
+            "stand-in.example",
+            443,
+            [address(true)].into_iter(),
+            Some(granted),
+            &slow_then_connect(Duration::from_millis(400)),
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(&e, NetError::Io(e) if e.kind() == io::ErrorKind::TimedOut), "{e}");
+        let e = super::wait_and_connect("stand-in.example", 443, granted, || Ok(vec![address(true)]), slow_then_connect(Duration::from_millis(400)))
+            .err()
+            .unwrap();
+        assert!(matches!(&e, NetError::Io(e) if e.kind() == io::ErrorKind::TimedOut), "{e}");
+    }
+
+    /// Failed addresses and the address after them share the ask's one budget: what the
+    /// failures spent is cut off what the next address is granted, all told under the one
+    /// clock — never a fresh bound at the next attempt.
+    #[test]
+    fn spent_failures_cut_the_next_attempts_budget_too() {
+        let g = grants();
+        let granted = Duration::from_millis(400);
+        let e = super::candidates_with("stand-in.example", 443, [address(true), address(true)].into_iter(), Some(granted), &{
+            let g = Arc::clone(&g);
+            let mut hung = g.answer.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            *hung = Some(Duration::from_millis(250));
+            drop(hung);
+            connect_of(&g)
+        })
+        .err()
+        .unwrap();
+        assert!(matches!(&e, NetError::Io(_)), "{e}");
+        let seen = g.seen();
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        let (_, first) = seen[0];
+        let (_, second) = seen[1];
+        // The first held 250 of 400; the second was granted what that left — not the 400 again.
+        assert!(first <= granted, "{first:?}");
+        assert!(second <= granted - Duration::from_millis(200), "the second stood on what the failure left: {seen:?}");
     }
 
     /// The address waiting and the connecting hold one budget ([`tcp_public_within`]): a name

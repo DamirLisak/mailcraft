@@ -120,11 +120,13 @@ fn read_settled(p: &Path) -> io::Result<Vec<u8>> {
 /// [`read_settled`]'s bounded twin: the file read a chunk at a time, held to `max` as it is
 /// read — never a whole unrestricted read beside a check of the file's metadata, which the
 /// file could outgrow (it is replaced or grows as it's read) between the two. What the file
-/// holds past `max` is never read in; the bytes that were come back (more than `max`, when it
-/// ran past) and the caller says [`FileTooLarge`] over them.
+/// holds past `max` is never read in: only what a proof of "over" needs is (`max + 1` bytes
+/// at most, [`held`]), and that proof is said here — over the bound is [`FileTooLarge`], the
+/// one answer the bounded document read sets a file aside on, so no caller can take the
+/// proof's byte for data.
 #[cfg_attr(not(windows), allow(clippy::needless_return))] // the twinned reads, one per system
 pub(crate) fn read_bounded_settled(p: &Path, max: u64) -> io::Result<Vec<u8>> {
-    let read = || held(fs::File::open(p)?, max);
+    let read = || held(fs::File::open(p)?, max).and_then(|out| if out.len() as u64 > max { Err(too_big(max)) } else { Ok(out) });
     #[cfg(windows)]
     {
         let began = std::time::Instant::now();
@@ -138,16 +140,24 @@ pub(crate) fn read_bounded_settled(p: &Path, max: u64) -> io::Result<Vec<u8>> {
 /// more than anything said it would), read a chunk at a time and stopped once what came passes
 /// `max` — so neither the read nor the `Vec` holding it runs past the bound by more than one
 /// byte, whatever stands behind the reader: only what a proof of "over" needs is ever taken
-/// (`max + 1` bytes at most), never a whole chunk because one was asked for.
+/// (`max + 1` bytes at most), never a whole chunk because one was asked for. The holding is
+/// bounded as it is reserved ([`Vec::try_reserve_exact`], a room for what the proof needs and
+/// no doubling past it), so a hostile reader cannot grow the reader's memory by its own
+/// answers — and allocation that won't be had is an error, not a panic.
 pub(crate) fn held<R: std::io::Read>(mut r: R, max: u64) -> io::Result<Vec<u8>> {
-    let mut out = Vec::new();
+    let mut out: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 64 * 1024];
     loop {
         // What a proof of "over" still needs: one byte past `max`. Saturating, so a bound of
         // `u64::MAX` asks for the whole chunk without a wrap.
         let room = (max.saturating_add(1) - out.len() as u64).min(chunk.len() as u64) as usize;
+        // The room the answer could need is reserved before it is read, exact (no doubling
+        // past the bound — the proof byte never costs the whole chunk's capacity again);
+        // memory that won't be had is the read's error, not a panic.
+        out.try_reserve_exact(room).map_err(|_| io::Error::new(io::ErrorKind::OutOfMemory, "a file's bound needs memory that isn't to be had"))?;
         let n = r.read(&mut chunk[..room])?;
         if n == 0 {
+            debug_assert!(out.len() as u64 <= max.saturating_add(1), "the reader held more than its proof allows: {}", out.len());
             return Ok(out);
         }
         out.extend_from_slice(&chunk[..n]);
@@ -223,7 +233,9 @@ impl Files {
             // Read in bounds as the file is read, not sized first and read after: what stands
             // between the file's sizing (its metadata) and its reading can grow or be replaced
             // whole, and the metadata's word would have stood for bytes that were never read.
-            Files::Disk => read_bounded_settled(p, max).and_then(|out| if out.len() as u64 > max { Err(too_big(max)) } else { Ok(out) }),
+            // The reader judges the bound itself ([`read_bounded_settled`]): over is
+            // [`FileTooLarge`], and the caller sets the file aside as a too-big one.
+            Files::Disk => read_bounded_settled(p, max),
             #[cfg(not(target_arch = "wasm32"))]
             Files::Packed(x) => x.read_bounded(p, max),
             Files::Memory(m, _) => Files::with(m, |m| match m.get(p) {
