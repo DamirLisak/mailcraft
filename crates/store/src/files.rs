@@ -123,7 +123,7 @@ fn read_settled(p: &Path) -> io::Result<Vec<u8>> {
 /// holds past `max` is never read in; the bytes that were come back (more than `max`, when it
 /// ran past) and the caller says [`FileTooLarge`] over them.
 #[cfg_attr(not(windows), allow(clippy::needless_return))] // the twinned reads, one per system
-fn read_bounded_settled(p: &Path, max: u64) -> io::Result<Vec<u8>> {
+pub(crate) fn read_bounded_settled(p: &Path, max: u64) -> io::Result<Vec<u8>> {
     let read = || held(fs::File::open(p)?, max);
     #[cfg(windows)]
     {
@@ -135,14 +135,18 @@ fn read_bounded_settled(p: &Path, max: u64) -> io::Result<Vec<u8>> {
 }
 
 /// [`std::fs::read`], in bounds: a `Read`er of any shape (a file today; a test's, which reads
-/// more than anything said it would), read a chunk at a time and stopped once what came
-/// passes `max` — so neither the read nor the `Vec` holding it runs past the bound by more
-/// than a chunk's worth, whatever stands behind the reader.
+/// more than anything said it would), read a chunk at a time and stopped once what came passes
+/// `max` — so neither the read nor the `Vec` holding it runs past the bound by more than one
+/// byte, whatever stands behind the reader: only what a proof of "over" needs is ever taken
+/// (`max + 1` bytes at most), never a whole chunk because one was asked for.
 pub(crate) fn held<R: std::io::Read>(mut r: R, max: u64) -> io::Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut chunk = [0u8; 64 * 1024];
     loop {
-        let n = r.read(&mut chunk)?;
+        // What a proof of "over" still needs: one byte past `max`. Saturating, so a bound of
+        // `u64::MAX` asks for the whole chunk without a wrap.
+        let room = (max.saturating_add(1) - out.len() as u64).min(chunk.len() as u64) as usize;
+        let n = r.read(&mut chunk[..room])?;
         if n == 0 {
             return Ok(out);
         }

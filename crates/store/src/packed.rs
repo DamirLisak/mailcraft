@@ -448,16 +448,11 @@ impl Packs {
                 self.get_bounded(&a, &k, max)
             }
             Place::Account(_) => Err(io::Error::from(io::ErrorKind::IsADirectory)),
-            // A plain file on the drive: its size is what a parse receives (nothing is packed
-            // there), so the metadata's answer stands — read once, never packed.
-            Place::Disk => {
-                if let Some(len) = fs::metadata(p).ok().map(|m| m.len())
-                    && len > max
-                {
-                    return Err(too_big(max));
-                }
-                fs::read(p)
-            }
+            // A plain file on the drive: nothing is packed there, but nothing is trusted about
+            // it either — the same reader the plain disk read uses holds it as it is read (a
+            // file grown or replaced while it was being read is cut at the bound too), and the
+            // Windows "access denied" retry stands with it.
+            Place::Disk => crate::files::read_bounded_settled(p, max),
         }
     }
 

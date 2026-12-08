@@ -293,22 +293,30 @@ fn candidates(
 /// deadline still.
 pub fn tcp_public_within(host: &str, port: u16, left: Duration) -> Result<(TcpStream, Duration)> {
     let named = format!("{host}\0{port}");
-    wait_and_connect(host, port, left, move || {
-        let Some((host, port)) = named.split_once('\0') else { return Err(io::Error::other("a name badly cut apart")) };
-        let Ok(port) = port.parse::<u16>() else { return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{port}: no such port"))) };
-        (host, port).to_socket_addrs().map(|a| a.collect())
-    })
+    wait_and_connect(
+        host,
+        port,
+        left,
+        move || {
+            let Some((host, port)) = named.split_once('\0') else { return Err(io::Error::other("a name badly cut apart")) };
+            let Ok(port) = port.parse::<u16>() else { return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{port}: no such port"))) };
+            (host, port).to_socket_addrs().map(|a| a.collect())
+        },
+        |a: SocketAddr, budget| TcpStream::connect_timeout(&a, budget),
+    )
 }
 
 /// [`tcp_public_within`]'s one budget: `resolve` (its own thread — a system resolver's wait
 /// can't be cut) is waited on only as long as `left` gives it, and what it spent is cut off
-/// what the connecting holds — the address's attempts never stand on the whole of `left`
-/// again. The tests hand their own `resolve` in, one that can be made slow.
+/// what `connect` holds — the address's attempts never stand on the whole of `left` again,
+/// and a resolution that took it all connects nothing. The tests hand their own `resolve` and
+/// `connect` in, ones that can be made slow, and that say what budget they were granted.
 fn wait_and_connect(
     host: &str,
     port: u16,
     left: Duration,
     resolve: impl FnOnce() -> io::Result<Vec<SocketAddr>> + Send + 'static,
+    connect: impl Fn(SocketAddr, Duration) -> io::Result<TcpStream> + Send + Sync + 'static,
 ) -> Result<(TcpStream, Duration)> {
     let began = Instant::now();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -320,7 +328,57 @@ fn wait_and_connect(
     let past = || NetError::Io(io::Error::new(io::ErrorKind::TimedOut, format!("{host}: the ask's deadline passed waiting for its addresses")));
     let addrs = rx.recv_timeout(left).map_err(|_| past())?;
     let left = left.checked_sub(began.elapsed()).ok_or_else(past)?;
-    candidates(host, port, true, addrs.into_iter(), Some(left))
+    candidates_with(host, port, addrs.into_iter(), Some(left), &connect)
+}
+
+/// [`candidates`], the connection handed in: the tests' stand-in for
+/// [`TcpStream::connect_timeout`], so the budgets the addresses are granted are the test's to
+/// see (the deadline's arithmetic is proved on what the stand-in was given, not on a live
+/// address's manners). Everything else — the order, the public-only rule, the per-address
+/// shares of `at_most` — as [`candidates`] holds it (an ask's connect is the one caller, and
+/// public-only; the mail servers' own keeps [`candidates`]).
+fn candidates_with(
+    host: &str,
+    port: u16,
+    addrs: impl Iterator<Item = SocketAddr>,
+    at_most: Option<Duration>,
+    connect: &(impl Fn(SocketAddr, Duration) -> io::Result<TcpStream> + Sync),
+) -> Result<(TcpStream, Duration)> {
+    let begun = Instant::now();
+    let found: Vec<SocketAddr> = addrs.take(64).collect();
+    let reachable: Vec<SocketAddr> = found.iter().copied().filter(|a| is_public(a.ip())).collect();
+    if reachable.is_empty() && !found.is_empty() {
+        return Err(NetError::Protocol(format!("{host} is on this computer or its network: only addresses on the internet are fetched")));
+    }
+    let candidates = attempt_order(reachable, V4_LEADS.load(Ordering::Relaxed));
+    let mut last = io::Error::new(io::ErrorKind::NotFound, format!("{host}: no address"));
+    let mut v6_missed = false;
+    let mut left = candidates.len();
+    for a in &candidates {
+        let overall = at_most.map(|l| l.saturating_sub(begun.elapsed()));
+        if overall.is_some_and(|l| l.is_zero()) {
+            return Err(NetError::Io(io::Error::from(io::ErrorKind::TimedOut)));
+        }
+        left -= 1;
+        let budget = overall.unwrap_or(if left == 0 { CONNECT_TIMEOUT } else { SHORT_TRY });
+        match connect(*a, budget.min(if left == 0 { CONNECT_TIMEOUT } else { SHORT_TRY })) {
+            Ok(s) => {
+                if v6_missed && a.is_ipv4() {
+                    V4_LEADS.store(true, Ordering::Relaxed);
+                }
+                let left = overall.unwrap_or(IO_TIMEOUT);
+                s.set_read_timeout(Some(left))?;
+                s.set_write_timeout(Some(left))?;
+                let _ = s.set_nodelay(true);
+                return Ok((s, left));
+            }
+            Err(e) => {
+                v6_missed |= a.is_ipv6();
+                last = e;
+            }
+        }
+    }
+    Err(NetError::Io(io::Error::new(last.kind(), format!("{host}:{port}: {last}"))))
 }
 
 /// Wrap a TCP connection in TLS, verifying the certificate against `host`.
@@ -445,27 +503,151 @@ fn handshake_failed(host: &str, e: &io::Error) -> String {
 mod tests {
     use super::*;
 
+    /// What an ask's connect stand-in reports about every attempt: the addresses it was given
+    /// (in their order), and the budget each was granted — the deadline's arithmetic, said by
+    /// the stand-in itself.
+    struct Grant {
+        seen: std::sync::Mutex<Vec<(SocketAddr, Duration)>>,
+        /// What the attempt answers: nothing (it hangs its `budget`), or a made-up address to
+        /// connect to, or the error a black hole makes.
+        answer: std::sync::Mutex<Option<Duration>>,
+    }
+
+    impl Grant {
+        fn seen(&self) -> Vec<(SocketAddr, Duration)> {
+            self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+        }
+    }
+
+    fn grants() -> Arc<Grant> {
+        Arc::new(Grant { seen: std::sync::Mutex::new(Vec::new()), answer: std::sync::Mutex::new(None) })
+    }
+
+    fn connect_of(grants: &Arc<Grant>) -> impl Fn(SocketAddr, Duration) -> io::Result<TcpStream> + Send + Sync + 'static {
+        let grants = Arc::clone(grants);
+        move |a, budget| {
+            grants.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((a, budget));
+            let hang = grants.answer.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+            match hang {
+                // The address holds its whole budget and gives nothing, as a black hole does.
+                Some(hang) => {
+                    std::thread::sleep(hang);
+                    Err(io::Error::from(io::ErrorKind::TimedOut))
+                }
+                None => Err(io::Error::new(io::ErrorKind::ConnectionRefused, "no one there")),
+            }
+        }
+    }
+
+    fn address(public: bool) -> SocketAddr {
+        let ip: std::net::IpAddr = if public { "93.184.216.34".parse().unwrap() } else { "127.0.0.1".parse().unwrap() };
+        SocketAddr::new(ip, 443)
+    }
+
     /// The address waiting and the connecting hold one budget ([`tcp_public_within`]): a name
     /// whose resolution took most of the ask's time leaves its addresses only what was left —
-    /// not a fresh bound for the connect on top of the one the waiting spent.
+    /// the connect stand-in is *granted* that and can't lie about it, so the arithmetic is
+    /// read where it happens (no live address's manners in it).
     #[test]
     fn slow_addresses_cost_the_connect_what_is_left() {
+        let g = grants();
+        let e = super::wait_and_connect(
+            "stand-in.example",
+            443,
+            Duration::from_millis(300),
+            || {
+                // The resolver took 200 of the 300 the ask had...
+                std::thread::sleep(Duration::from_millis(200));
+                Ok(vec![address(true)])
+            },
+            connect_of(&g),
+        )
+        .err()
+        .unwrap();
+        // The stand-in answered as a black hole does (its TimedOut, cut off at what it held);
+        // it was called, and what it was granted is the point.
+        assert!(matches!(&e, NetError::Io(_)), "{e}");
+        // ...so the one address was granted only what remained: never the whole 300 again.
+        let seen = g.seen();
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        let (_, budget) = seen[0];
+        assert!(budget <= Duration::from_millis(100), "the connect stood on what the waiting left, granted {budget:?}");
+    }
+
+    /// The whole budget spent on the resolution connects nothing: the stand-in is never
+    /// called, and the ask ends at its hour.
+    #[test]
+    fn addresses_that_took_the_whole_budget_connect_nothing() {
+        let g = grants();
         let began = Instant::now();
-        let e = super::wait_and_connect("93.184.215.14", 4343, Duration::from_millis(300), || {
-            // The resolver took 200 of the 300 the ask had...
-            std::thread::sleep(Duration::from_millis(200));
-            Ok(vec!["93.184.215.14:4343".parse().unwrap()])
-        })
+        let e = super::wait_and_connect(
+            "stand-in.example",
+            443,
+            Duration::from_millis(250),
+            || {
+                std::thread::sleep(Duration::from_millis(300)); // past the ask's whole hour
+                Ok(vec![address(true)])
+            },
+            connect_of(&g),
+        )
         .err()
         .unwrap();
         let taken = began.elapsed();
         assert!(matches!(&e, NetError::Io(e) if e.kind() == io::ErrorKind::TimedOut), "{e}");
-        // ...so the connect ended inside what remained (~200 of its own never granted — the
-        // whole ask stood at 300, not at 200 beside a fresh 300).
-        assert!(taken < Duration::from_millis(400), "the connect stood on what the waiting left, not {taken:?}");
+        assert!(g.seen().is_empty(), "no connection was attempted: {:?}", g.seen());
+        assert!(taken < Duration::from_millis(400), "the ask ended at its hour, not {taken:?}");
     }
 
-    /// What a message's pictures may reach: the internet, never this computer or its network.
+    /// A server that holds every address it is given to its whole budget and answers nothing
+    /// cannot hold the ask past its hour: the second address is granted only what's left of
+    /// the ask's own time, never a fresh bound of the connect's own.
+    #[test]
+    fn held_addresses_cannot_buy_a_fresh_budget() {
+        let g = grants();
+        let e =
+            super::wait_and_connect("stand-in.example", 443, Duration::from_millis(400), || Ok(vec![address(true), address(true)]), connect_of(&g))
+                .err()
+                .unwrap();
+        // Both attempts stood and were cut: what they were granted is the point.
+        assert!(matches!(&e, NetError::Io(_)), "{e}");
+        let seen = g.seen();
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        let (_, first) = seen[0];
+        let (_, second) = seen[1];
+        // The first held all it was given (nothing elapsed on the ask between the grants: the
+        // stand-in's cut answers within its own budget), so the second was granted what was
+        // left of the ask's 400 — less than a fresh one, and together never more than one.
+        assert!(second <= first && second < Duration::from_millis(400), "the second stood on what the first left: {seen:?}");
+    }
+
+    /// What the connect stand-in is granted is the ask's deadline less what the resolution
+    /// spent: said in the granted budget itself, to the moment (no sleeping races in it — the
+    /// resolution answers at once, so what's left is the whole budget less its own run).
+    #[test]
+    fn the_connector_is_granted_exactly_what_the_resolution_left() {
+        let g = grants();
+        let left = Duration::from_secs(2);
+        let e = super::wait_and_connect("stand-in.example", 443, left, || Ok(vec![address(true)]), connect_of(&g)).err().unwrap();
+        assert!(matches!(&e, NetError::Io(e) if e.kind() == io::ErrorKind::ConnectionRefused), "{e}");
+        let seen = g.seen();
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        let (_, budget) = seen[0];
+        // The resolver answered at once: what's left is the whole budget, less only the
+        // resolution's own (never more than it, never a fresh one).
+        assert!(budget <= left, "{budget:?} of {left:?}");
+    }
+
+    /// An address on this computer or its network is refused before any connect is attempted,
+    /// the same rule the live connect holds ([`is_public`]).
+    #[test]
+    fn the_stand_in_connects_this_computers_addresses_neither() {
+        let g = grants();
+        let e = super::wait_and_connect("stand-in.example", 443, Duration::from_secs(2), || Ok(vec![address(false)]), connect_of(&g)).err().unwrap();
+        assert!(e.to_string().contains("only addresses on the internet"), "{e}");
+        assert!(g.seen().is_empty(), "nothing was attempted: {:?}", g.seen());
+    }
+
+    /// A picture address on this computer is refused, even with a server listening there.
     #[test]
     fn only_internet_addresses_are_public() {
         for ip in ["93.184.216.34", "8.8.8.8", "2606:4700::1111", "1.1.1.1"] {

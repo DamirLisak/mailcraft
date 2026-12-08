@@ -456,13 +456,89 @@ fn the_bounded_disk_read_holds_what_it_actually_reads() {
             Ok(n)
         }
     }
-    // Read in bounds, it is cut at the bound it was given (its bytes past it never read in).
+    // Read in bounds, it is cut at the bound it was given: at most one byte past it is ever
+    // held — what a proof of "over" needs, not a chunk's worth the reader was handed.
     let held = crate::files::held(GrewAfterItsSizing(0), 100_000).unwrap();
-    assert!(held.len() > 100_000 && held.len() <= 100_000 + CHUNK, "the reading stopped just past the bound: {}", held.len());
+    assert!(held.len() > 100_000, "the reading stopped just past the bound: {}", held.len());
+    assert_eq!(held.len(), 100_001, "only the proof was read in: {}", held.len());
     assert_eq!(held[0], b'x');
+    assert_eq!(crate::files::held(GrewAfterItsSizing(0), 0).unwrap().len(), 1, "a bound of none still takes its one proof byte");
+    assert_eq!(crate::files::held(GrewAfterItsSizing(0), u64::MAX).unwrap().len(), GROWN_TO * CHUNK, "a bound of everything holds it whole");
+    assert_eq!(crate::files::held(GrewAfterItsSizing(0), 3).unwrap().len(), 4, "an exact-overrun bound: max + 1, held and said");
     // The same reader, a bound that holds it whole: everything it grew to, and only that.
     let held = crate::files::held(GrewAfterItsSizing(0), GROWN_TO as u64 * CHUNK as u64).unwrap();
     assert_eq!(held.len(), GROWN_TO * CHUNK);
+
+    /// A "file" that can hand a great deal in one read (more than the reader's chunk holds),
+    /// and that says what it was handed: the reader is given only what the bound still lacks,
+    /// never the whole buffer when one byte would do.
+    struct Generous {
+        given: Arc<Mutex<usize>>,
+    }
+    impl Read for Generous {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            *self.given.lock().unwrap_or_else(std::sync::PoisonError::into_inner) += buf.len();
+            let n = buf.len();
+            buf[..n].fill(b'y');
+            Ok(n)
+        }
+    }
+    let given = Arc::new(Mutex::new(0));
+    // One byte over the bound: exactly one byte asked for, exactly one held.
+    let h = crate::files::held(Generous { given: Arc::clone(&given) }, 0).unwrap();
+    assert_eq!(h.len(), 1);
+    assert_eq!(*given.lock().unwrap_or_else(std::sync::PoisonError::into_inner), 1, "only the proof byte was handed");
+    // Well under the bound, a generous reader: the reader is handed the bound's remainder (a
+    // chunk at most) at a time, never all of its buffer for nothing.
+    let given = Arc::new(Mutex::new(0));
+    let h = crate::files::held(Generous { given: Arc::clone(&given) }, 100_000).unwrap();
+    assert_eq!(h.len(), 100_001);
+    let handed = *given.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    assert!(handed <= 100_001, "nothing beyond the bound was asked for: {handed}");
+}
+
+/// A packed cache's root document (a plain file beside the data files) is read by the same
+/// bounded reader a plain store's is: held as it is read — a file that grows or is replaced
+/// while it was being read is cut at the bound too (its `metadata` is never asked, so nothing
+/// it grew to stands judged on what it was), and over the bound it is set aside as a too-big
+/// one ([`FileTooLarge`]; the Windows "access denied" retry is the same read's own).
+#[test]
+fn the_packed_root_read_is_held_as_it_is_read_whoever_grew_it() {
+    let root = crate::tests::scratch("store-packed-root-held");
+    let store = Store::open_packed(&root, &root).unwrap();
+    let path = root.join("icons.json");
+    let max: u64 = 1 << 20;
+
+    // A file that was small and grew past its bound as it stood (the reader cuts it at the
+    // bound, however it came to be that size): refused and set aside.
+    store.save_doc("icons.json", &"A".repeat(max as usize)).unwrap();
+    std::fs::write(&path, format!("\"{}\"", "A".repeat((max + 1) as usize)).as_bytes()).unwrap();
+    // Held as read: the bytes that came back stop a proof past the bound (max + 2, the
+    // quotes of the JSON round them) — never the grown whole judged on nothing at all.
+    let read = crate::files::read_bounded_settled(&path, max).unwrap();
+    assert_eq!(read.len() as u64, max + 1, "the reading stopped at the proof, not the file's whole new size");
+    // Judged as its caller judges it (the bounded doc read's own step), over is over.
+    // Judged as its caller judges it (the bounded doc read's own step), over is over.
+    let judged = |bytes: io::Result<Vec<u8>>| -> io::Result<Vec<u8>> {
+        match bytes {
+            Ok(bytes) if bytes.len() as u64 > max => Err(crate::files::too_big(max)),
+            Ok(_) => Ok(Vec::new()),
+            Err(e) => Err(e),
+        }
+    };
+    // The packed read answers the same through its own Place::Disk arm, and the bounded
+    // loader sets the document aside through it.
+    let e = judged(store.files.main.read_bounded(&path, max)).expect_err("held through the pack as well");
+    assert_eq!(e.kind(), io::ErrorKind::FileTooLarge, "{e}");
+    let v: String = store.load_doc_bounded("icons.json", max).unwrap();
+    assert!(v.is_empty(), "the too-big one set aside as none");
+    assert!(root.join("icons.json.bad").exists(), "quarantined as .json.bad");
+
+    // A valid one, at the bound exactly, reads back whole through the same reader.
+    store.save_doc("icons.json", &"B".repeat((max - 2) as usize)).unwrap();
+    let whole = crate::files::read_bounded_settled(&path, max).unwrap();
+    assert_eq!(whole.len() as u64, max, "the bound's own size is no overrun");
+    assert_eq!(store.files.main.read_bounded(&path, max).unwrap(), whole);
 }
 
 /// The bounded read of a document goes through the store's own files everywhere: a data file's
