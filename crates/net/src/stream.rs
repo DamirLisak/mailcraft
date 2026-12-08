@@ -319,15 +319,17 @@ fn wait_and_connect(
     connect: impl Fn(SocketAddr, Duration) -> io::Result<TcpStream> + Send + Sync + 'static,
 ) -> Result<(TcpStream, Duration)> {
     let began = Instant::now();
+    let past = || NetError::Io(io::Error::new(io::ErrorKind::TimedOut, format!("{host}: the ask's deadline passed waiting for its addresses")));
+    let ends = began.checked_add(left).ok_or_else(|| NetError::Io(io::Error::new(io::ErrorKind::TimedOut, "a bound no instant can hold")))?;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new().name("resolve".into()).spawn(move || {
         if let Ok(resolved) = resolve() {
             let _ = tx.send(resolved);
         }
     })?;
-    let past = || NetError::Io(io::Error::new(io::ErrorKind::TimedOut, format!("{host}: the ask's deadline passed waiting for its addresses")));
+    let left = ends.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()).ok_or_else(past)?;
     let addrs = rx.recv_timeout(left).map_err(|_| past())?;
-    let left = left.checked_sub(began.elapsed()).ok_or_else(past)?;
+    let left = ends.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()).ok_or_else(past)?;
     candidates_with(host, port, addrs.into_iter(), Some(left), &connect, &Instant::now)
 }
 
@@ -715,6 +717,23 @@ mod tests {
     /// a panic on the addition that builds the absolute deadline.
     #[test]
     fn a_bound_no_instant_can_hold_ends_said_not_a_panic() {
+        let resolved = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let resolve_ran = std::sync::Arc::clone(&resolved);
+        let e = super::wait_and_connect(
+            "stand-in.example",
+            443,
+            Duration::MAX,
+            move || {
+                resolve_ran.store(true, std::sync::atomic::Ordering::Relaxed);
+                Ok(vec![address(true)])
+            },
+            |_: SocketAddr, _| Err(io::Error::from(io::ErrorKind::TimedOut)),
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(&e, NetError::Io(e) if e.kind() == io::ErrorKind::TimedOut), "{e}");
+        assert!(!resolved.load(std::sync::atomic::Ordering::Relaxed), "an unholdable bound ends before the resolver starts");
+
         for too_big in [Duration::MAX, Duration::from_secs(60 * 60 * 24 * 365 * 100)] {
             let e = super::wait_and_connect(
                 "stand-in.example",
