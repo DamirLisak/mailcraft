@@ -802,7 +802,7 @@ month	May	مايو
 	Existing data file (optional)	ملف بيانات موجود (اختياري)
 	Mail from an old .pst or .mailcraft file comes in first	يُستورد بريد ملف ‎.pst أو ‎.mailcraft قديم أولاً
 	Open a data file	فتح ملف بيانات
-	Bring in an Outlook data file (.pst) or a MailCraft one (.mailcraft). It opens as a mailbox of its own, with its folders, kept on this computer.	استورد ملف بيانات Outlook ‏(.pst) أو ملف MailCraft ‏(.mailcraft). يُفتح كصندوق بريد مستقل بمجلداته، محفوظ على هذا الكمبيوتر.
+	Bring in an Outlook data file (.pst, .ost) or a MailCraft one (.mailcraft). It opens as a mailbox of its own, with its folders, kept on this computer.	استورد ملف بيانات Outlook ‏(.pst, .ost) أو ملف MailCraft ‏(.mailcraft). يُفتح كصندوق بريد مستقل بمجلداته، محفوظ على هذا الكمبيوتر.
 	Move up	نقل لأعلى
 	Move down	نقل لأسفل
 	Updating…	جارٍ التحديث…
@@ -1753,7 +1753,6 @@ nth	fourth	الرابع
 nth	last	الأخير
 count	occurrences	مرات
 	Its pictures from the web aren't shown here. Go back to HTML code without changing it here, and they're kept.	لا تظهر صوره من الويب هنا. عد إلى رمز HTML دون تغييره هنا، وستبقى محفوظة.
-	In the dark theme, messages keep the light page and colours they were written in	في السمة الداكنة، تحتفظ الرسائل بالصفحة الفاتحة والألوان التي كُتبت بها
 	Show messages on a light background	عرض الرسائل على خلفية فاتحة
 	Show messages on the dark background	عرض الرسائل على الخلفية الداكنة
 	Copy picture	نسخ الصورة
@@ -2420,3 +2419,58 @@ count	occurrences	مرات
 	none of its folders could be opened: ask for Full Access to it	تعذّر فتح أي من مجلداته: اطلب وصولاً كاملاً إليه
 	you don't have access to it: ask for Full Access to it	ليس لديك وصول إليه: اطلب وصولاً كاملاً إليه
 	Microsoft refuses this mailbox: sign in again to approve reading the mailboxes you have access to, or ask for Full Access on it	ترفض Microsoft هذا الصندوق: سجّل الدخول مرة أخرى للموافقة على قراءة الصناديق التي لديك وصول إليها، أو اطلب وصولاً كاملاً إليه
+	Use your mail service's server?	هل تستخدم خادم خدمة البريد الخاصة بك؟
+	Trust a certificate made out to other names?	هل تثق بشهادة صادرة لأسماء أخرى؟
+	The certificate {host} shows is made out to {names}, not to {host}. A mail service may run your domain's mail on servers of its own names, but someone between you and the server could show such a certificate too.	الشهادة التي يعرضها {host} صادرة لـ {names}، وليس لـ {host}. قد تشغّل خدمة البريد بريد نطاقك على خوادم بأسمائها هي، لكن شخصًا بينك وبين الخادم قد يعرض شهادة كهذه أيضًا.
+	Your mail service gives {servers} for this, which the certificate is made out to. MailCraft can use that instead, checked as usual: nothing needs trusting.	تعطي خدمة البريد الخاصة بك {servers} لهذا الغرض، والشهادة صادرة له. يمكن لـ MailCraft استخدامه بدلًا من ذلك مع التحقق المعتاد: لا حاجة إلى الثقة بشيء.
+	Use your mail service's server	استخدام خادم خدمة البريد
+	Looking for your mail service's own servers…	جارٍ البحث عن خوادم خدمة البريد الخاصة بك…
+	Trust it only if your mail service confirms its servers go by these names, or putting the name it gives in Server settings doesn't work.	لا تثق بها إلا إذا أكدت خدمة البريد أن خوادمها تحمل هذه الأسماء، أو إذا لم ينجح وضع الاسم الذي تعطيه في إعدادات الخادم.
+	Checking the settings…	جارٍ التحقق من الإعدادات…
+	A server didn't answer as expected. Check the settings, or go on anyway: MailCraft keeps trying to connect.	لم يُجب أحد الخوادم كما هو متوقع. تحقق من الإعدادات، أو تابع على أي حال: يواصل MailCraft محاولة الاتصال.
+	Add anyway	إضافة على أي حال
+	Save anyway	حفظ على أي حال
+	Mail can't be sent	تعذّر إرسال البريد
+	Microsoft won't take mail to send from this account over SMTP: its organisation has turned that off	لا تقبل Microsoft إرسال البريد من هذا الحساب عبر SMTP: أوقفت مؤسستك ذلك
+	Microsoft Graph sends mail without SMTP, and brings the account's calendar and contacts too. The account starts again through it: its mail comes down from the server, and what's waiting in the Outbox is sent through it.	يرسل Microsoft Graph البريد دون SMTP، ويجلب تقويم الحساب وجهات اتصاله أيضًا. يبدأ الحساب من جديد عبره: يُنزَّل بريده من الخادم، ويُرسَل عبره ما ينتظر في علبة الصادر.
+	Save as Search Folder…	حفظ كمجلد بحث…
+	In the dark theme, messages you read and write stay on a light page, in their own colours	في السمة الداكنة، تبقى الرسائل التي تقرؤها وتكتبها على صفحة فاتحة، بألوانها الخاصة
+	Edit subject	تحرير الموضوع
+	Remind me of attachments I mention	ذكّرني بالمرفقات التي أذكرها
+	A message that says something is attached, such as “see attached”, asks before it's sent with nothing attached.	الرسالة التي تقول إن شيئًا مرفق، مثل «انظر المرفق»، تسأل قبل إرسالها دون أي مرفق.
+	The message says “{word}”, but nothing is attached.	تقول الرسالة «{word}»، لكن لا شيء مرفق.
+	“{name}” is still open: save or close it first.	«{name}» لا يزال مفتوحًا: احفظه أو أغلقه أولًا.
+	Finish or close the dialog open in the main window first.	أكمل مربع الحوار المفتوح في النافذة الرئيسية أو أغلقه أولًا.
+	Finish or close the dialog open in the window of the message you're writing first.	أكمل مربع الحوار المفتوح في نافذة الرسالة التي تكتبها أو أغلقه أولًا.
+	It was deleted since you opened it. Copy what you need, then close it.	حُذف منذ أن فتحته. انسخ ما تحتاج إليه، ثم أغلقه.
+	It was changed since you opened it. Save again to keep what's here instead.	تغيّر منذ أن فتحته. احفظ مرة أخرى للإبقاء على ما هنا بدلًا منه.
+	Forward to	إعادة التوجيه إلى
+	Add to the subject	إضافة إلى الموضوع
+	Each message is forwarded to them, then the rest is done.	تُعاد توجيه كل رسالة إليهم، ثم يُنفَّذ الباقي.
+	Expand/collapse defaults	إعدادات التوسيع والطي الافتراضية
+	As last left	كما تُركت آخر مرة
+	All expanded	الكل موسّع
+	All collapsed	الكل مطوي
+	Show fewer	عرض أقل
+	Send files from Word, Excel and other programs with MailCraft	إرسال الملفات من Word وExcel والبرامج الأخرى باستخدام MailCraft
+	Sending a file by email from them opens a new message here, with the file attached	إرسال ملف بالبريد الإلكتروني منها يفتح رسالة جديدة هنا مع إرفاق الملف
+	Sending from other programs couldn't be changed: {error}	تعذّر تغيير الإرسال من البرامج الأخرى: {error}
+	Keyboard shortcuts	اختصارات لوحة المفاتيح
+	Every key and what it does	كل مفتاح وما يفعله
+	Yours, from {file}	اختصاراتك، من {file}
+	MailCraft's	اختصارات MailCraft
+	Flag / Unflag	وضع علامة / إزالتها
+	First message	الرسالة الأولى
+	Last message	الرسالة الأخيرة
+	A page down	صفحة إلى الأسفل
+	A page up	صفحة إلى الأعلى
+	Select the next message too	تحديد الرسالة التالية أيضًا
+	Select the previous message too	تحديد الرسالة السابقة أيضًا
+	Select to the first message	التحديد حتى الرسالة الأولى
+	Select to the last message	التحديد حتى الرسالة الأخيرة
+	Select a page down	تحديد صفحة إلى الأسفل
+	Select a page up	تحديد صفحة إلى الأعلى
+	Larger text	نص أكبر
+	Smaller text	نص أصغر
+	Text at its own size	النص بحجمه الأصلي
+	“{name}” removed from Favorites	تمت إزالة "{name}" من المفضلة

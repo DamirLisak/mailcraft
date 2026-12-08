@@ -28,6 +28,7 @@ impl MailApp {
         if self.ui.backstage.is_none() {
             self.ui.backstage_typing = false;
         }
+        self.keymap_changed(ctx);
         if self.modal_keys(ctx) {
             return;
         }
@@ -47,6 +48,12 @@ impl MailApp {
                 continue;
             }
             let Some((id, given)) = self.bound(ctx, &reg, &combo, now) else { continue };
+            // Left folds and Right shows: the other way round where the text starts at the right.
+            let id = match (combo.as_str(), id) {
+                ("Left" | "Right", "list.foldFocused") if crate::i18n::current().rtl() => "list.showFocused",
+                ("Left" | "Right", "list.showFocused") if crate::i18n::current().rtl() => "list.foldFocused",
+                _ => id,
+            };
             let Some(spec) = reg.get(id) else { continue };
             if self.intercepted(ctx, id, &combo) {
                 continue;
@@ -71,9 +78,30 @@ impl MailApp {
                 let name = tl!(spec.label);
                 crate::a11y::announce(ctx, if on { tf!("{name}: on", name = name) } else { tf!("{name}: off", name = name) }, false);
             }
-            if moves_focus(id) {
+            // (Left or Right with nothing to fold moved nothing.)
+            let still = answer.as_ref().and_then(|v| v.get("heading")).is_some_and(Value::is_null);
+            if id.starts_with("folderPane.") || answer.as_ref().is_some_and(|v| steps_unread(id) && v.get("opened").is_some()) {
+                crate::nav::stepped(ctx);
+            }
+            let unread = steps_unread(id) && answer.as_ref().and_then(|v| v.get("key")).is_some_and(|k| !k.is_null());
+            if (moves_focus(id) && !still) || unread {
                 self.ui.scroll_to_focus = true;
                 self.ui.focus_row_at = Some(ctx.input(|i| i.time));
+            }
+        }
+    }
+
+    /// The window comes forward: `keymap.json` is read again if it was changed meanwhile (issue
+    /// #414), so a key tried out needs no restart.
+    fn keymap_changed(&mut self, ctx: &egui::Context) {
+        if !ctx.input(|i| i.events.contains(&egui::Event::WindowFocused(true))) {
+            return;
+        }
+        if let Some((map, said)) = self.ui.keymap.read_again(&self.session.registry()) {
+            self.ui.keymap = map;
+            self.ui.second_key = None;
+            if let Some(said) = said {
+                self.session.notice(said, true);
             }
         }
     }
@@ -107,9 +135,7 @@ impl MailApp {
         if let Some(d) = &self.ui.dialog {
             // Not the part of a compaction that has a data file to itself: it can't be put away.
             let stays = matches!(d, Dialog::Compacting { account, .. } if self.session.compaction.exclusive(account));
-            // An item's form in a window of its own is put away by Esc there, not here.
-            let elsewhere = Self::item_window_kind(ctx, d).is_some();
-            if !stays && escape && !elsewhere {
+            if !stays && escape {
                 self.ui.dialog = None;
             }
             return true;
@@ -174,6 +200,11 @@ impl MailApp {
                 self.ui.attachments_active = false;
                 return true;
             }
+            // Escape in the reading pane's subject box puts the box away alone (issue #392).
+            let subject_box = self.session.reading.as_ref().is_some_and(|r| crate::reading::subject_box_holds(ctx, false, &r.key));
+            if subject_box {
+                return true;
+            }
             if self.session.search.is_some() {
                 self.ui.search_text.clear();
                 self.run("search.clear", json!({}));
@@ -190,6 +221,11 @@ impl MailApp {
             return true;
         }
         if text_selected && matches!(combo, "Mod+A" | "Mod+C") {
+            return true;
+        }
+        // Text selected in a message, its text clicked into, or its attachments: Left and Right
+        // there aren't the list's, which would fold the message's group and put it away.
+        if matches!(combo, "Left" | "Right") && (text_selected || text_keys || self.ui.attachments_active) {
             return true;
         }
         // Clicked into a message's text: Ctrl+A, the copy and Shift with the arrows, Home
@@ -228,6 +264,10 @@ impl MailApp {
             }
         }
         if id == "search.run" {
+            return true;
+        }
+        if id == "help.keys" {
+            self.ui.dialog = Some(Dialog::keys(&self.session.registry(), &self.ui.keymap));
             return true;
         }
         // The message list's keys, and those acting on the mail selected, are Mail's: in
@@ -402,7 +442,11 @@ fn step_of(reg: &mailcraft_engine::Registry, keymap: &keymap::Keymap, combo: &st
 /// Whether a shortcut's command is the message list's or acts on the mail selected in it (new
 /// mail and Send/Receive aren't: they work from anywhere).
 fn list_key(id: &str) -> bool {
-    id.starts_with("list.") || id.starts_with("quickStep.") || (id.starts_with("mail.") && !matches!(id, "mail.new" | "mail.sync"))
+    id.starts_with("list.")
+        || id.starts_with("folderPane.")
+        || id.starts_with("reading.")
+        || id.starts_with("quickStep.")
+        || (id.starts_with("mail.") && !matches!(id, "mail.new" | "mail.sync"))
 }
 
 /// The keys a message's text takes while it has the keyboard.
@@ -437,7 +481,14 @@ fn steps(id: &str) -> bool {
     matches!(id, "list.next" | "list.prev" | "list.extendNext" | "list.extendPrev")
 }
 
+/// The commands that go to an unread message: the list's focus moves with them, as with those of
+/// [`moves_focus`], but they're no arrow another control would want.
+fn steps_unread(id: &str) -> bool {
+    matches!(id, "list.nextUnread" | "list.prevUnread")
+}
+
 /// Whether a command moves the list's focus (which is then scrolled into view).
 pub(crate) fn moves_focus(id: &str) -> bool {
-    matches!(id, "list.next" | "list.prev" | "list.first" | "list.last" | "list.pageUp" | "list.pageDown") || id.starts_with("list.extend")
+    matches!(id, "list.next" | "list.prev" | "list.first" | "list.last" | "list.pageUp" | "list.pageDown" | "list.foldFocused" | "list.showFocused")
+        || id.starts_with("list.extend")
 }

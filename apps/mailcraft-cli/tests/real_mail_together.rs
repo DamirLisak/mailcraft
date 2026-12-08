@@ -28,6 +28,14 @@ mod drafts;
 #[path = "real_mail_together/files.rs"]
 mod files;
 
+/// A received message's subject changed here, on every kind of account (issue #392).
+#[path = "real_mail_together/subject.rs"]
+mod subject;
+
+/// A Quick Step that forwards each message, then moves it (issue #405).
+#[path = "real_mail_together/quick_forward.rs"]
+mod quick_forward;
+
 use std::time::{Duration, Instant};
 
 use mailcraft_engine::Session;

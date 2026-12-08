@@ -37,6 +37,9 @@ pub enum Action {
     /// An action from one message's window: done to that message (several can be written at
     /// once, each in a window of its own).
     ForCompose(u64, Box<Action>),
+    /// An action from the form in an item's window of its own (issue #370): done to that form,
+    /// which another it opens takes the place of, as in the single dialog it was.
+    ForItem(Box<Action>),
     /// Check Names again, a directory it waited on having answered (issue #211).
     RecheckNames,
     /// Check the names typed in the meeting form's guests (issue #253); `true`: again, a
@@ -76,6 +79,8 @@ pub enum Action {
     SetDark(Option<bool>),
     /// MailCraft made to start as the user signs in, or not (issue #87).
     StartAtSignIn(bool),
+    /// The computer's programs send files with MailCraft, or as they did before (issue #409).
+    MailApp(bool),
     /// Print the open message: through the system's print dialog where it has one, else as a
     /// PDF opened in the system's viewer.
     Print,
@@ -232,6 +237,15 @@ impl MailApp {
             let (account, shown) = self.session.ask_certificate.remove(0);
             self.ui.dialog = Some(Dialog::TrustCertificate { account, shown: Box::new(shown) });
         }
+        // Mail the organisation won't let go over SMTP: Microsoft Graph offered, the same way
+        // (issue #403).
+        if self.ui.dialog.is_none() && self.ui.backstage.is_none() && !self.session.ask_graph.is_empty() {
+            let id = self.session.ask_graph.remove(0);
+            if let Some(email) = self.session.account(&id).map(|a| a.config.email.clone()) {
+                let error = mailcraft_engine::model::MICROSOFT_SMTP_CLOSED.to_string();
+                self.ui.dialog = Some(Dialog::MailboxClosed { account: id, email, error, sending: true });
+            }
+        }
         // AutoArchive is due and asks first (issue #180), when nothing else is open.
         if self.ui.dialog.is_none() && self.ui.backstage.is_none() && self.session.take_auto_archive_ask() {
             self.ui.dialog = Some(Dialog::AutoArchiveDue);
@@ -312,6 +326,35 @@ impl MailApp {
                     }
                 }
             }
+            Action::ForItem(inner) => match *inner {
+                Action::Submit(id, p) => match self.item_changed_since(id) {
+                    Some(why) => {
+                        if let Some(f) = self.ui.item.as_mut() {
+                            f.set_error(why);
+                        }
+                    }
+                    None => self.submit(id, p, true),
+                },
+                // Another form, or a dialog for this one (a meeting forwarded, a contact from a
+                // person's card, the address book for its guests), takes its place: in the main
+                // window, not over a dialog open there, which would be put away with what's
+                // filled in it.
+                inner @ (Action::Dialog(_) | Action::Person(_) | Action::GuestsFromBook) if self.ui.dialog.is_some() => {
+                    drop(inner);
+                    // Where it's open: a message being written shows its own dialog in its window.
+                    let said = if self.ui.dialog_for.is_some() {
+                        tl!("Finish or close the dialog open in the window of the message you're writing first.")
+                    } else {
+                        tl!("Finish or close the dialog open in the main window first.")
+                    };
+                    self.session.notice(said, false);
+                }
+                inner @ (Action::Dialog(_) | Action::Person(_)) => {
+                    self.ui.item = None;
+                    self.act(inner);
+                }
+                inner => self.act(inner),
+            },
             Action::InWindow(key, inner) => {
                 // The window's message stands in as the open one while the action runs. The
                 // main window's copy only once it's read: the window's message is opened there as
@@ -337,7 +380,7 @@ impl MailApp {
             Action::RecheckNames => self.check_names(true),
             Action::CheckGuestNames(again) => self.check_guest_names(again),
             Action::GuestsFromBook => self.guests_from_book(),
-            Action::Submit(id, p) => self.submit(id, p),
+            Action::Submit(id, p) => self.submit(id, p, false),
             Action::Open(k) => self.run("list.open", json!({"key": k.to_id()})),
             Action::Dialog(mut d) => {
                 // A folder's own AutoArchive file, when none is named yet: the one suggested
@@ -364,7 +407,7 @@ impl MailApp {
                 self.ui.focus_main = true;
             }
             Action::PersonLookup(text) => {
-                if let Some(Dialog::Person(f)) = &mut self.ui.dialog {
+                if let Some(Dialog::Person(f)) = self.ui.form_mut() {
                     f.people_found =
                         if text.trim().is_empty() { Vec::new() } else { self.session.suggest_contacts(&text, crate::dialogs::PEOPLE_OFFERED) };
                 }
@@ -380,6 +423,12 @@ impl MailApp {
                 Ok(()) => self.ui.at_sign_in = self.services.starts_at_sign_in(),
                 Err(e) => self.session.notice(tf!("Starting MailCraft at sign-in couldn't be changed: {error}", error = e), true),
             },
+            Action::MailApp(on) => {
+                if let Err(e) = self.services.set_mail_app(on) {
+                    self.session.notice(tf!("Sending from other programs couldn't be changed: {error}", error = e), true);
+                }
+                self.ui.mail_app = self.services.is_mail_app();
+            }
             Action::ShowFormatted(key, on) => self.ui.shown_as.set(&key, on, self.session.prefs.show_html),
             Action::SetLanguage(l) => {
                 if !self.session.org.language.as_ref().is_some_and(|g| g.locked) {
@@ -503,8 +552,9 @@ impl MailApp {
         }
     }
 
-    /// A command for the open dialog: it closes when it's done, else says why.
-    fn submit(&mut self, id: &'static str, p: Value) {
+    /// A command for the open dialog, or (`item`) the form in an item's window of its own: it
+    /// closes when it's done, else says why.
+    fn submit(&mut self, id: &'static str, p: Value, item: bool) {
         match self.session.run(id, &p) {
             Ok(v) => {
                 if id == "contact.create" {
@@ -518,7 +568,12 @@ impl MailApp {
                 if self.session.open_search_folder_name().is_some() {
                     self.ui.search_text.clear();
                 }
-                self.ui.dialog = None;
+                // A check of an account's settings leaves its window open for the answer.
+                if item {
+                    self.ui.item = None;
+                } else if id != "account.check" {
+                    self.ui.dialog = None;
+                }
                 // A rule saved to be run now: run, now that it is.
                 if id == "rules.set"
                     && let Some(at) = p.get("runNow").and_then(Value::as_u64)
@@ -537,7 +592,7 @@ impl MailApp {
             // none is open): never dropped.
             Err(e) => {
                 let said = e.to_string().trim_start_matches("bad parameters: ").to_string();
-                let shown = match self.ui.dialog.as_mut() {
+                let shown = match if item { self.ui.item.as_mut() } else { self.ui.dialog.as_mut() } {
                     Some(d) => d.set_error(said.clone()),
                     None => false,
                 };
@@ -615,7 +670,7 @@ impl MailApp {
             }
             // Microsoft took the sign-in but won't open the mailbox: say why, and what helps.
             SyncStatus::Error { error, kind: FailureKind::MicrosoftImapClosed } => {
-                self.ui.dialog = Some(Dialog::MailboxClosed { account: id.to_string(), email: config.email.clone(), error });
+                self.ui.dialog = Some(Dialog::MailboxClosed { account: id.to_string(), email: config.email.clone(), error, sending: false });
                 return;
             }
             _ => {}

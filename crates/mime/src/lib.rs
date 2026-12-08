@@ -62,7 +62,8 @@ pub use hidden::{HIDDEN_WORDS_MIN, hidden_text};
 use html::*;
 pub use html::*;
 pub use outgoing::{
-    COPY_HEADER, Draft, InlinePicture, OutAttachment, OutCalendar, REPORT_STATUS, SOURCE_HEADER, build, new_message_id, sending_options, with_date,
+    COPY_HEADER, Draft, InlinePicture, OutAttachment, OutCalendar, REPORT_STATUS, SOURCE_HEADER, SUBJECT_MAX, build, clean_subject, new_message_id,
+    same_source, sending_options, with_date, with_subject,
 };
 use outgoing::{b_addr, b_list, fnv, forward_of};
 pub use photos::without_location;
@@ -452,7 +453,7 @@ pub fn parse(raw: &[u8]) -> Option<Parsed> {
             // Flowing text at the size it sets; a layout has its own ([`layout::Block`]).
             let sized = if layout.is_empty() { layout::sized_html(h) } else { None };
             let (text, faces) = sized.as_ref().map_or((h, &[][..]), |(s, f)| (s.as_str(), f.as_slice()));
-            (html::html_to_rich_within(text, WRITTEN_MAX, r.hidden, faces), images, layout)
+            (html::html_to_rich_within(&html::link_color::mark_links(text), WRITTEN_MAX, r.hidden, faces), images, layout)
         }
         _ => (Vec::new(), Vec::new(), Vec::new()),
     };

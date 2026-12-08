@@ -67,8 +67,9 @@ The values live in `crates/ui-egui/src/look/sizes.rs`; the helpers named here ar
 - An item opened (an event, a task, a contact, a person's card) is a window of its own, as a
   message is (`Dialog::window_kind`, `app/windows/items.rs`): moved and sized as the user likes,
   the next of its kind where the last was, its form filling it (`dialogs::form_width`), its title
-  the item's name and what it is. The main window waits behind it, dimmed as behind a dialog, and
-  a click there brings it forward. Inside a page (the browser) it's a dialog.
+  the item's name and what it is. Its form is held apart from the main window's dialog
+  (`UiState::item`), so the main window stays at work beside it; one item is open at a time.
+  Inside a page (the browser) it's a dialog.
 - A field's label is over it (`label_over`), never only a placeholder; fields fill the width they
   have, short ones (a port, a year) are as wide as what they hold. An error goes under its field
   (`field_error`), as a sentence that says what to do.
@@ -78,6 +79,14 @@ The values live in `crates/ui-egui/src/look/sizes.rs`; the helpers named here ar
   placeholder isn't a name (`access::every_text_box_says_what_it_is_for`). Its right-click menu
   is Cut, Copy, Paste and Select all (`keys::text_box_menu`), run as their keys; one with a fuller
   menu of its own (the message's text) says so with `keys::own_menu`.
+- Menus and drop-down lists are opened through `crate::menus` (`drop_down`, `right_click`,
+  `submenu`, a list's `show_choices`), which start their items from the side the text starts on;
+  egui's own calls leave them at the left in Arabic and Hebrew (`menus::tests::every_menu_is_mirrored`).
+- What a right-click menu is for stays lit while the menu is open (`menus::lit`): the pointer is
+  over the menu by then.
+- Up and Down in the message list stop on messages and on collapsed headings; on a heading no
+  message is selected, so nothing acts on one out of sight. Left and Right collapse and expand,
+  the other way round from right to left.
 - A checkbox whose words may wrap uses `checkbox_wrapped`: the box beside the first line. A
   password has an eye to show it (`password_field`); a date has its month to pick from
   (`date_field`).

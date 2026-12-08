@@ -792,7 +792,7 @@
 	Existing data file (optional)	Mevcut veri dosyası (isteğe bağlı)
 	Mail from an old .pst or .mailcraft file comes in first	Önce eski bir .pst veya .mailcraft dosyasındaki postalar alınır
 	Open a data file	Bir veri dosyası aç
-	Bring in an Outlook data file (.pst) or a MailCraft one (.mailcraft). It opens as a mailbox of its own, with its folders, kept on this computer.	Bir Outlook veri dosyası (.pst) veya MailCraft veri dosyası (.mailcraft) getirin. Klasörleriyle birlikte kendi posta kutusu olarak açılır ve bu bilgisayarda tutulur.
+	Bring in an Outlook data file (.pst, .ost) or a MailCraft one (.mailcraft). It opens as a mailbox of its own, with its folders, kept on this computer.	Bir Outlook veri dosyası (.pst, .ost) veya MailCraft veri dosyası (.mailcraft) getirin. Klasörleriyle birlikte kendi posta kutusu olarak açılır ve bu bilgisayarda tutulur.
 	Move up	Yukarı taşı
 	Move down	Aşağı taşı
 	Updating…	Güncelleniyor…
@@ -1749,7 +1749,6 @@ nth	fourth	dördüncü
 nth	last	son
 count	occurrences	kez
 	Its pictures from the web aren't shown here. Go back to HTML code without changing it here, and they're kept.	Web'deki resimleri burada gösterilmez. Burada değiştirmeden HTML koduna dönerseniz korunurlar.
-	In the dark theme, messages keep the light page and colours they were written in	Koyu temada iletiler, yazıldıkları açık sayfayı ve renkleri korur
 	Show messages on a light background	İletileri açık arka planda göster
 	Show messages on the dark background	İletileri koyu arka planda göster
 	Copy picture	Resmi kopyala
@@ -2416,3 +2415,58 @@ count	occurrences	kez
 	none of its folders could be opened: ask for Full Access to it	klasörlerinden hiçbiri açılamadı: tam erişim isteyin
 	you don't have access to it: ask for Full Access to it	erişiminiz yok: tam erişim isteyin
 	Microsoft refuses this mailbox: sign in again to approve reading the mailboxes you have access to, or ask for Full Access on it	Microsoft bu posta kutusunu reddediyor: erişiminiz olan posta kutularının okunmasını onaylamak için yeniden oturum açın veya tam erişim isteyin
+	Use your mail service's server?	Posta hizmetinizin sunucusu kullanılsın mı?
+	Trust a certificate made out to other names?	Başka adlar için verilmiş bir sertifikaya güvenilsin mi?
+	The certificate {host} shows is made out to {names}, not to {host}. A mail service may run your domain's mail on servers of its own names, but someone between you and the server could show such a certificate too.	{host} sunucusunun gösterdiği sertifika {host} için değil, {names} için verilmiş. Bir posta hizmeti alan adınızın postasını kendi adlarını taşıyan sunucularda çalıştırabilir, ancak sizinle sunucu arasındaki biri de böyle bir sertifika gösterebilir.
+	Your mail service gives {servers} for this, which the certificate is made out to. MailCraft can use that instead, checked as usual: nothing needs trusting.	Posta hizmetiniz bunun için {servers} adresini veriyor ve sertifika bu ad için verilmiş. MailCraft bunun yerine onu her zamanki gibi denetleyerek kullanabilir: hiçbir şeye güvenmeniz gerekmez.
+	Use your mail service's server	Posta hizmetinin sunucusunu kullan
+	Looking for your mail service's own servers…	Posta hizmetinizin kendi sunucuları aranıyor…
+	Trust it only if your mail service confirms its servers go by these names, or putting the name it gives in Server settings doesn't work.	Yalnızca posta hizmetiniz sunucularının bu adları taşıdığını onaylarsa ya da verdiği adı sunucu ayarlarına yazmak işe yaramazsa güvenin.
+	Checking the settings…	Ayarlar denetleniyor…
+	A server didn't answer as expected. Check the settings, or go on anyway: MailCraft keeps trying to connect.	Bir sunucu beklendiği gibi yanıt vermedi. Ayarları denetleyin ya da yine de devam edin: MailCraft bağlanmayı denemeyi sürdürür.
+	Add anyway	Yine de ekle
+	Save anyway	Yine de kaydet
+	Mail can't be sent	Posta gönderilemiyor
+	Microsoft won't take mail to send from this account over SMTP: its organisation has turned that off	Microsoft bu hesaptan SMTP üzerinden gönderilecek postayı kabul etmiyor: kuruluşu bunu kapattı
+	Microsoft Graph sends mail without SMTP, and brings the account's calendar and contacts too. The account starts again through it: its mail comes down from the server, and what's waiting in the Outbox is sent through it.	Microsoft Graph postayı SMTP olmadan gönderir ve hesabın takvimini ve kişilerini de getirir. Hesap onun üzerinden yeniden başlar: postası sunucudan indirilir ve Giden Kutusu'nda bekleyenler onun üzerinden gönderilir.
+	Save as Search Folder…	Arama Klasörü olarak kaydet…
+	In the dark theme, messages you read and write stay on a light page, in their own colours	Koyu temada okuduğunuz ve yazdığınız iletiler kendi renkleriyle açık bir sayfada kalır
+	Edit subject	Konuyu düzenle
+	Remind me of attachments I mention	Bahsettiğim ekleri hatırlat
+	A message that says something is attached, such as “see attached”, asks before it's sent with nothing attached.	“Ekte bulabilirsiniz” gibi bir ekten söz eden ileti, hiçbir şey eklenmemişse gönderilmeden önce sorar.
+	The message says “{word}”, but nothing is attached.	İletide “{word}” yazıyor, ancak hiçbir şey eklenmemiş.
+	“{name}” is still open: save or close it first.	“{name}” hâlâ açık: önce kaydedin ya da kapatın.
+	Finish or close the dialog open in the main window first.	Önce ana pencerede açık olan iletişim kutusunu tamamlayın veya kapatın.
+	Finish or close the dialog open in the window of the message you're writing first.	Önce yazmakta olduğunuz iletinin penceresinde açık olan iletişim kutusunu tamamlayın veya kapatın.
+	It was deleted since you opened it. Copy what you need, then close it.	Siz açtıktan sonra silindi. Gerekenleri kopyalayın, sonra kapatın.
+	It was changed since you opened it. Save again to keep what's here instead.	Siz açtıktan sonra değiştirildi. Buradakini korumak için yeniden kaydedin.
+	Forward to	İlet
+	Add to the subject	Konuya ekle
+	Each message is forwarded to them, then the rest is done.	Her ileti onlara iletilir, ardından geri kalanı yapılır.
+	Expand/collapse defaults	Genişletme/daraltma varsayılanları
+	As last left	Son bırakıldığı gibi
+	All expanded	Tümü genişletilmiş
+	All collapsed	Tümü daraltılmış
+	Show fewer	Daha az göster
+	Send files from Word, Excel and other programs with MailCraft	Word, Excel ve diğer programlardaki dosyaları MailCraft ile gönder
+	Sending a file by email from them opens a new message here, with the file attached	Bu programlardan e-postayla dosya göndermek, burada dosyanın eklendiği yeni bir ileti açar
+	Sending from other programs couldn't be changed: {error}	Diğer programlardan gönderme değiştirilemedi: {error}
+	Keyboard shortcuts	Klavye kısayolları
+	Every key and what it does	Her tuş ve ne yaptığı
+	Yours, from {file}	Sizinkiler ({file})
+	MailCraft's	MailCraft'ın kısayolları
+	Flag / Unflag	Bayrakla / Bayrağı kaldır
+	First message	İlk ileti
+	Last message	Son ileti
+	A page down	Bir sayfa aşağı
+	A page up	Bir sayfa yukarı
+	Select the next message too	Sonraki iletiyi de seç
+	Select the previous message too	Önceki iletiyi de seç
+	Select to the first message	İlk iletiye kadar seç
+	Select to the last message	Son iletiye kadar seç
+	Select a page down	Bir sayfa aşağıya kadar seç
+	Select a page up	Bir sayfa yukarıya kadar seç
+	Larger text	Daha büyük metin
+	Smaller text	Daha küçük metin
+	Text at its own size	Metin kendi boyutunda
+	“{name}” removed from Favorites	"{name}" Sık Kullanılanlardan kaldırıldı

@@ -442,6 +442,7 @@ pub(crate) fn tour() {
             Dialog::SendCheck(vec![
                 mailcraft_engine::SendCheck::Lookalike { address: "orders@printsh0p.example".into(), like: "printshop.example".into() },
                 mailcraft_engine::SendCheck::Exposed { count: 12 },
+                mailcraft_engine::SendCheck::NoAttachment { word: "attached".into() },
             ]),
             Dialog::CheckNames(Box::new(crate::dialogs::CheckNamesForm {
                 asks: vec![crate::dialogs::NameChoice {
@@ -523,6 +524,13 @@ pub(crate) fn tour() {
                 account: "sample".into(),
                 email: "zoe@hotmail.com".into(),
                 error: format!("{}. Turn on IMAP on Outlook.com.", mailcraft_engine::model::MICROSOFT_IMAP_CLOSED),
+                sending: false,
+            },
+            Dialog::MailboxClosed {
+                account: "sample".into(),
+                email: "zoe@studio.example".into(),
+                error: mailcraft_engine::model::MICROSOFT_SMTP_CLOSED.into(),
+                sending: true,
             },
             Dialog::TrustCertificate {
                 account: "sample".into(),
@@ -543,6 +551,7 @@ pub(crate) fn tour() {
                     names: vec!["mail.corp.test".into(), "imap.corp.test".into()],
                     not_before: 1_700_000_000,
                     not_after: 1_900_000_000,
+                    other_names: false,
                 }),
             },
             Dialog::add_account_with("zoe@hotmail.com", true),

@@ -537,3 +537,134 @@ fn a_shifted_punctuation_key_of_ones_own_runs() {
     frame(&ctx, &mut a, vec![typed]);
     assert_eq!(a.session.focus.as_ref(), Some(&keys[0]), "Ctrl+Shift+/ went up");
 }
+
+/// Left folds the group of the message the list's focus is on, as Outlook's does, and its heading
+/// has the keyboard, for a screen reader to read; Right shows it again. The other way round in
+/// Hebrew, whose headings' arrows point left.
+#[test]
+fn left_and_right_fold_the_group_from_the_keyboard() {
+    for (lang, fold, show) in [("en", Key::ArrowLeft, Key::ArrowRight), ("he", Key::ArrowRight, Key::ArrowLeft)] {
+        let (mut a, _) = app(&format!("fold-keys-{lang}"));
+        a.ui.language = lang.into();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        for _ in 0..3 {
+            frame(&ctx, &mut a, vec![]);
+        }
+        frame(&ctx, &mut a, vec![key(Key::Home, Modifiers::NONE)]);
+        frame(&ctx, &mut a, vec![]);
+        frame(&ctx, &mut a, vec![key(fold, Modifiers::NONE)]);
+        for _ in 0..3 {
+            frame(&ctx, &mut a, vec![]);
+        }
+        assert!(a.session.heading_folded(0), "{lang}: folded");
+        assert_eq!((a.session.on_heading(), a.session.selection.len()), (Some(0), 0), "{lang}");
+        assert!(a.ui.row_keyboard.is_some() && ctx.memory(|m| m.focused()) == a.ui.row_keyboard, "{lang}: its heading has the keyboard");
+        frame(&ctx, &mut a, vec![key(show, Modifiers::NONE)]);
+        frame(&ctx, &mut a, vec![]);
+        assert!(!a.session.heading_folded(0), "{lang}: shown");
+        // On into the group, one message a press.
+        frame(&ctx, &mut a, vec![key(Key::ArrowDown, Modifiers::NONE)]);
+        frame(&ctx, &mut a, vec![]);
+        assert_eq!(a.session.focus.as_ref(), a.session.row_keys().first(), "{lang}");
+    }
+    crate::i18n::set_current(crate::i18n::Lang::EN);
+}
+
+/// Found in review: Left with text of the message selected, or one of its attachments, folded the
+/// message's group in the list and put the message away. It's the reading pane's there.
+#[test]
+fn left_in_the_reading_pane_leaves_the_list_alone() {
+    let (mut a, _) = app("fold-keys-reading");
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut a, vec![]);
+    frame(&ctx, &mut a, vec![key(Key::Home, Modifiers::NONE)]);
+    for what in ["attachments", "text"] {
+        a.ui.attachments_active = what == "attachments";
+        a.ui.text_selection.keys = what == "text";
+        ctx.memory_mut(|m| {
+            if let Some(f) = m.focused() {
+                m.surrender_focus(f)
+            }
+        });
+        frame(&ctx, &mut a, vec![key(Key::ArrowLeft, Modifiers::NONE)]);
+        assert!(!a.session.heading_folded(0) && a.session.reading.is_some(), "{what}");
+    }
+}
+
+/// The window with `keys` in `keymap.json`, and the folder it's in.
+fn with_keys(name: &str, keys: &str) -> (egui::Context, MailApp, std::path::PathBuf) {
+    let dir = scratch(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("keymap.json"), keys).unwrap();
+    let store = scratch_store(Store::open(&dir).unwrap());
+    sample::seed_if_empty(&store, NOW).unwrap();
+    let a = MailApp::new(Session::open(Some(store), Clock::new(NOW, 0)), Box::new(NullBackend), Box::new(NullServices(NOW)));
+    let ctx = egui::Context::default();
+    (ctx, a, dir)
+}
+
+/// Issue #414: `keymap.json` changed while MailCraft is open is read again as its window comes
+/// forward, with a dialog open too; one gone leaves MailCraft's own keys.
+#[test]
+fn a_changed_keymap_is_read_as_the_window_comes_forward() {
+    let (ctx, mut a, dir) = with_keys("keys-again", r#"{"j": "list.prev"}"#);
+    frame(&ctx, &mut a, vec![]);
+    frame(&ctx, &mut a, vec![key(Key::Home, Modifiers::NONE)]);
+    let keys = a.session.row_keys();
+    std::fs::write(dir.join("keymap.json"), r#"{"j": "list.last"}"#).unwrap();
+    a.ui.dialog = Some(Dialog::move_to());
+    frame(&ctx, &mut a, vec![Event::WindowFocused(true)]);
+    a.ui.dialog = None;
+    frame(&ctx, &mut a, vec![]);
+    frame(&ctx, &mut a, vec![key(Key::J, Modifiers::NONE)]);
+    assert_eq!(a.session.focus.as_ref(), keys.last());
+    std::fs::write(dir.join("keymap.json"), "{").unwrap();
+    frame(&ctx, &mut a, vec![Event::WindowFocused(true)]);
+    assert!(a.session.notices.last().is_some_and(|n| n.error && n.text.contains("keymap.json")), "a slip is said");
+    std::fs::remove_file(dir.join("keymap.json")).unwrap();
+    frame(&ctx, &mut a, vec![Event::WindowFocused(true)]);
+    frame(&ctx, &mut a, vec![key(Key::Home, Modifiers::NONE)]);
+    frame(&ctx, &mut a, vec![key(Key::J, Modifiers::NONE)]);
+    assert_eq!(a.session.focus.as_ref(), Some(&keys[1]), "J goes down again");
+}
+
+/// Issue #414: the list of keys has the user's own as the file has them, and leaves out the ones
+/// of MailCraft's they take over, or take away.
+#[test]
+fn the_key_list_shows_the_keys_in_force() {
+    let (ctx, mut a, _) = with_keys(
+        "key-list",
+        r#"{"j": "list.prev", "ctrl+r": null, "g s": {"command": "folder.unified", "params": {"role": "sent"}}, "q": "help.keys"}"#,
+    );
+    frame(&ctx, &mut a, vec![]);
+    frame(&ctx, &mut a, vec![key(Key::Q, Modifiers::NONE)]);
+    let Some(Dialog::Keys(list)) = &a.ui.dialog else { panic!("no list") };
+    let own: Vec<(&str, &str)> = list.own.iter().map(|(k, w)| (k.as_str(), w.as_str())).collect();
+    assert_eq!(own, [("G S", r#"folder.unified {"role":"sent"}"#), ("J", "list.prev"), ("Q", "help.keys")]);
+    let of = |what: &str| list.built_in.iter().find(|(_, w)| *w == what).map(|(k, _)| k.as_str());
+    assert_eq!((of("Next message"), of("Reply")), (Some("Down"), None));
+    frame(&ctx, &mut a, vec![key(Key::Escape, Modifiers::NONE)]);
+    assert!(a.ui.dialog.is_none());
+}
+
+/// Issue #414: a key scrolls the message in the reading pane, down and back up, the list staying
+/// where it is; and one goes to the next folder, only in Mail.
+#[test]
+fn keys_scroll_the_message_and_step_folders() {
+    let down = r#"{"command": "reading.scrollDown", "params": {"page": true}}"#;
+    let (ctx, mut a, _) = with_keys("scroll-keys", &format!(r#"{{"d": {down}, "u": "reading.scrollUp", "n": "folderPane.next"}}"#));
+    frame(&ctx, &mut a, vec![]);
+    frame(&ctx, &mut a, vec![key(Key::Home, Modifiers::NONE)]);
+    let (focus, reading) = (a.session.focus.clone(), a.session.reading.as_ref().map(|r| r.key.clone()));
+    frame(&ctx, &mut a, vec![key(Key::D, Modifiers::NONE)]);
+    assert!(a.session.reading_scroll.is_none(), "the pane took it");
+    assert_eq!((&a.session.focus, a.session.reading.as_ref().map(|r| r.key.clone())), (&focus, reading));
+    let view = a.session.view.clone();
+    a.run("view.calendar", json!({}));
+    frame(&ctx, &mut a, vec![key(Key::N, Modifiers::NONE)]);
+    assert_eq!(a.session.view, view, "the folders aren't Calendar's");
+    a.run("view.mail", json!({}));
+    frame(&ctx, &mut a, vec![key(Key::N, Modifiers::NONE)]);
+    assert_ne!(a.session.view, view);
+}

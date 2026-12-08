@@ -16,6 +16,7 @@ pub mod mailto;
 pub mod messages;
 pub mod pim;
 pub mod search;
+pub mod written_links;
 
 mod account;
 mod folder;
@@ -23,8 +24,9 @@ mod folder;
 pub use account::{
     AccountConfig, DavSettings, DiscoverRules, EWS_AUTODISCOVER, GOOGLE_APP_PASSWORD_NEEDED, GOOGLE_APP_PASSWORDS, GRAPH_URL, MAX_AUTHORITY_BYTES,
     MAX_CHECK_MINUTES, MAX_TRUSTED_AUTHORITIES, MAX_TRUSTED_CERTIFICATES, MAX_USER_AGENT, MICROSOFT_IMAP_CLOSED, MICROSOFT_NO_PASSWORDS,
-    SHARED_MAILBOX_DENIED, SHARED_MAILBOX_EMPTY, SHARED_MAILBOX_REFUSED, Security, ServerConfig, SignInMethod, files_sent_mail_itself, google_mail,
-    google_wants_app_password, is_certificate_fingerprint, microsoft_consumer, microsoft_password_account, oauth_provider_for, user_agent,
+    MICROSOFT_SMTP_CLOSED, SHARED_MAILBOX_DENIED, SHARED_MAILBOX_EMPTY, SHARED_MAILBOX_REFUSED, Security, ServerConfig, SignInMethod,
+    files_sent_mail_itself, google_mail, google_wants_app_password, is_certificate_fingerprint, microsoft_consumer, microsoft_password_account,
+    oauth_provider_for, user_agent,
 };
 pub use folder::{
     Folder, FolderRole, arrange_folders, child_path, inbox_root, is_orderable, is_within, mark_root, pane_order, rebase_path, sort_folders,
@@ -41,8 +43,8 @@ pub use dates::zone;
 pub use encoding::path;
 pub use encoding::{base64, utf7};
 pub use job::{
-    DirectoryPerson, Event, FailureKind, FollowUpDay, HeldKey, Job, LOCAL_CERTIFICATE, Op, PgpSignature, PgpWork, Private, REMOTE_CERTIFICATE,
-    Revocation, Secret, SyncStatus, UntrustedCertificate,
+    Checked, CheckedAt, DirectoryPerson, Event, FailureKind, FollowUpDay, HeldKey, Job, LOCAL_CERTIFICATE, OTHER_NAMES_CERTIFICATE, Op, PgpSignature,
+    PgpWork, Private, REMOTE_CERTIFICATE, Revocation, Secret, SyncStatus, UntrustedCertificate,
 };
 pub use path::file_name;
 pub use signature::Signature;

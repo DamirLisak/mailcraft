@@ -794,7 +794,7 @@ month	May	5月
 	Existing data file (optional)	既存のデータ ファイル (省略可)
 	Mail from an old .pst or .mailcraft file comes in first	古い .pst または .mailcraft ファイルのメールを最初に取り込みます
 	Open a data file	データ ファイルを開く
-	Bring in an Outlook data file (.pst) or a MailCraft one (.mailcraft). It opens as a mailbox of its own, with its folders, kept on this computer.	Outlook のデータ ファイル (.pst) または MailCraft のファイル (.mailcraft) を取り込みます。フォルダーごと独立したメールボックスとして開き、このコンピューターに保存されます。
+	Bring in an Outlook data file (.pst, .ost) or a MailCraft one (.mailcraft). It opens as a mailbox of its own, with its folders, kept on this computer.	Outlook のデータ ファイル (.pst, .ost) または MailCraft のファイル (.mailcraft) を取り込みます。フォルダーごと独立したメールボックスとして開き、このコンピューターに保存されます。
 	Move up	上へ移動
 	Move down	下へ移動
 	Updating…	更新しています…
@@ -1745,7 +1745,6 @@ nth	fourth	第4
 nth	last	最終
 count	occurrences	回
 	Its pictures from the web aren't shown here. Go back to HTML code without changing it here, and they're kept.	Web 上の画像はここには表示されません。ここで変更せずに HTML コードに戻すと、画像は保持されます。
-	In the dark theme, messages keep the light page and colours they were written in	ダーク テーマでも、メッセージは書かれたときの明るいページと色のまま表示されます
 	Show messages on a light background	メッセージを明るい背景で表示する
 	Show messages on the dark background	メッセージを暗い背景で表示する
 	Copy picture	画像をコピー
@@ -2412,3 +2411,58 @@ count	occurrences	回
 	none of its folders could be opened: ask for Full Access to it	フォルダーを 1 つも開けませんでした: フル アクセス権を依頼してください
 	you don't have access to it: ask for Full Access to it	アクセス権がありません: フル アクセス権を依頼してください
 	Microsoft refuses this mailbox: sign in again to approve reading the mailboxes you have access to, or ask for Full Access on it	Microsoft がこのメールボックスを拒否しています: もう一度サインインして、アクセス権のあるメールボックスの読み取りを承認するか、フル アクセス権を依頼してください
+	Use your mail service's server?	メールサービスのサーバーを使用しますか？
+	Trust a certificate made out to other names?	別の名前に対して発行された証明書を信頼しますか？
+	The certificate {host} shows is made out to {names}, not to {host}. A mail service may run your domain's mail on servers of its own names, but someone between you and the server could show such a certificate too.	{host} が提示した証明書は {host} ではなく {names} に対して発行されています。メールサービスは独自の名前のサーバーでドメインのメールを運用していることがありますが、あなたとサーバーの間にいる第三者も同じような証明書を提示できます。
+	Your mail service gives {servers} for this, which the certificate is made out to. MailCraft can use that instead, checked as usual: nothing needs trusting.	メールサービスはこの用途に {servers} を指定しており、証明書はその名前に対して発行されています。代わりにそちらを使えば、MailCraft は通常どおり確認でき、何かを信頼する必要はありません。
+	Use your mail service's server	メールサービスのサーバーを使用
+	Looking for your mail service's own servers…	メールサービス自身のサーバーを探しています…
+	Trust it only if your mail service confirms its servers go by these names, or putting the name it gives in Server settings doesn't work.	メールサービスが自社のサーバーがこれらの名前であることを確認した場合、またはサービスが指定する名前をサーバー設定に入力してもうまくいかない場合にのみ信頼してください。
+	Checking the settings…	設定を確認しています…
+	A server didn't answer as expected. Check the settings, or go on anyway: MailCraft keeps trying to connect.	サーバーが想定どおりに応答しませんでした。設定を確認するか、このまま続行してください。MailCraft は接続を試み続けます。
+	Add anyway	このまま追加
+	Save anyway	このまま保存
+	Mail can't be sent	メールを送信できません
+	Microsoft won't take mail to send from this account over SMTP: its organisation has turned that off	Microsoft はこのアカウントから SMTP で送信するメールを受け付けません。組織がこれを無効にしています
+	Microsoft Graph sends mail without SMTP, and brings the account's calendar and contacts too. The account starts again through it: its mail comes down from the server, and what's waiting in the Outbox is sent through it.	Microsoft Graph は SMTP を使わずにメールを送信し、アカウントの予定表と連絡先も取り込みます。アカウントは Graph 経由で最初からやり直します。メールはサーバーからダウンロードされ、送信トレイで待っているメールは Graph 経由で送信されます。
+	Save as Search Folder…	検索フォルダーとして保存…
+	In the dark theme, messages you read and write stay on a light page, in their own colours	ダーク テーマでも、読むメッセージと書くメッセージは明るいページのまま、元の色で表示されます
+	Edit subject	件名を編集
+	Remind me of attachments I mention	本文で触れた添付ファイルを確認する
+	A message that says something is attached, such as “see attached”, asks before it's sent with nothing attached.	「添付をご覧ください」のように添付に触れたメッセージに何も添付されていないときは、送信前に確認します。
+	The message says “{word}”, but nothing is attached.	メッセージに「{word}」とありますが、何も添付されていません。
+	“{name}” is still open: save or close it first.	「{name}」がまだ開いています。先に保存するか閉じてください。
+	Finish or close the dialog open in the main window first.	先にメイン ウィンドウで開いているダイアログを完了するか閉じてください。
+	Finish or close the dialog open in the window of the message you're writing first.	先に作成中のメッセージのウィンドウで開いているダイアログを完了するか閉じてください。
+	It was deleted since you opened it. Copy what you need, then close it.	開いた後に削除されました。必要な内容をコピーしてから閉じてください。
+	It was changed since you opened it. Save again to keep what's here instead.	開いた後に変更されました。ここにある内容を残すには、もう一度保存してください。
+	Forward to	転送先
+	Add to the subject	件名に追加
+	Each message is forwarded to them, then the rest is done.	各メッセージをその宛先に転送してから、残りを実行します。
+	Expand/collapse defaults	展開/折りたたみの既定値
+	As last left	前回の状態のまま
+	All expanded	すべて展開
+	All collapsed	すべて折りたたみ
+	Show fewer	表示を減らす
+	Send files from Word, Excel and other programs with MailCraft	Word、Excel などのプログラムのファイルを MailCraft で送信する
+	Sending a file by email from them opens a new message here, with the file attached	これらのプログラムからファイルをメールで送ると、ファイルを添付した新しいメッセージがここで開きます
+	Sending from other programs couldn't be changed: {error}	ほかのプログラムからの送信を変更できませんでした: {error}
+	Keyboard shortcuts	キーボード ショートカット
+	Every key and what it does	すべてのキーとその動作
+	Yours, from {file}	自分のキー ({file})
+	MailCraft's	MailCraft のキー
+	Flag / Unflag	フラグを設定/解除
+	First message	最初のメッセージ
+	Last message	最後のメッセージ
+	A page down	1 ページ下へ
+	A page up	1 ページ上へ
+	Select the next message too	次のメッセージも選択
+	Select the previous message too	前のメッセージも選択
+	Select to the first message	最初のメッセージまで選択
+	Select to the last message	最後のメッセージまで選択
+	Select a page down	1 ページ下まで選択
+	Select a page up	1 ページ上まで選択
+	Larger text	文字を大きく
+	Smaller text	文字を小さく
+	Text at its own size	文字を元のサイズに
+	“{name}” removed from Favorites	「{name}」をお気に入りから削除しました

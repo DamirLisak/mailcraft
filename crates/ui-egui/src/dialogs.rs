@@ -27,7 +27,7 @@ mod person;
 pub(crate) mod pim_dialogs;
 pub(crate) use categories::colour_name;
 pub(crate) use frame::{MAIN_FIRST, button_row, button_row_from};
-use frame::{buttons, close_row, danger_buttons, title_id};
+use frame::{buttons, buttons_also, close_row, danger_buttons, title_id};
 pub(crate) use frame::{dialog_frame, form_width, from_start, in_a_window, show, show_in_window};
 pub(crate) use frame::{field_error, label_over, title};
 #[cfg(test)]
@@ -148,6 +148,9 @@ pub enum Dialog {
         account: String,
         email: String,
         error: String,
+        /// It's sending that's closed: the organisation turned off sending over SMTP (issue
+        /// #403), not IMAP.
+        sending: bool,
     },
     /// A mail server showed a certificate no authority vouches for (issues #77 and #105): whether
     /// to trust that one for the account.
@@ -340,6 +343,8 @@ pub enum Dialog {
     Templates(Box<TemplatesForm>),
     /// A module's toolbar changed (issue #380): its buttons, their order, its own again.
     Toolbar(Box<ToolbarForm>),
+    /// Every key and what it does (issue #414).
+    Keys(Box<KeyList>),
 }
 
 /// Whether deleting `f` deletes it for good (it's in Deleted Items, or its account has none),
@@ -392,7 +397,7 @@ fn body(ui: &mut Ui, d: &mut Dialog, s: &Session, pics: &mut crate::reading::Pic
         | Dialog::FolderProperties { .. }
         | Dialog::ConfirmEmpty { .. } => folders::draw(ui, d, s, t, acts),
         Dialog::NewCategory { .. } | Dialog::Categories => categories::draw(ui, d, s, t, acts),
-        Dialog::Rules | Dialog::EditRule(..) | Dialog::SearchFolder(..) | Dialog::QuickStep(..) | Dialog::Toolbar(..) => {
+        Dialog::Rules | Dialog::EditRule(..) | Dialog::SearchFolder(..) | Dialog::QuickStep(..) | Dialog::Toolbar(..) | Dialog::Keys(..) => {
             organize::draw(ui, d, s, t, acts)
         }
         Dialog::SelectNames(..)

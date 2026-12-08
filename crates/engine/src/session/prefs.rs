@@ -104,6 +104,34 @@ impl FolderDensity {
     }
 }
 
+/// How a folder's headings are each time it opens (Outlook's Expand/collapse defaults).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OpenGroups {
+    /// Folded as they were left ([`Prefs::folded_groups`]).
+    #[default]
+    AsLeft,
+    Expanded,
+    Collapsed,
+}
+
+impl OpenGroups {
+    pub const ALL: [OpenGroups; 3] = [OpenGroups::AsLeft, OpenGroups::Expanded, OpenGroups::Collapsed];
+
+    /// As `view.groupDefaults` takes it.
+    pub fn code(self) -> &'static str {
+        match self {
+            OpenGroups::AsLeft => "asLeft",
+            OpenGroups::Expanded => "expanded",
+            OpenGroups::Collapsed => "collapsed",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<OpenGroups> {
+        OpenGroups::ALL.into_iter().find(|d| d.code() == code)
+    }
+}
+
 /// Settings the user changes from the View tab (saved by the app).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -173,6 +201,8 @@ pub struct Prefs {
     /// folder's, by arrangement and heading.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub folded_groups: BTreeMap<String, BTreeSet<String>>,
+    /// Each time a folder opens: its headings as they were left, all shown or all folded.
+    pub open_groups: OpenGroups,
     /// The list under headings, as it's arranged (Today, Yesterday…; a sender's name): off, its
     /// messages follow one another with nothing between.
     pub groups: bool,
@@ -256,6 +286,10 @@ pub struct Prefs {
     /// A signature put in starts with the `-- ` line (RFC 3676's delimiter, which mail programs
     /// find a signature by); off (#354), it goes in as Outlook puts one, without.
     pub signature_line: bool,
+    /// A message whose text says something is attached ("see attached") but that has nothing
+    /// attached is held before it's sent, to look at (issue #406), as Outlook's attachment
+    /// reminder. On at first.
+    pub attachment_reminder: bool,
     /// The interface's text size in percent (the comment on issue #267): everything in the
     /// window drawn larger or smaller, as a browser zooms; 100 is MailCraft's own.
     #[serde(default = "normal_text", skip_serializing_if = "is_normal_text", deserialize_with = "checked_text_size")]
@@ -311,6 +345,10 @@ pub struct Prefs {
     pub last_open: Option<StartIn>,
     /// The folder pane shows Favorites at its top (issue #11: it could only be collapsed).
     pub show_favorites: bool,
+    /// Favorites has All Inboxes, with several accounts (issue #408: it was always there).
+    pub all_inboxes: bool,
+    /// Favorites has All Sent, with several accounts (issue #408).
+    pub all_sent: bool,
     /// Meeting invitations go into the calendar as tentative when they arrive, before they're
     /// answered, as Outlook shows them (issue #20).
     pub tentative_invites: bool,
@@ -529,6 +567,7 @@ impl Default for Prefs {
             folder_density: FolderDensity::Spacious,
             folder_order: BTreeMap::new(),
             folded_groups: BTreeMap::new(),
+            open_groups: OpenGroups::AsLeft,
             groups: true,
             single_line: false,
             category_names: false,
@@ -562,6 +601,7 @@ impl Default for Prefs {
             compose_size: None,
             compose_html: false,
             signature_line: true,
+            attachment_reminder: true,
             text_size: NORMAL_TEXT,
             close_to_tray: false,
             start_in_tray: false,
@@ -576,6 +616,8 @@ impl Default for Prefs {
             new_mail_window: true,
             reply_window: false,
             show_favorites: true,
+            all_inboxes: true,
+            all_sent: true,
             tentative_invites: true,
             record_answers: true,
             agents: false,

@@ -791,7 +791,7 @@
 	Existing data file (optional)	File di dati esistente (facoltativo)
 	Mail from an old .pst or .mailcraft file comes in first	La posta di un vecchio file .pst o .mailcraft viene importata per prima
 	Open a data file	Apri un file di dati
-	Bring in an Outlook data file (.pst) or a MailCraft one (.mailcraft). It opens as a mailbox of its own, with its folders, kept on this computer.	Importa un file di dati di Outlook (.pst) o di MailCraft (.mailcraft). Si apre come una cassetta postale a sé, con le sue cartelle, conservata su questo computer.
+	Bring in an Outlook data file (.pst, .ost) or a MailCraft one (.mailcraft). It opens as a mailbox of its own, with its folders, kept on this computer.	Importa un file di dati di Outlook (.pst, .ost) o di MailCraft (.mailcraft). Si apre come una cassetta postale a sé, con le sue cartelle, conservata su questo computer.
 	Move up	Sposta su
 	Move down	Sposta giù
 	Updating…	Aggiornamento…
@@ -1748,7 +1748,6 @@ nth	fourth	quarto
 nth	last	ultimo
 count	occurrences	ripetizioni
 	Its pictures from the web aren't shown here. Go back to HTML code without changing it here, and they're kept.	Le sue immagini dal web non sono mostrate qui. Torna al codice HTML senza modificarla qui e restano.
-	In the dark theme, messages keep the light page and colours they were written in	Con il tema scuro, i messaggi mantengono la pagina chiara e i colori con cui sono stati scritti
 	Show messages on a light background	Mostra i messaggi su sfondo chiaro
 	Show messages on the dark background	Mostra i messaggi su sfondo scuro
 	Copy picture	Copia immagine
@@ -2415,3 +2414,58 @@ count	occurrences	ripetizioni
 	none of its folders could be opened: ask for Full Access to it	non è stato possibile aprire nessuna delle sue cartelle: chiedi l'accesso completo
 	you don't have access to it: ask for Full Access to it	non hai accesso: chiedi l'accesso completo
 	Microsoft refuses this mailbox: sign in again to approve reading the mailboxes you have access to, or ask for Full Access on it	Microsoft rifiuta questa cassetta: accedi di nuovo per approvare la lettura delle cassette a cui hai accesso, o chiedi l'accesso completo
+	Use your mail service's server?	Usare il server del tuo servizio di posta?
+	Trust a certificate made out to other names?	Considerare attendibile un certificato rilasciato per altri nomi?
+	The certificate {host} shows is made out to {names}, not to {host}. A mail service may run your domain's mail on servers of its own names, but someone between you and the server could show such a certificate too.	Il certificato mostrato da {host} è rilasciato per {names}, non per {host}. Un servizio di posta può gestire la posta del tuo dominio su server con nomi propri, ma anche qualcuno tra te e il server potrebbe mostrare un certificato del genere.
+	Your mail service gives {servers} for this, which the certificate is made out to. MailCraft can use that instead, checked as usual: nothing needs trusting.	Il tuo servizio di posta indica {servers} per questo, e il certificato è rilasciato per quel nome. MailCraft può usarlo al suo posto, verificato come al solito: non c'è nulla da considerare attendibile.
+	Use your mail service's server	Usa il server del servizio di posta
+	Looking for your mail service's own servers…	Ricerca dei server del tuo servizio di posta…
+	Trust it only if your mail service confirms its servers go by these names, or putting the name it gives in Server settings doesn't work.	Consideralo attendibile solo se il tuo servizio di posta conferma che i suoi server usano questi nomi, o se il nome che indica non funziona nelle impostazioni del server.
+	Checking the settings…	Verifica delle impostazioni…
+	A server didn't answer as expected. Check the settings, or go on anyway: MailCraft keeps trying to connect.	Un server non ha risposto come previsto. Controlla le impostazioni o continua comunque: MailCraft continua a provare a connettersi.
+	Add anyway	Aggiungi comunque
+	Save anyway	Salva comunque
+	Mail can't be sent	Impossibile inviare la posta
+	Microsoft won't take mail to send from this account over SMTP: its organisation has turned that off	Microsoft non accetta posta da inviare da questo account tramite SMTP: la sua organizzazione l'ha disattivato
+	Microsoft Graph sends mail without SMTP, and brings the account's calendar and contacts too. The account starts again through it: its mail comes down from the server, and what's waiting in the Outbox is sent through it.	Microsoft Graph invia la posta senza SMTP e porta anche il calendario e i contatti dell'account. L'account riparte tramite esso: la sua posta viene scaricata dal server e ciò che attende nella Posta in uscita viene inviato tramite esso.
+	Save as Search Folder…	Salva come cartella di ricerca…
+	In the dark theme, messages you read and write stay on a light page, in their own colours	Nel tema scuro, i messaggi che leggi e scrivi restano su una pagina chiara, con i loro colori
+	Edit subject	Modifica oggetto
+	Remind me of attachments I mention	Ricordami gli allegati che cito
+	A message that says something is attached, such as “see attached”, asks before it's sent with nothing attached.	Un messaggio che dice di avere qualcosa in allegato, come «vedi allegato», chiede prima di essere inviato senza allegati.
+	The message says “{word}”, but nothing is attached.	Il messaggio dice «{word}», ma non c'è nulla in allegato.
+	“{name}” is still open: save or close it first.	«{name}» è ancora aperto: salvalo o chiudilo prima.
+	Finish or close the dialog open in the main window first.	Completa o chiudi prima la finestra di dialogo aperta nella finestra principale.
+	Finish or close the dialog open in the window of the message you're writing first.	Completa o chiudi prima la finestra di dialogo aperta nella finestra del messaggio che stai scrivendo.
+	It was deleted since you opened it. Copy what you need, then close it.	È stato eliminato da quando l'hai aperto. Copia ciò che ti serve, poi chiudilo.
+	It was changed since you opened it. Save again to keep what's here instead.	È stato modificato da quando l'hai aperto. Salva di nuovo per mantenere ciò che c'è qui.
+	Forward to	Inoltra a
+	Add to the subject	Aggiungi all'oggetto
+	Each message is forwarded to them, then the rest is done.	Ogni messaggio viene inoltrato a loro, poi si fa il resto.
+	Expand/collapse defaults	Impostazioni predefinite espandi/comprimi
+	As last left	Come lasciati l'ultima volta
+	All expanded	Tutti espansi
+	All collapsed	Tutti compressi
+	Show fewer	Mostra meno
+	Send files from Word, Excel and other programs with MailCraft	Invia i file da Word, Excel e altri programmi con MailCraft
+	Sending a file by email from them opens a new message here, with the file attached	Inviando un file per email da questi programmi si apre qui un nuovo messaggio con il file allegato
+	Sending from other programs couldn't be changed: {error}	Impossibile modificare l'invio da altri programmi: {error}
+	Keyboard shortcuts	Scelte rapide da tastiera
+	Every key and what it does	Ogni tasto e che cosa fa
+	Yours, from {file}	Le tue, da {file}
+	MailCraft's	Quelle di MailCraft
+	Flag / Unflag	Contrassegna / Rimuovi contrassegno
+	First message	Primo messaggio
+	Last message	Ultimo messaggio
+	A page down	Una pagina in giù
+	A page up	Una pagina in su
+	Select the next message too	Seleziona anche il messaggio successivo
+	Select the previous message too	Seleziona anche il messaggio precedente
+	Select to the first message	Seleziona fino al primo messaggio
+	Select to the last message	Seleziona fino all'ultimo messaggio
+	Select a page down	Seleziona una pagina in giù
+	Select a page up	Seleziona una pagina in su
+	Larger text	Testo più grande
+	Smaller text	Testo più piccolo
+	Text at its own size	Testo alla dimensione normale
+	“{name}” removed from Favorites	Elemento rimosso dai Preferiti: «{name}»

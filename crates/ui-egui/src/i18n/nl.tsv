@@ -793,7 +793,7 @@ month	May	mei
 	Existing data file (optional)	Bestaand gegevensbestand (optioneel)
 	Mail from an old .pst or .mailcraft file comes in first	E-mail uit een oud .pst- of .mailcraft-bestand komt eerst binnen
 	Open a data file	Een gegevensbestand openen
-	Bring in an Outlook data file (.pst) or a MailCraft one (.mailcraft). It opens as a mailbox of its own, with its folders, kept on this computer.	Haal een Outlook-gegevensbestand (.pst) of een MailCraft-bestand (.mailcraft) binnen. Het opent als een eigen postvak, met zijn mappen, bewaard op deze computer.
+	Bring in an Outlook data file (.pst, .ost) or a MailCraft one (.mailcraft). It opens as a mailbox of its own, with its folders, kept on this computer.	Haal een Outlook-gegevensbestand (.pst, .ost) of een MailCraft-bestand (.mailcraft) binnen. Het opent als een eigen postvak, met zijn mappen, bewaard op deze computer.
 	Move up	Omhoog
 	Move down	Omlaag
 	Updating…	Bijwerken…
@@ -1744,7 +1744,6 @@ nth	fourth	vierde
 nth	last	laatste
 count	occurrences	keer
 	Its pictures from the web aren't shown here. Go back to HTML code without changing it here, and they're kept.	Afbeeldingen van het web worden hier niet getoond. Ga terug naar de HTML-code zonder hier iets te wijzigen en ze blijven bewaard.
-	In the dark theme, messages keep the light page and colours they were written in	In het donkere thema houden berichten de lichte pagina en de kleuren waarin ze geschreven zijn
 	Show messages on a light background	Berichten op een lichte achtergrond tonen
 	Show messages on the dark background	Berichten op de donkere achtergrond tonen
 	Copy picture	Afbeelding kopiëren
@@ -2411,3 +2410,58 @@ count	occurrences	keer
 	none of its folders could be opened: ask for Full Access to it	geen van de mappen kon worden geopend: vraag om volledige toegang ertoe
 	you don't have access to it: ask for Full Access to it	u hebt er geen toegang toe: vraag om volledige toegang ertoe
 	Microsoft refuses this mailbox: sign in again to approve reading the mailboxes you have access to, or ask for Full Access on it	Microsoft weigert dit postvak: meld u opnieuw aan om het lezen van de postvakken waartoe u toegang hebt goed te keuren, of vraag om volledige toegang ertoe
+	Use your mail service's server?	De server van je maildienst gebruiken?
+	Trust a certificate made out to other names?	Een certificaat voor andere namen vertrouwen?
+	The certificate {host} shows is made out to {names}, not to {host}. A mail service may run your domain's mail on servers of its own names, but someone between you and the server could show such a certificate too.	Het certificaat dat {host} toont, is uitgegeven voor {names}, niet voor {host}. Een maildienst kan de mail van je domein op servers met eigen namen draaien, maar iemand tussen jou en de server kan ook zo'n certificaat tonen.
+	Your mail service gives {servers} for this, which the certificate is made out to. MailCraft can use that instead, checked as usual: nothing needs trusting.	Je maildienst geeft hiervoor {servers} op, en voor die naam is het certificaat uitgegeven. MailCraft kan die in plaats daarvan gebruiken, gecontroleerd zoals altijd: je hoeft niets te vertrouwen.
+	Use your mail service's server	Server van de maildienst gebruiken
+	Looking for your mail service's own servers…	De eigen servers van je maildienst worden gezocht…
+	Trust it only if your mail service confirms its servers go by these names, or putting the name it gives in Server settings doesn't work.	Vertrouw het alleen als je maildienst bevestigt dat zijn servers deze namen hebben, of als de naam die hij opgeeft in de serverinstellingen niet werkt.
+	Checking the settings…	Instellingen controleren…
+	A server didn't answer as expected. Check the settings, or go on anyway: MailCraft keeps trying to connect.	Een server antwoordde niet zoals verwacht. Controleer de instellingen, of ga toch door: MailCraft blijft proberen verbinding te maken.
+	Add anyway	Toch toevoegen
+	Save anyway	Toch opslaan
+	Mail can't be sent	E-mail kan niet worden verzonden
+	Microsoft won't take mail to send from this account over SMTP: its organisation has turned that off	Microsoft neemt geen e-mail aan om via SMTP vanaf dit account te verzenden: de organisatie heeft dat uitgeschakeld
+	Microsoft Graph sends mail without SMTP, and brings the account's calendar and contacts too. The account starts again through it: its mail comes down from the server, and what's waiting in the Outbox is sent through it.	Microsoft Graph verzendt e-mail zonder SMTP en brengt ook de agenda en contactpersonen van het account mee. Het account begint er opnieuw mee: de e-mail wordt van de server gedownload en wat in het Postvak UIT wacht, wordt erlangs verzonden.
+	Save as Search Folder…	Opslaan als zoekmap…
+	In the dark theme, messages you read and write stay on a light page, in their own colours	In het donkere thema blijven berichten die u leest en schrijft op een lichte pagina, in hun eigen kleuren
+	Edit subject	Onderwerp bewerken
+	Remind me of attachments I mention	Herinner me aan bijlagen die ik noem
+	A message that says something is attached, such as “see attached”, asks before it's sent with nothing attached.	Een bericht dat iets bijgevoegds noemt, zoals “zie bijlage”, vraagt het eerst als er niets is bijgevoegd.
+	The message says “{word}”, but nothing is attached.	Het bericht zegt “{word}”, maar er is niets bijgevoegd.
+	“{name}” is still open: save or close it first.	“{name}” is nog open: sla het eerst op of sluit het.
+	Finish or close the dialog open in the main window first.	Rond eerst het dialoogvenster af dat in het hoofdvenster openstaat, of sluit het.
+	Finish or close the dialog open in the window of the message you're writing first.	Rond eerst het dialoogvenster af dat openstaat in het venster van het bericht dat u schrijft, of sluit het.
+	It was deleted since you opened it. Copy what you need, then close it.	Het is verwijderd sinds u het opende. Kopieer wat u nodig hebt en sluit het daarna.
+	It was changed since you opened it. Save again to keep what's here instead.	Het is gewijzigd sinds u het opende. Sla opnieuw op om te houden wat hier staat.
+	Forward to	Doorsturen naar
+	Add to the subject	Aan het onderwerp toevoegen
+	Each message is forwarded to them, then the rest is done.	Elk bericht wordt naar hen doorgestuurd, daarna wordt de rest gedaan.
+	Expand/collapse defaults	Standaard uitvouwen/samenvouwen
+	As last left	Zoals laatst achtergelaten
+	All expanded	Alle uitgevouwen
+	All collapsed	Alle samengevouwen
+	Show fewer	Minder weergeven
+	Send files from Word, Excel and other programs with MailCraft	Bestanden uit Word, Excel en andere programma's met MailCraft verzenden
+	Sending a file by email from them opens a new message here, with the file attached	Als u daar een bestand per e-mail verzendt, wordt hier een nieuw bericht met het bestand als bijlage geopend
+	Sending from other programs couldn't be changed: {error}	Het verzenden vanuit andere programma's kon niet worden gewijzigd: {error}
+	Keyboard shortcuts	Sneltoetsen
+	Every key and what it does	Elke toets en wat die doet
+	Yours, from {file}	Die van jou, uit {file}
+	MailCraft's	Die van MailCraft
+	Flag / Unflag	Markeren / Markering wissen
+	First message	Eerste bericht
+	Last message	Laatste bericht
+	A page down	Een pagina omlaag
+	A page up	Een pagina omhoog
+	Select the next message too	Ook het volgende bericht selecteren
+	Select the previous message too	Ook het vorige bericht selecteren
+	Select to the first message	Selecteren tot het eerste bericht
+	Select to the last message	Selecteren tot het laatste bericht
+	Select a page down	Een pagina omlaag selecteren
+	Select a page up	Een pagina omhoog selecteren
+	Larger text	Grotere tekst
+	Smaller text	Kleinere tekst
+	Text at its own size	Tekst op normale grootte
+	“{name}” removed from Favorites	‘{name}’ uit Favorieten verwijderd

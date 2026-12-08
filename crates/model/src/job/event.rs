@@ -74,6 +74,12 @@ pub enum Event {
         account: String,
         refused: Vec<(String, String)>,
     },
+    /// A message the server can't change in place was replaced by a changed copy ([`Op::SetSubject`],
+    /// issue #392): it's `to` now, where it was `from`.
+    Replaced {
+        from: MessageKey,
+        to: MessageKey,
+    },
     /// A mailbox change could not be applied on the server (it was rolled back locally).
     OpFailed {
         account: String,
@@ -119,6 +125,23 @@ pub enum Event {
         email: String,
         config: Option<Box<AccountConfig>>,
         source: String,
+    },
+    /// The servers the mail service of an account's address gives, for each of its kinds, where
+    /// the certificate `host` showed is made out to that server's name; `None` where it isn't,
+    /// or nothing was found ([`Job::FindProviderServers`], issue #402).
+    ProviderServers {
+        account: String,
+        host: String,
+        imap: Option<ServerConfig>,
+        pop: Option<ServerConfig>,
+        smtp: Option<ServerConfig>,
+    },
+    /// How an account's settings checked ([`Job::CheckAccount`] with this `check`): its incoming
+    /// server (IMAP, POP, JMAP or Exchange) and its outgoing one (SMTP).
+    AccountChecked {
+        check: u64,
+        incoming: Checked,
+        outgoing: Checked,
     },
     /// Show this page in the browser (an OAuth sign-in page).
     OpenUrl {

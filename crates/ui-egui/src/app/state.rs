@@ -94,6 +94,10 @@ pub struct UiState {
     /// Whether MailCraft starts as the user signs in, as the system has it (issue #87); none:
     /// it can't be set from here.
     pub(crate) at_sign_in: Option<bool>,
+    /// Whether the computer's programs send files with MailCraft ([`Services::is_mail_app`]).
+    ///
+    /// [`Services::is_mail_app`]: crate::Services::is_mail_app
+    pub(crate) mail_app: Option<bool>,
     /// The window was closed to the notification area and is hidden.
     pub(crate) in_tray: bool,
     /// A notification's `mailcraft:` link handed over (issue #273): shown, as a click on it is,
@@ -173,6 +177,12 @@ pub struct UiState {
     /// ([`widgets::RibbonFit`]).
     pub(crate) ribbon_icons_from: usize,
     pub dialog: Option<Dialog>,
+    /// An item being filled in in a window of its own (an event, a task, a contact, a person's
+    /// card, issue #370), apart from the main window's dialog: the main window stays at work.
+    pub item: Option<Dialog>,
+    /// What the item's form would save, as the item was stored when it was opened in its window:
+    /// changed or deleted meanwhile (in the main window, by a sync), Save says so first.
+    pub(crate) item_was: Option<String>,
     /// The pictures of the messages shown: attachment thumbnails, pictures in HTML, a picture or
     /// a PDF's pages at the pane's size ([`reading::Pictures`]).
     pub(crate) pictures: reading::Pictures,

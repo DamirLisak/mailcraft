@@ -13,6 +13,7 @@ impl Session {
         // The To-Do Bar's flagged mail of a folder that changed is read again.
         if let Event::FolderChanged { account, folder } = &e {
             self.todo_folder_changed(account, folder);
+            self.subject_copies_settled(account, folder);
             // A snoozed message not found in it yet may be there now.
             if self.snoozes.iter().any(|s| s.account == *account && s.folder == *folder) {
                 self.snoozes_looked.folder_changed = true;
@@ -169,6 +170,7 @@ impl Session {
             }
             Event::Queued { account, id, error, kind } => {
                 self.note_untrusted_certificate(&account, &kind);
+                self.offer_graph(&account, &error);
                 if let Some(c) = self.compose_by_id(id) {
                     // It's safe in the Outbox: as far as the user is concerned, the message is done
                     // (a Replied/Forwarded flag stays owed until delivery).
@@ -178,8 +180,9 @@ impl Session {
                 }
                 self.after_outbox_change();
             }
-            Event::SendFailed { id, error, .. } => self.send_failed(id, error),
+            Event::SendFailed { account, id, error } => self.send_failed(&account, id, error),
             Event::OpFailed { account, op, error } => self.op_failed(account, &op, &error),
+            Event::Replaced { from, to } => self.replaced(from, to),
             Event::OpenUrl { url } => {
                 if self.open_urls.len() < 8 {
                     self.open_urls.push(url);
@@ -191,6 +194,8 @@ impl Session {
                     self.remembered.insert(account);
                 }
             }
+            Event::ProviderServers { account, host, imap, pop, smtp } => self.found_provider_servers(account, host, imap, pop, smtp),
+            Event::AccountChecked { check, incoming, outgoing } => self.account_checked(check, incoming, outgoing),
             Event::Discovered { email, config, source } => {
                 self.discovered.insert(email.trim().to_ascii_lowercase(), Some((config.map(|c| *c), source)));
             }
@@ -370,8 +375,9 @@ impl Session {
         }
     }
 
-    /// A message couldn't be sent ([`Event::SendFailed`]).
-    fn send_failed(&mut self, id: u64, error: String) {
+    /// A message of `account`'s couldn't be sent ([`Event::SendFailed`]).
+    fn send_failed(&mut self, account: &str, id: u64, error: String) {
+        self.offer_graph(account, &error);
         // Closed while it was being sent: open again, to be sent or kept.
         if let Some(at) = self.sent_away.iter().position(|c| c.id == id) {
             let mut c = self.sent_away.remove(at);
@@ -392,6 +398,18 @@ impl Session {
         self.after_outbox_change();
     }
 
+    /// Mail of `account`'s not sent for `error`: where its organisation turned off sending over
+    /// SMTP (issue #403), Microsoft Graph, which sends without it, offered once.
+    fn offer_graph(&mut self, account: &str, error: &str) {
+        if error.contains(mailcraft_model::MICROSOFT_SMTP_CLOSED)
+            && self.can_use_graph(account)
+            && self.asked_graph.len() < 64
+            && self.asked_graph.insert(account.to_string())
+        {
+            self.ask_graph.push(account.to_string());
+        }
+    }
+
     /// The server refused a change made here ([`Event::OpFailed`]).
     fn op_failed(&mut self, account: String, op: &Op, error: &str) {
         // What it counted here (a message read) didn't happen: the folders it names count
@@ -405,6 +423,23 @@ impl Session {
             {
                 (folder.unread, folder.total) = (unread, total);
             }
+        }
+        // A subject the server wouldn't take: the one it has shown again (issue #392).
+        if let Op::SetSubject { key, subject, was } = op {
+            // No copy is coming: what came in by its Message-ID is new mail again.
+            self.moved_in.no_copy(key);
+            self.subject_sent.retain(|k| k != key);
+            // Changed again after: that one is shown until it's made or refused too.
+            if !self.subject_queued(key, Some(op)) {
+                self.note_edited(key, was, subject);
+                self.subject_shown(key, was);
+            }
+            // The list as the account's thread put it back: the browser reads no folder again
+            // after a refusal.
+            self.reload_folder(&account, &key.folder);
+            self.refresh_list();
+            self.notice(format!("The subject couldn't be changed: {error}"), true);
+            return;
         }
         self.notice(format!("The server refused a change: {error}"), true);
     }

@@ -164,6 +164,10 @@ pub(super) fn commands() -> Vec<CommandSpec> {
             .params(r#"{"heading": string (as the list shows it: "Today", a sender's name…), "folded"?: bool (default: the other way)}"#),
         CommandSpec::new("list.collapseAll", "Collapse all groups", "Message list (a heading)", |s, _| s.fold_all(true)),
         CommandSpec::new("list.expandAll", "Expand all groups", "Message list (a heading)", |s, _| s.fold_all(false)),
+        // The heading the focus is on or under, as Outlook's Left and Right (the other way round
+        // in a right-to-left window, which swaps the keys).
+        CommandSpec::new("list.foldFocused", "Collapse this group", "Message list", |s, _| s.fold_focused(true)).leaves_body().key("Left"),
+        CommandSpec::new("list.showFocused", "Expand this group", "Message list", |s, _| s.fold_focused(false)).leaves_body().key("Right"),
         CommandSpec::new("list.selectRange", "Select to here", "Message list (Shift+click)", |s, v| {
             let k = key_param(s, v)?;
             s.select_range(&k, p::bool(v, "add").unwrap_or(false))
@@ -173,6 +177,28 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         // in one as a single step, so only the message landed on is read (and marked read).
         CommandSpec::new("list.next", "Next message", "Message list", |s, v| s.move_focus(Toward::Steps(by(v)))).leaves_body().key("Down / J").params(BY),
         CommandSpec::new("list.prev", "Previous message", "Message list", |s, v| s.move_focus(Toward::Steps(-by(v)))).leaves_body().key("Up / K").params(BY),
+        // For keys of the user's own (issue #414).
+        CommandSpec::new("list.nextUnread", "Next unread message", "Message list", |s, v| s.step_unread(false, p::bool(v, "folders").unwrap_or(false)))
+            .leaves_body()
+            .params(UNREAD),
+        CommandSpec::new("list.prevUnread", "Previous unread message", "Message list", |s, v| s.step_unread(true, p::bool(v, "folders").unwrap_or(false)))
+            .leaves_body()
+            .params(UNREAD),
+        CommandSpec::new("folderPane.next", "Next folder", "Folder pane", |s, _| s.step_folder(false)).leaves_body(),
+        CommandSpec::new("folderPane.prev", "Previous folder", "Folder pane", |s, _| s.step_folder(true)).leaves_body(),
+        CommandSpec::new("folderPane.toggle", "Collapse or expand the folder open", "Folder pane", |s, _| match s.fold_of_open_folder() {
+            Some(key) => s.run("view.collapse", &json!({ "key": key })),
+            None => Ok(json!({"key": null})),
+        }),
+        CommandSpec::new("reading.scrollDown", "Scroll the message down", "Reading pane", |s, v| s.scroll_reading(true, v)).leaves_body().params(SCROLL),
+        CommandSpec::new("reading.scrollUp", "Scroll the message up", "Reading pane", |s, v| s.scroll_reading(false, v)).leaves_body().params(SCROLL),
+        // The window shows them in a list, with the user's own.
+        CommandSpec::new("help.keys", "Keyboard shortcuts", "File › Options › General", |_, _| {
+            let reg = registry();
+            let keys = reg.all().iter().filter(|c| !c.shortcut.is_empty());
+            Ok(json!({"keys": keys.map(|c| json!({"keys": c.shortcut, "command": c.id, "label": c.label})).collect::<Vec<_>>()}))
+        })
+        .leaves_body(),
         CommandSpec::new("list.first", "First message", "Message list", |s, _| s.move_focus(Toward::First)).leaves_body().key("Home"),
         CommandSpec::new("list.last", "Last message", "Message list", |s, _| s.move_focus(Toward::Last)).leaves_body().key("End"),
         CommandSpec::new("list.pageDown", "A page down", "Message list", |s, v| s.move_focus(Toward::By(page(v)))).leaves_body().key("PageDown").params(PAGE),
@@ -273,15 +299,24 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         // Home › Quick Steps
         CommandSpec::new("quickStep.list", "Quick Steps", "Home › Quick Steps", |s, _| Ok(json!(s.prefs.quick_steps))),
         CommandSpec::new("quickStep.create", "New Quick Step", "Home › Quick Steps", |s, v| {
-            let actions = quick_actions(v)?.ok_or_else(|| CmdError::Params("`actions` is required".into()))?;
-            s.create_quick_step(p::req_str(v, "name")?, actions)
+            let forward = quick_forward(v)?.flatten();
+            let actions = match quick_actions(v)? {
+                Some(a) => a,
+                None if forward.is_some() => Vec::new(),
+                None => return Err(CmdError::Params("`actions` is required".into())),
+            };
+            s.create_quick_step(p::req_str(v, "name")?, actions, forward)
         })
-        .params(QUICK_STEP_PARAMS),
+        .params(QUICK_STEP_PARAMS)
+        // Mail forwarded to whoever it names: agents are asked each time.
+        .asks_when(forwards),
         CommandSpec::new("quickStep.edit", "Edit Quick Step", "Home › Quick Steps", |s, v| {
             let actions = quick_actions(v)?;
-            s.edit_quick_step(p::req_str(v, "name")?, p::str(v, "newName"), actions)
+            s.edit_quick_step(p::req_str(v, "name")?, p::str(v, "newName"), actions, quick_forward(v)?)
         })
-        .params(r#"{"name": string, "newName"?: string, "actions"?: […] (as quickStep.create)}"#),
+        .params(r#"{"name": string, "newName"?: string, "actions"?: […], "forward"?: {…} | null (as quickStep.create; null: none)}"#)
+        // Mail forwarded to whoever it names: agents are asked each time.
+        .asks_when(forwards),
         CommandSpec::new("quickStep.delete", "Delete Quick Step", "Home › Quick Steps", |s, v| s.delete_quick_step(p::req_str(v, "name")?))
             .params(r#"{"name": string}"#),
         CommandSpec::new("quickStep.run", "Do a Quick Step", "Home › Quick Steps", |s, v| {
@@ -289,7 +324,9 @@ pub(super) fn commands() -> Vec<CommandSpec> {
             s.run_quick_step(p::str(v, "name"), index)
         })
         .params(r#"{"name"?: string, "index"?: number (from 0)}"#)
-        .on_selection(has_selection),
+        .on_selection(has_selection)
+        // One that forwards sends mail: agents are asked each time.
+        .asks_when(|s, v| s.quick_step_forwards(p::str(v, "name"), p::u64(v, "index").and_then(|i| usize::try_from(i).ok()))),
         quick_step!(1),
         quick_step!(2),
         quick_step!(3),
@@ -409,13 +446,27 @@ pub(super) fn unified(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({"messages": s.list.len()}))
 }
 
-pub(super) const QUICK_STEP_PARAMS: &str = r#"{"name": string, "actions": [{"do": "markRead"|"flag"|"pin"} | {"do": "categorize", "value": name} | {"do": "moveTo", "value": folder} | {"do": "moveToRole", "value": "archive"|"trash"|…} | {"do": "delete"}] (a move comes last; one at most)}"#;
+pub(super) const QUICK_STEP_PARAMS: &str = r#"{"name": string, "actions": [{"do": "markRead"|"flag"|"pin"} | {"do": "categorize", "value": name} | {"do": "moveTo", "value": folder} | {"do": "moveToRole", "value": "archive"|"trash"|…} | {"do": "delete"}] (a move comes last; one at most), "forward"?: {"to": addresses, "addToSubject"?: string} (each message forwarded and sent first; actions may then be left out)}"#;
 
 /// A Quick Step's `actions`, when given.
 pub(super) fn quick_actions(v: &Value) -> Result<Option<Vec<mailcraft_model::organize::RuleAction>>, CmdError> {
     match v.get("actions") {
         None | Some(Value::Null) => Ok(None),
         Some(a) => serde_json::from_value(a.clone()).map(Some).map_err(|e| CmdError::Params(format!("actions: {e}"))),
+    }
+}
+
+/// Whether a Quick Step made or changed with `v` forwards mail (`forward` given, not `null`).
+fn forwards(_: &Session, v: &Value) -> bool {
+    v.get("forward").is_some_and(|f| !f.is_null())
+}
+
+/// A Quick Step's `forward`: not given (`None`), taken away (`null`), or what it is.
+pub(super) fn quick_forward(v: &Value) -> Result<Option<Option<crate::session::quick_steps::QuickForward>>, CmdError> {
+    match v.get("forward") {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(f) => serde_json::from_value(f.clone()).map(|f| Some(Some(f))).map_err(|e| CmdError::Params(format!("forward: {e}"))),
     }
 }
 
@@ -485,6 +536,10 @@ const PAGE: &str = r#"{"rows"?: number (a page: as many rows as the list shows)}
 fn page(v: &Value) -> i64 {
     p::u64(v, "rows").map_or(10, |n| i64::try_from(n.clamp(1, 10_000)).unwrap_or(10))
 }
+
+const SCROLL: &str = r#"{"page"?: bool (a pane's height; else a few lines)}"#;
+
+const UNREAD: &str = r#"{"folders"?: bool (once the list has none unread, on to the next folder that has)}"#;
 
 /// So many messages on (the presses of an arrow key queued in one frame).
 const BY: &str = r#"{"by"?: number (rows to go: default 1)}"#;

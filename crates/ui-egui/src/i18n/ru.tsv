@@ -791,7 +791,7 @@
 	Existing data file (optional)	Существующий файл данных (необязательно)
 	Mail from an old .pst or .mailcraft file comes in first	Сначала загружается почта из старого файла .pst или .mailcraft
 	Open a data file	Открыть файл данных
-	Bring in an Outlook data file (.pst) or a MailCraft one (.mailcraft). It opens as a mailbox of its own, with its folders, kept on this computer.	Загрузите файл данных Outlook (.pst) или MailCraft (.mailcraft). Он откроется как отдельный почтовый ящик со своими папками и будет храниться на этом компьютере.
+	Bring in an Outlook data file (.pst, .ost) or a MailCraft one (.mailcraft). It opens as a mailbox of its own, with its folders, kept on this computer.	Загрузите файл данных Outlook (.pst, .ost) или MailCraft (.mailcraft). Он откроется как отдельный почтовый ящик со своими папками и будет храниться на этом компьютере.
 	Move up	Переместить вверх
 	Move down	Переместить вниз
 	Updating…	Обновление…
@@ -1762,7 +1762,6 @@ nth	fourth	четвёртый
 nth	last	последний
 count	occurrences	повторений
 	Its pictures from the web aren't shown here. Go back to HTML code without changing it here, and they're kept.	Изображения из интернета здесь не показываются. Вернитесь к HTML-коду, ничего здесь не меняя, и они сохранятся.
-	In the dark theme, messages keep the light page and colours they were written in	В тёмной теме сообщения сохраняют светлую страницу и цвета, в которых их написали
 	Show messages on a light background	Показывать сообщения на светлом фоне
 	Show messages on the dark background	Показывать сообщения на тёмном фоне
 	Copy picture	Копировать изображение
@@ -2429,3 +2428,58 @@ count	occurrences	повторений
 	none of its folders could be opened: ask for Full Access to it	не удалось открыть ни одной папки: попросите полный доступ к ящику
 	you don't have access to it: ask for Full Access to it	у вас нет доступа к ящику: попросите полный доступ к нему
 	Microsoft refuses this mailbox: sign in again to approve reading the mailboxes you have access to, or ask for Full Access on it	Microsoft отказывает в доступе к этому ящику: войдите снова, чтобы разрешить чтение ящиков, к которым у вас есть доступ, или попросите полный доступ к нему
+	Use your mail service's server?	Использовать сервер вашей почтовой службы?
+	Trust a certificate made out to other names?	Доверять сертификату, выданному на другие имена?
+	The certificate {host} shows is made out to {names}, not to {host}. A mail service may run your domain's mail on servers of its own names, but someone between you and the server could show such a certificate too.	Сертификат, который показывает {host}, выдан на {names}, а не на {host}. Почтовая служба может обслуживать почту вашего домена на серверах со своими именами, но и кто-то между вами и сервером мог бы показать такой сертификат.
+	Your mail service gives {servers} for this, which the certificate is made out to. MailCraft can use that instead, checked as usual: nothing needs trusting.	Ваша почтовая служба указывает для этого {servers}, и сертификат выдан на это имя. MailCraft может использовать его вместо этого, с обычной проверкой: доверять ничему не нужно.
+	Use your mail service's server	Использовать сервер почтовой службы
+	Looking for your mail service's own servers…	Поиск собственных серверов вашей почтовой службы…
+	Trust it only if your mail service confirms its servers go by these names, or putting the name it gives in Server settings doesn't work.	Доверяйте ему, только если почтовая служба подтвердит, что её серверы носят эти имена, или если указанное ею имя не работает в настройках сервера.
+	Checking the settings…	Проверка параметров…
+	A server didn't answer as expected. Check the settings, or go on anyway: MailCraft keeps trying to connect.	Сервер ответил не так, как ожидалось. Проверьте параметры или продолжите всё равно: MailCraft будет и дальше пытаться подключиться.
+	Add anyway	Всё равно добавить
+	Save anyway	Всё равно сохранить
+	Mail can't be sent	Не удаётся отправить почту
+	Microsoft won't take mail to send from this account over SMTP: its organisation has turned that off	Microsoft не принимает почту для отправки с этой учётной записи по SMTP: организация это отключила
+	Microsoft Graph sends mail without SMTP, and brings the account's calendar and contacts too. The account starts again through it: its mail comes down from the server, and what's waiting in the Outbox is sent through it.	Microsoft Graph отправляет почту без SMTP и также подключает календарь и контакты учётной записи. Учётная запись начинается заново через него: почта загружается с сервера, а то, что ждёт в папке «Исходящие», отправляется через него.
+	Save as Search Folder…	Сохранить как папку поиска…
+	In the dark theme, messages you read and write stay on a light page, in their own colours	В тёмной теме сообщения, которые вы читаете и пишете, остаются на светлой странице, в своих цветах
+	Edit subject	Изменить тему
+	Remind me of attachments I mention	Напоминать о вложениях, которые я упоминаю
+	A message that says something is attached, such as “see attached”, asks before it's sent with nothing attached.	Сообщение, в котором упомянуто вложение, например «см. вложение», спрашивает перед отправкой, если ничего не вложено.
+	The message says “{word}”, but nothing is attached.	В сообщении написано «{word}», но ничего не вложено.
+	“{name}” is still open: save or close it first.	«{name}» ещё открыто: сначала сохраните или закройте его.
+	Finish or close the dialog open in the main window first.	Сначала завершите или закройте диалог, открытый в главном окне.
+	Finish or close the dialog open in the window of the message you're writing first.	Сначала завершите или закройте диалог, открытый в окне сообщения, которое вы пишете.
+	It was deleted since you opened it. Copy what you need, then close it.	Это удалено после того, как вы это открыли. Скопируйте нужное, затем закройте.
+	It was changed since you opened it. Save again to keep what's here instead.	Это изменено после того, как вы это открыли. Сохраните ещё раз, чтобы оставить то, что здесь.
+	Forward to	Переслать
+	Add to the subject	Добавить к теме
+	Each message is forwarded to them, then the rest is done.	Каждое сообщение пересылается им, затем выполняется остальное.
+	Expand/collapse defaults	Развёртывание и свёртывание по умолчанию
+	As last left	Как в прошлый раз
+	All expanded	Все развёрнуты
+	All collapsed	Все свёрнуты
+	Show fewer	Показать меньше
+	Send files from Word, Excel and other programs with MailCraft	Отправлять файлы из Word, Excel и других программ через MailCraft
+	Sending a file by email from them opens a new message here, with the file attached	При отправке файла по почте из этих программ здесь открывается новое письмо с вложенным файлом
+	Sending from other programs couldn't be changed: {error}	Не удалось изменить отправку из других программ: {error}
+	Keyboard shortcuts	Сочетания клавиш
+	Every key and what it does	Все клавиши и что они делают
+	Yours, from {file}	Ваши, из {file}
+	MailCraft's	Сочетания MailCraft
+	Flag / Unflag	Пометить / Снять пометку
+	First message	Первое сообщение
+	Last message	Последнее сообщение
+	A page down	На страницу вниз
+	A page up	На страницу вверх
+	Select the next message too	Выделить и следующее сообщение
+	Select the previous message too	Выделить и предыдущее сообщение
+	Select to the first message	Выделить до первого сообщения
+	Select to the last message	Выделить до последнего сообщения
+	Select a page down	Выделить страницу вниз
+	Select a page up	Выделить страницу вверх
+	Larger text	Текст крупнее
+	Smaller text	Текст мельче
+	Text at its own size	Текст обычного размера
+	“{name}” removed from Favorites	Убрано из избранного: «{name}»

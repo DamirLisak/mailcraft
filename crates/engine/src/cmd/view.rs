@@ -29,6 +29,13 @@ pub(super) fn commands() -> Vec<CommandSpec> {
             Ok(json!({"on": s.prefs.groups}))
         }).setting("groups")
         .params(r#"{"on"?: bool}"#),
+        CommandSpec::new("view.groupDefaults", "Expand/collapse defaults", "View › Arrangement", |s, v| {
+            let code = p::req_str(v, "value")?;
+            let to = crate::OpenGroups::from_code(code).ok_or_else(|| CmdError::Params(format!("unknown value `{code}`")))?;
+            s.set_open_groups(to);
+            Ok(json!({"value": code}))
+        }).setting("open_groups")
+        .params(r#"{"value": "asLeft"|"expanded"|"collapsed"} (the list's headings each time a folder opens)"#),
         toggle!("view.singleLine", "Single-line list", "View › Layout", single_line),
         toggle!("view.categoryNames", "Show category names in the list", "View › Layout", category_names),
         toggle!("view.categoryTint", "Tint messages in their category's colour", "View › Layout", category_tint),
@@ -179,6 +186,13 @@ pub(super) fn commands() -> Vec<CommandSpec> {
             "File › Options › Mail",
             signature_line,
             r#"{"on"?: bool (a signature put in starts with the `-- ` line; off, it goes in without one, as Outlook puts it)}"#
+        ),
+        toggle!(
+            "options.attachmentReminder",
+            "Remind me of attachments I mention",
+            "File › Options › Mail",
+            attachment_reminder,
+            r#"{"on"?: bool (on, a message that says something is attached but has nothing attached is held by compose.send, {"check": [{"kind": "noAttachment", ...}]})}"#
         ),
         CommandSpec::new("spelling.addWord", "Add to dictionary", "Message editor › Spelling", |s, v| {
             let word = p::req_str(v, "word")?;
@@ -362,7 +376,27 @@ pub(super) fn commands() -> Vec<CommandSpec> {
             s.pop_out(&key)
         })
         .params(r#"{"key": string (a flagged message of the To-Do Bar's task list: opened in a window of its own)}"#),
-        toggle!("view.favorites", "Show Favorites", "View › Layout", show_favorites),
+        CommandSpec::new("view.favorites", "Show Favorites", "View › Layout", |s, v| {
+            s.prefs.show_favorites = p::bool(v, "on").unwrap_or(!s.prefs.show_favorites);
+            // Shown, it's open: collapsed, only its heading came back, and the button seemed to
+            // do nothing (issue #408).
+            if s.prefs.show_favorites {
+                s.prefs.collapsed.remove("favorites");
+            }
+            Ok(json!({"on": s.prefs.show_favorites}))
+        })
+        .params(r#"{"on"?: bool}"#)
+        .setting("show_favorites"),
+        CommandSpec::new("view.allInboxes", "Show All Inboxes in Favorites", "Folder pane › Favorites", |s, v| {
+            s.set_all_favorite(crate::session::Favorite::AllInboxes, p::bool(v, "on"))
+        })
+        .params(r#"{"on"?: bool}"#)
+        .setting("all_inboxes"),
+        CommandSpec::new("view.allSent", "Show All Sent in Favorites", "Folder pane › Favorites", |s, v| {
+            s.set_all_favorite(crate::session::Favorite::AllSent, p::bool(v, "on"))
+        })
+        .params(r#"{"on"?: bool}"#)
+        .setting("all_sent"),
         toggle!("view.markReadOnOpen", "Mark as read when opened", "File › Options › Mail", mark_read_on_open),
         CommandSpec::new("calendar.show", "Show or hide a calendar", "Calendar › Calendars", |s, v| {
             let account = p::req_str(v, "account")?.to_string();

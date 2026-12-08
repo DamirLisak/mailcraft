@@ -99,7 +99,7 @@ pub(super) fn shared_header(
     let inset = corner_inset(ui, rect);
     section_drag(ui, t, &resp, rect, sections, at, acts);
     let dropping = resp.dnd_hover_payload::<DragKeys>().is_some() || resp.dnd_hover_payload::<DragFolder>().is_some();
-    if resp.hovered() || dropping {
+    if crate::menus::lit(&resp) || dropping {
         ui.painter().rect_filled(rect, f32::from(crate::sizes::CONTROL_RADIUS), if dropping { t.accent.gamma_multiply(0.3) } else { t.hover_row });
     }
     let m = crate::bidi::Mirror::new(rect);
@@ -138,7 +138,7 @@ pub(super) fn shared_header(
     let added = a.config.shared_mailboxes.iter().any(|m| m.eq_ignore_ascii_case(&address));
     let account = a.config.id.clone();
     let path = top.path.clone();
-    resp.context_menu(|ui| {
+    crate::menus::right_click(&resp, |ui| {
         if ui.button(tl!("Send / Receive")).clicked() {
             acts.push(Action::Run("mail.sync", json!({})));
             ui.close();

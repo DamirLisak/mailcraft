@@ -10,7 +10,7 @@ mod control_click;
 mod data_files;
 mod files;
 pub(crate) mod frame;
-mod keys;
+pub(crate) mod keys;
 pub(crate) mod source;
 mod state;
 mod updates;
@@ -58,6 +58,7 @@ impl MailApp {
         let has_files = !services.downloads();
         let keeps_running = services.keeps_running();
         let at_sign_in = services.starts_at_sign_in();
+        let mail_app = services.is_mail_app();
         let (data_folder, pending_move) = (services.data_folder(), services.pending_data_move());
         let old_flatpak = services.carried_over_from();
         let update_outcome = services.update_outcome();
@@ -91,6 +92,7 @@ impl MailApp {
             has_files,
             keeps_running,
             at_sign_in,
+            mail_app,
             data_folder,
             pending_move,
             old_flatpak,
@@ -236,6 +238,16 @@ impl MailApp {
                 let name = self.session.folder(account, at).map(crate::i18n::folder).unwrap_or_default();
                 self.said_with_undo(tf!("“{folder}” moved to Deleted Items", folder = name));
             }
+            // Off Favorites: said by name, with Undo (issue #408).
+            Ok(v) if matches!(id, "view.allInboxes" | "view.allSent" | "folder.favorite") && v["removed"] == true => {
+                let at = |key: &str| params[key].as_str().unwrap_or_default();
+                let name = match id {
+                    "view.allInboxes" => tl!("All Inboxes").to_string(),
+                    "view.allSent" => tl!("All Sent").to_string(),
+                    _ => self.session.folder(at("account"), at("folder")).map_or_else(|| at("folder").to_string(), crate::i18n::folder),
+                };
+                self.said_with_undo(tf!("“{name}” removed from Favorites", name = name));
+            }
             Ok(_) => {}
             // Not from an account that can't send: said over the message, as why it didn't go.
             Err(CmdError::Disabled(_))
@@ -328,18 +340,25 @@ impl MailApp {
 
     /// Files handed to MailCraft to send (issue #96: Windows' Send to › MailCraft, the file
     /// managers' Send with MailCraft, files dropped on its Dock icon): a new message with them
-    /// attached, as files dropped on the window start one. A folder isn't attached; one that
-    /// can't be read is said over the message.
+    /// attached, as files dropped on the window start one. A `mailto:` link first says who it's
+    /// to, its subject and its text (issue #409: Word's and Excel's). A folder isn't attached; one
+    /// that can't be read is said over the message.
     pub fn attach_handed(&mut self, files: &[String]) {
         use mailcraft_engine::CmdError;
+        let message = files.first().filter(|f| mailcraft_engine::model::mailto::is_mailto(f));
+        let files = files.get(usize::from(message.is_some())..).unwrap_or_default();
         let (folders, files): (Vec<&String>, Vec<&String>) = files.iter().partition(|f| std::path::Path::new(f.as_str()).is_dir());
         for f in folders.iter().take(3) {
             self.session.notice(tf!("{folder} isn't attached: it's a folder", folder = mailcraft_engine::model::file_name(f)), true);
         }
-        if files.is_empty() {
+        if files.is_empty() && message.is_none() {
             return;
         }
-        match self.session.run("mail.new", &json!({})) {
+        let started = match message {
+            Some(link) => self.session.run("mail.mailto", &json!({"url": link})),
+            None => self.session.run("mail.new", &json!({})),
+        };
+        match started {
             Ok(_) => {
                 self.ui.backstage = None;
                 self.ui.compose_to_front = self.session.compose.as_ref().map(|c| c.id);

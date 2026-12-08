@@ -7,8 +7,9 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AccountConfig, Flags, Folder, Identity, MessageKey, Summary};
+use crate::{AccountConfig, Flags, Folder, Identity, MessageKey, ServerConfig, Summary};
 
+mod check;
 mod compact;
 pub mod eta;
 mod event;
@@ -20,6 +21,7 @@ mod status;
 mod transfer;
 mod vacation;
 pub mod work;
+pub use check::{Checked, CheckedAt};
 pub use compact::*;
 pub use eta::Eta;
 pub use event::Event;
@@ -27,7 +29,7 @@ pub use import::*;
 pub use keys::{HeldKey, Revocation};
 pub use op::{FollowUpDay, Op};
 pub use progress::Work;
-pub use status::{FailureKind, LOCAL_CERTIFICATE, REMOTE_CERTIFICATE, SyncStatus, UntrustedCertificate};
+pub use status::{FailureKind, LOCAL_CERTIFICATE, OTHER_NAMES_CERTIFICATE, REMOTE_CERTIFICATE, SyncStatus, UntrustedCertificate};
 pub use transfer::{Transfer, TransferKind, TransferState};
 pub use vacation::{Vacation, is_day, moment};
 
@@ -157,6 +159,17 @@ pub enum Job {
     FetchCalendar { account: String, calendar: String, url: String, etag: String, modified: String },
     /// Look up the server settings for an address (autoconfiguration), the ways `rules` allow.
     Discover { email: String, rules: crate::DiscoverRules },
+    /// Look for the servers the mail service of an account's address gives, when one of its
+    /// servers, `host`, showed a certificate made out to `names` (issue #402): in the ISP
+    /// database alone, which a network can't forge, for the address's domain and then its mail
+    /// exchanger's, the ways `rules` allow. Answered by [`Event::ProviderServers`].
+    FindProviderServers { account: String, email: String, host: String, names: Vec<String>, rules: crate::DiscoverRules },
+    /// Check an account's settings before it's added or its servers change: its incoming server
+    /// and its outgoing one each signed in to once, nothing read or written, then left. `password`
+    /// is what was typed; `None` takes the one kept for `account.id` (its servers changed, the
+    /// password not), and `smtp_password` the outgoing server's own likewise. Answered by
+    /// [`Event::AccountChecked`] with the same `check`.
+    CheckAccount { check: u64, account: AccountConfig, password: Option<Secret>, smtp_password: Option<Secret> },
     /// Sign an OAuth account in through the browser; it starts once signed in.
     SignIn { account: AccountConfig },
     /// Work offline (every account's connection closed, changes and mail kept to send later), or
@@ -423,6 +436,10 @@ impl Job {
             | Job::ReadMessageFile { .. }
             | Job::InspectDataFile { .. }
             | Job::Discover { .. }
+            // Looked for on a thread of its own: the account's may be busy failing to connect.
+            | Job::FindProviderServers { .. }
+            // Not an account's yet (or not as it is): checked on a thread of its own.
+            | Job::CheckAccount { .. }
             | Job::WorkOffline { .. }
             | Job::SetSync { .. }
             | Job::CheckUpdates

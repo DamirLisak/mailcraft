@@ -1,5 +1,6 @@
 //! Dialogs: while writing (Address Book, Check Names, saving changes, no subject, word count).
 
+use crate::menus::Choices as _;
 use serde_json::Value;
 
 use super::*;
@@ -96,6 +97,8 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &
                     exposed = true;
                     tf!("{n} people who may not know each other will all see each other's addresses.", n = count)
                 }
+                // Issue #406: as written, for the writer to know what was found.
+                SendCheck::NoAttachment { word } => tf!("The message says “{word}”, but nothing is attached.", word = word),
             });
             for line in unread.into_iter().chain(lines) {
                 ui.horizontal(|ui| {
@@ -410,7 +413,7 @@ pub(super) fn select_names(ui: &mut Ui, f: &mut NamesForm, t: &Tokens, acts: &mu
         let r = egui::ComboBox::from_id_salt("address-book")
             .width(220.0)
             .selected_text(shown)
-            .show_ui(ui, |ui| {
+            .show_choices(ui, |ui| {
                 for (source, label, tip) in &choices {
                     let mut r = ui.selectable_label(f.source == *source, label);
                     if !tip.is_empty() {

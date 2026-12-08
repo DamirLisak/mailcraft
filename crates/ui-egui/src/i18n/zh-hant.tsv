@@ -800,7 +800,7 @@ letter	Sun	日
 	Existing data file (optional)	現有資料檔(選用)
 	Mail from an old .pst or .mailcraft file comes in first	先匯入舊 .pst 或 .mailcraft 檔案中的郵件
 	Open a data file	開啟資料檔
-	Bring in an Outlook data file (.pst) or a MailCraft one (.mailcraft). It opens as a mailbox of its own, with its folders, kept on this computer.	匯入 Outlook 資料檔 (.pst) 或 MailCraft 檔案 (.mailcraft)。它會連同資料夾以獨立信箱的形式開啟,儲存在此電腦上。
+	Bring in an Outlook data file (.pst, .ost) or a MailCraft one (.mailcraft). It opens as a mailbox of its own, with its folders, kept on this computer.	匯入 Outlook 資料檔 (.pst, .ost) 或 MailCraft 檔案 (.mailcraft)。它會連同資料夾以獨立信箱的形式開啟,儲存在此電腦上。
 	Move up	上移
 	Move down	下移
 	Updating…	正在更新…
@@ -1757,7 +1757,6 @@ nth	fourth	第四個
 nth	last	最後一個
 count	occurrences	次
 	Its pictures from the web aren't shown here. Go back to HTML code without changing it here, and they're kept.	此處不顯示來自網路的圖片。不在此處修改並切換回 HTML 程式碼，圖片就會保留。
-	In the dark theme, messages keep the light page and colours they were written in	在深色主題下，郵件保留其撰寫時的淺色頁面和顏色
 	Show messages on a light background	在淺色背景上顯示郵件
 	Show messages on the dark background	在深色背景上顯示郵件
 	Copy picture	複製圖片
@@ -2424,3 +2423,58 @@ count	occurrences	次
 	none of its folders could be opened: ask for Full Access to it	無法開啟其任何資料夾：請申請對它的完整存取權
 	you don't have access to it: ask for Full Access to it	你沒有存取權：請申請對它的完整存取權
 	Microsoft refuses this mailbox: sign in again to approve reading the mailboxes you have access to, or ask for Full Access on it	Microsoft 拒絕了此信箱：請重新登入以核准讀取你有存取權的信箱，或申請對它的完整存取權
+	Use your mail service's server?	要使用你的郵件服務的伺服器嗎？
+	Trust a certificate made out to other names?	要信任為其他名稱簽發的憑證嗎？
+	The certificate {host} shows is made out to {names}, not to {host}. A mail service may run your domain's mail on servers of its own names, but someone between you and the server could show such a certificate too.	{host} 出示的憑證是為 {names} 簽發的，而不是為 {host}。郵件服務可能在使用自己名稱的伺服器上處理你的網域的郵件，但你和伺服器之間的人也可能出示這樣的憑證。
+	Your mail service gives {servers} for this, which the certificate is made out to. MailCraft can use that instead, checked as usual: nothing needs trusting.	你的郵件服務為此提供的是 {servers}，憑證正是為這個名稱簽發的。MailCraft 可以改用它，照常檢查，無需信任任何內容。
+	Use your mail service's server	使用郵件服務的伺服器
+	Looking for your mail service's own servers…	正在尋找你的郵件服務自己的伺服器…
+	Trust it only if your mail service confirms its servers go by these names, or putting the name it gives in Server settings doesn't work.	只有在你的郵件服務確認其伺服器使用這些名稱，或者把它提供的名稱填入伺服器設定沒有作用時，才信任它。
+	Checking the settings…	正在檢查設定…
+	A server didn't answer as expected. Check the settings, or go on anyway: MailCraft keeps trying to connect.	某個伺服器沒有按預期回應。請檢查設定，或仍然繼續：MailCraft 會繼續嘗試連線。
+	Add anyway	仍然新增
+	Save anyway	仍然儲存
+	Mail can't be sent	無法傳送郵件
+	Microsoft won't take mail to send from this account over SMTP: its organisation has turned that off	Microsoft 不接受透過 SMTP 從此帳戶傳送郵件：其組織已關閉此功能
+	Microsoft Graph sends mail without SMTP, and brings the account's calendar and contacts too. The account starts again through it: its mail comes down from the server, and what's waiting in the Outbox is sent through it.	Microsoft Graph 無需 SMTP 即可傳送郵件，還會帶來此帳戶的行事曆和連絡人。帳戶將透過它重新開始：郵件從伺服器下載，寄件匣中等待的郵件透過它傳送。
+	Save as Search Folder…	另存為搜尋資料夾…
+	In the dark theme, messages you read and write stay on a light page, in their own colours	在深色主題中，您閱讀和撰寫的郵件保持在淺色頁面上，使用其本身的色彩
+	Edit subject	編輯主旨
+	Remind me of attachments I mention	提醒我提到的附件
+	A message that says something is attached, such as “see attached”, asks before it's sent with nothing attached.	郵件中提到附件（例如「請見附件」）但沒有加入任何附件時，傳送前會先詢問。
+	The message says “{word}”, but nothing is attached.	郵件中寫了「{word}」，但沒有加入任何附件。
+	“{name}” is still open: save or close it first.	「{name}」仍在開啟中：請先儲存或關閉它。
+	Finish or close the dialog open in the main window first.	請先完成或關閉主視窗中開啟的對話方塊。
+	Finish or close the dialog open in the window of the message you're writing first.	請先完成或關閉正在撰寫的郵件視窗中開啟的對話方塊。
+	It was deleted since you opened it. Copy what you need, then close it.	開啟後它已被刪除。請複製所需內容，然後關閉它。
+	It was changed since you opened it. Save again to keep what's here instead.	開啟後它已被變更。再次儲存以保留這裡的內容。
+	Forward to	轉寄給
+	Add to the subject	新增至主旨
+	Each message is forwarded to them, then the rest is done.	每封郵件先轉寄給他們，然後執行其餘動作。
+	Expand/collapse defaults	展開/摺疊預設值
+	As last left	保持上次的狀態
+	All expanded	全部展開
+	All collapsed	全部摺疊
+	Show fewer	顯示較少
+	Send files from Word, Excel and other programs with MailCraft	使用 MailCraft 傳送來自 Word、Excel 和其他程式的檔案
+	Sending a file by email from them opens a new message here, with the file attached	從這些程式以電子郵件傳送檔案時，會在此處開啟附有該檔案的新郵件
+	Sending from other programs couldn't be changed: {error}	無法變更從其他程式傳送的設定：{error}
+	Keyboard shortcuts	鍵盤快速鍵
+	Every key and what it does	每個按鍵及其作用
+	Yours, from {file}	你的（來自 {file}）
+	MailCraft's	MailCraft 內建的
+	Flag / Unflag	加上/清除標幟
+	First message	第一封郵件
+	Last message	最後一封郵件
+	A page down	向下一頁
+	A page up	向上一頁
+	Select the next message too	同時選取下一封郵件
+	Select the previous message too	同時選取上一封郵件
+	Select to the first message	選取到第一封郵件
+	Select to the last message	選取到最後一封郵件
+	Select a page down	向下選取一頁
+	Select a page up	向上選取一頁
+	Larger text	放大文字
+	Smaller text	縮小文字
+	Text at its own size	文字恢復原大小
+	“{name}” removed from Favorites	已將「{name}」從我的最愛移除

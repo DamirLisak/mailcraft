@@ -50,7 +50,7 @@ impl Dialog {
     /// One only to look at, put away by a click beside it as well; any other keeps what's in it
     /// until Escape or one of its buttons.
     pub fn closes_on_a_click_beside(&self) -> bool {
-        matches!(self, Dialog::Preview { .. } | Dialog::Person(_))
+        matches!(self, Dialog::Preview { .. } | Dialog::Person(_) | Dialog::Keys(_))
     }
 
     /// A question asked as MailCraft closes.
@@ -103,6 +103,19 @@ impl Dialog {
             Dialog::Contact(_) => Some("contact"),
             Dialog::Person(_) => Some("person"),
             _ => None,
+        }
+    }
+
+    /// Whether `other` is the same item as this one ([`Dialog::window_kind`]): the same event,
+    /// task or contact, as saved; a person by their address. A new one is never another's.
+    pub fn same_item(&self, other: &Dialog) -> bool {
+        let same = |a: &Option<String>, b: &Option<String>| a.is_some() && a == b;
+        match (self, other) {
+            (Dialog::Event(a), Dialog::Event(b)) => same(&a.uid, &b.uid),
+            (Dialog::Task(a), Dialog::Task(b)) => same(&a.uid, &b.uid),
+            (Dialog::Contact(a), Dialog::Contact(b)) => same(&a.uid, &b.uid),
+            (Dialog::Person(a), Dialog::Person(b)) => a.all.email.eq_ignore_ascii_case(&b.all.email),
+            _ => false,
         }
     }
 
@@ -253,6 +266,11 @@ impl Dialog {
         Dialog::Toolbar(Box::new(ToolbarForm { module }))
     }
 
+    /// Every key in force and what it does (issue #414).
+    pub(crate) fn keys(reg: &mailcraft_engine::Registry, map: &crate::app::keys::keymap::Keymap) -> Dialog {
+        Dialog::Keys(Box::new(KeyList::new(reg, map)))
+    }
+
     pub fn new_contact() -> Dialog {
         Dialog::Contact(Box::default())
     }
@@ -267,7 +285,7 @@ impl Dialog {
     }
 
     pub fn edit_account(a: &AccountConfig) -> Dialog {
-        Dialog::EditAccount(Box::new(EditForm {
+        let mut f = EditForm {
             account: a.id.clone(),
             email: a.email.clone(),
             name: a.name.clone(),
@@ -290,7 +308,12 @@ impl Dialog {
             oauth: a.oauth.is_some(),
             online_only: a.online_only,
             error: None,
-        }))
+            check: Check::default(),
+            original: serde_json::Value::Null,
+        };
+        // What its servers are, to check only what's changed before it's saved.
+        f.original = f.server_params();
+        Dialog::EditAccount(Box::new(f))
     }
 
     /// Automatic replies; `exchange`: the server keeps a reply for outside the organisation too.
@@ -342,7 +365,11 @@ impl Dialog {
     /// (Select Names, a question): the caller says it some other way.
     pub fn set_error(&mut self, e: String) -> bool {
         match self {
-            Dialog::AddAccount(f) => f.error = Some(e),
+            // Refused before anything was checked: nothing is being checked.
+            Dialog::AddAccount(f) => {
+                f.error = Some(e);
+                f.check.refused();
+            }
             Dialog::FolderName { error, .. }
             | Dialog::MoveFolder { error, .. }
             | Dialog::DeleteFolder { error, .. }
@@ -351,7 +378,10 @@ impl Dialog {
             Dialog::EditRule(f) => f.error = Some(e),
             Dialog::SearchFolder(f) => f.error = Some(e),
             Dialog::QuickStep(f) => f.error = Some(e),
-            Dialog::EditAccount(f) => f.error = Some(e),
+            Dialog::EditAccount(f) => {
+                f.error = Some(e);
+                f.check.refused();
+            }
             Dialog::Event(f) => f.error = Some(e),
             Dialog::Task(f) => f.error = Some(e),
             Dialog::Contact(f) => f.error = Some(e),

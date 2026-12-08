@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use mailcraft_engine::model::domain::valid_domain;
 use mailcraft_engine::model::job::{CompactReport, DataFileFacts};
-use mailcraft_engine::model::{AccountConfig, Event, Folder, FolderRole, Job, Op, SyncStatus, sort_folders};
+use mailcraft_engine::model::{AccountConfig, Checked, Event, Folder, FolderRole, Job, MessageKey, Op, SyncStatus, sort_folders};
 use mailcraft_engine::store::Store;
 use mailcraft_jmap::{Client, Error, State, SyncOptions};
 use mailcraft_ui_egui::Backend;
@@ -391,13 +391,18 @@ async fn replay(sh: &Rcs, id: &str, refresh: bool) {
         let Some(op) = store.load_ops(id).unwrap_or_default().into_iter().next() else { return };
         match send(sh, id, &c, &op, refresh).await {
             Err(e) if e.stops_the_queue() => return failed(sh, id, e),
-            sent => {
-                if let Err(e) = store.remove_op(id, &op) {
-                    return notice(sh, id, e.to_string());
+            // Taken off the queue with the message named anew in those after it (`follow`).
+            Ok(true) => {}
+            Ok(false) => {
+                if let Err(e) = crate::queue::made(&store, id, &op, None) {
+                    return notice(sh, id, e);
                 }
-                if let Err(e) = sent {
-                    emit(sh, Event::OpFailed { account: id.to_string(), op, error: e.to_string() });
+            }
+            Err(e) => {
+                if let Err(e) = crate::queue::refused(&store, id, &op) {
+                    return notice(sh, id, e);
                 }
+                emit(sh, Event::OpFailed { account: id.to_string(), op, error: e.to_string() });
             }
         }
     }
@@ -405,14 +410,26 @@ async fn replay(sh: &Rcs, id: &str, refresh: bool) {
 
 /// One change made on the server; then, with `refresh`, the folders it touched are shown afresh,
 /// with the server's counts. A change to the folders is listed again either way: the next change
-/// may name a folder it made or renamed.
-async fn send(sh: &Rcs, id: &str, c: &Client<Fetch>, op: &Op, refresh: bool) -> mailcraft_jmap::Result<()> {
-    mailcraft_jmap::apply_remote(c, &state(sh, id), op).await?;
+/// may name a folder it made or renamed. Whether it's taken off the queue already ([`follow`]).
+async fn send(sh: &Rcs, id: &str, c: &Client<Fetch>, op: &Op, refresh: bool) -> mailcraft_jmap::Result<bool> {
+    let mut taken = false;
+    match op {
+        // Replaced by a copy with it (issue #392): the changes after it, and the window, follow.
+        Op::SetSubject { key, subject, .. } => {
+            let mut st = state(sh, id);
+            let to = mailcraft_jmap::set_subject(c, &mut st, &store(sh), key, subject).await?;
+            put_state(sh, id, st);
+            if let Some(to) = to.filter(|to| to != key) {
+                taken = follow(sh, id, op, &to);
+            }
+        }
+        _ => mailcraft_jmap::apply_remote(c, &state(sh, id), op).await?,
+    }
     if op.is_folder_op() {
         relist(sh, id).await;
     }
     if !refresh {
-        return Ok(());
+        return Ok(taken);
     }
     let mut touched: Vec<String> = op.keys().iter().map(|k| k.folder.clone()).collect();
     match op {
@@ -425,6 +442,7 @@ async fn send(sh: &Rcs, id: &str, c: &Client<Fetch>, op: &Op, refresh: bool) -> 
         | Op::SetFollowUp { .. }
         | Op::SetReminder { .. }
         | Op::SetKeyword { .. }
+        | Op::SetSubject { .. }
         | Op::Expunge { .. } => {}
     }
     touched.sort();
@@ -432,7 +450,23 @@ async fn send(sh: &Rcs, id: &str, c: &Client<Fetch>, op: &Op, refresh: bool) -> 
     for f in touched {
         sync_one(sh, id, &f).await;
     }
-    Ok(())
+    Ok(taken)
+}
+
+/// The message `done` changed is `to` on the server now (its subject changed): `done` taken off
+/// the queue and the changes after it naming it so ([`crate::queue::made`]), and the window
+/// told. Whether it was taken off.
+fn follow(sh: &Rcs, id: &str, done: &Op, to: &MessageKey) -> bool {
+    let Some(from) = done.keys().first().cloned() else { return false };
+    let taken = match crate::queue::made(&store(sh), id, done, Some(to)) {
+        Ok(()) => true,
+        Err(e) => {
+            log::warn!("{id}: {e}");
+            false
+        }
+    };
+    emit(sh, Event::Replaced { from, to: to.clone() });
+    taken
 }
 
 fn sent_folder(sh: &Rcs, id: &str, given: Option<String>) -> Option<String> {
@@ -747,6 +781,11 @@ impl Backend for WebBackend {
             }
             // No autoconfiguration in the browser: the user gives the JMAP address.
             Job::Discover { email, .. } => emit(sh, Event::Discovered { email, config: None, source: String::new() }),
+            // Nor a mail service's servers (a browser's accounts are JMAP, which trust nothing by
+            // hand): none found.
+            Job::FindProviderServers { account, host, .. } => emit(sh, Event::ProviderServers { account, host, imap: None, pop: None, smtp: None }),
+            // Nor a check before an account is added: it's added, and connecting says how it went.
+            Job::CheckAccount { check, .. } => emit(sh, Event::AccountChecked { check, incoming: Checked::Skipped, outgoing: Checked::Skipped }),
             Job::SignIn { account } => {
                 status(sh, &account.id, SyncStatus::NeedsPassword { error: "signing in through Google or Microsoft needs the desktop app".into() })
             }

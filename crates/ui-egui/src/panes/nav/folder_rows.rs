@@ -25,7 +25,7 @@ pub(super) fn dropped_mail(ui: &Ui, account: &str, folder: &str) -> Action {
 }
 
 /// The folder last picked from Favorites (its account and path): its favourite's row is the one lit.
-fn favorite_pick_id() -> egui::Id {
+pub(super) fn favorite_pick_id() -> egui::Id {
     egui::Id::unique("nav-favorite-pick")
 }
 
@@ -54,7 +54,7 @@ pub(super) fn folder_row(
     let name = match s.account(&f.account) {
         _ if favorite && let Some(top) = shared_top => format!("{} · {top}", crate::i18n::folder(f)),
         Some(a) if favorite && several_mailboxes(s) => {
-            format!("{} · {}", crate::i18n::folder(f), a.config.email.split('@').next().unwrap_or_default())
+            format!("{} · {}", crate::i18n::folder(f), a.mailbox_name().split('@').next().unwrap_or_default())
         }
         _ => crate::i18n::folder(f),
     };
@@ -116,7 +116,7 @@ pub(super) fn folder_row(
     }
     // The menu borrows the folder: nothing is copied or looked up unless it's open.
     let (account, path) = (&f.account, &f.path);
-    resp.context_menu(|ui| {
+    crate::menus::right_click(&resp, |ui| {
         if ui.button(tl!("Open")).clicked() {
             acts.push(Action::Run("folder.open", json!({"account": account, "folder": path})));
             ui.close();

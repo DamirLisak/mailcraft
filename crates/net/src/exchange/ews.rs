@@ -32,6 +32,8 @@ pub const AUTODISCOVER: &str = mailcraft_model::EWS_AUTODISCOVER;
 const MAX_ANSWER: usize = 96 << 20;
 /// Items asked about in one request.
 const BATCH: usize = 50;
+/// The longest subject Exchange keeps.
+pub(crate) const SUBJECT_MAX: usize = 255;
 const MAX_FOLDERS: usize = 5000;
 /// Public folders: how deep the tree is walked, and how many are listed.
 const PUBLIC_DEPTH: usize = 6;
@@ -535,6 +537,18 @@ pub fn apply_remote(c: &Client, st: &State, op: &Op) -> Result<()> {
         Op::Expunge { keys } => each_folder(keys, None, &|chunk| {
             c.call_all(&format!("<m:DeleteItem DeleteType=\"HardDelete\"><m:ItemIds>{}</m:ItemIds></m:DeleteItem>", item_ids(chunk)))
         }),
+        // In place, as Outlook changes it (issue #392): Exchange keeps a subject of 255
+        // characters at most, and the conversation its first one named.
+        Op::SetSubject { key, subject, .. } => {
+            let subject: String = mailcraft_mime::clean_subject(subject).chars().take(SUBJECT_MAX).collect();
+            update(
+                std::slice::from_ref(key),
+                &format!(
+                    "<t:SetItemField><t:FieldURI FieldURI=\"item:Subject\"/><t:Message><t:Subject>{}</t:Subject></t:Message></t:SetItemField>",
+                    esc(&subject)
+                ),
+            )
+        }
         Op::CreateFolder { path } => {
             let (parent, name) = st.split_path(path)?;
             let create = || {
@@ -642,7 +656,7 @@ use discover::{autodiscover_request, autodiscover_urls};
 pub(crate) use requests::into_messages;
 pub(crate) use requests::{GONE, INVALID_ID, NO_SUCH_ID, check_message, denied, gone, messages, no_such_id, property_refused};
 #[cfg(test)]
-use requests::{refusal_note, scheme_token};
+use requests::{refusal_note, scheme_token, split_sign_in};
 pub use rules::{CHANGED_ELSEWHERE, RuleFolder, read_rules_answer, rule_written, rule_written_over};
 mod shared;
 use shared::TreeFolder;

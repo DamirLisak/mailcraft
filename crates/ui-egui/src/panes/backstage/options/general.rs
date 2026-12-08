@@ -23,7 +23,7 @@ pub(super) fn general(s: &Session, st: &UiState, ui: &mut Ui, acts: &mut Vec<Act
         let light = Switch {
             // Named for what it does (it needed its description to be understood).
             label: tl!("Keep messages light in the dark theme"),
-            about: Some(tl!("In the dark theme, messages keep the light page and colours they were written in")),
+            about: Some(tl!("In the dark theme, messages you read and write stay on a light page, in their own colours")),
             on: s.prefs.light_messages,
             cmd: "view.lightMessages",
         };
@@ -61,6 +61,12 @@ pub(super) fn general(s: &Session, st: &UiState, ui: &mut Ui, acts: &mut Vec<Act
                 acts.push(Action::Dialog(Dialog::customize_toolbar(s.module)));
             }
         });
+        // Issue #414: every key in one list (changed in keymap.json, docs/keyboard.md).
+        setting(ui, &t, false, tl!("Keyboard shortcuts"), Some(tl!("Every key and what it does")), |ui| {
+            if ui.button(tl!("Show")).clicked() {
+                acts.push(Action::Dialog(Dialog::keys(&s.registry(), &st.keymap)));
+            }
+        });
         // Windows, Linux and the BSDs: the top bar is the window's title bar (issue #22), or the
         // system's is kept.
         if cfg!(any(windows, all(unix, not(target_os = "macos")))) {
@@ -88,7 +94,7 @@ pub(super) fn general(s: &Session, st: &UiState, ui: &mut Ui, acts: &mut Vec<Act
                 let r = egui::ComboBox::from_id_salt("date-order")
                     .width(160.0)
                     .selected_text(style.order.day(y, m, d))
-                    .show_ui(ui, |ui| {
+                    .show_choices(ui, |ui| {
                         for o in mailcraft_engine::model::dates::DateOrder::ALL {
                             if ui.selectable_label(style.order == o, o.day(y, m, d)).clicked() {
                                 acts.push(Action::Run("view.dateFormat", json!({"order": o.code()})));
@@ -170,6 +176,17 @@ pub(super) fn general(s: &Session, st: &UiState, ui: &mut Ui, acts: &mut Vec<Act
                 }
             }
         }
+        // Issue #409: as Windows has it, read back after each change.
+        if let Some(on) = st.mail_app {
+            let label = tl!("Send files from Word, Excel and other programs with MailCraft");
+            let about = tl!("Sending a file by email from them opens a new message here, with the file attached");
+            setting(ui, &t, false, label, Some(about), |ui| {
+                let mut v = on;
+                if widgets::switch(ui, &t, &mut v, label).changed() {
+                    acts.push(Action::MailApp(v));
+                }
+            });
+        }
         let language_locked = s.org.language.as_ref().is_some_and(|g| g.locked);
         setting_held(language_locked, ui, &t, false, tl!("Language"), None, |ui| {
             let language = st.language.as_str();
@@ -177,7 +194,7 @@ pub(super) fn general(s: &Session, st: &UiState, ui: &mut Ui, acts: &mut Vec<Act
             let r = egui::ComboBox::from_id_salt("language")
                 .width(200.0)
                 .selected_text(current)
-                .show_ui(ui, |ui| {
+                .show_choices(ui, |ui| {
                     if ui.selectable_label(language == crate::i18n::AUTO, tl!("Same as the system")).clicked() {
                         acts.push(Action::SetLanguage(crate::i18n::AUTO.into()));
                     }
@@ -224,7 +241,7 @@ fn text_size(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Action>) {
         let r = egui::ComboBox::from_id_salt("text-size")
             .width(90.0)
             .selected_text(shown(now))
-            .show_ui(ui, |ui| {
+            .show_choices(ui, |ui| {
                 for p in TEXT_SIZES {
                     if ui.selectable_label(now == p, shown(p)).clicked() {
                         acts.push(Action::Run("view.textSize", json!({"percent": p})));

@@ -18,6 +18,12 @@ pub(crate) const TOP_BAR_MARGIN: (i8, i8) = (8, 5);
 /// The longest pause between the two clicks of a double-click, in seconds: the half second
 /// Windows and macOS accept by default.
 pub(crate) const DOUBLE_CLICK_SECONDS: f64 = 0.5;
+/// How far one notch of a mouse wheel scrolls, in points: three rows of a pane, as the desktop's
+/// lists scroll three lines a notch (issue #392). egui's own 40 points, about a row and a half,
+/// took dozens of notches through a long folder list. A touchpad gives points, not notches, and
+/// isn't changed. Windows and Linux only: a Mac's wheel gives its accelerated lines of about ten
+/// points each, which egui's 40 outruns already, and the browser's page reads its own units.
+pub(crate) const WHEEL_NOTCH: f32 = 3.0 * crate::sizes::PANE_CONTROL_H;
 const LIST_LEAST: f32 = 280.0;
 const READING_LEAST: f32 = 300.0;
 
@@ -304,6 +310,9 @@ impl MailApp {
         if ctx.options(|o| o.input_options.max_double_click_delay < DOUBLE_CLICK_SECONDS) {
             ctx.options_mut(|o| o.input_options.max_double_click_delay = DOUBLE_CLICK_SECONDS);
         }
+        if !cfg!(any(target_os = "macos", target_arch = "wasm32")) && ctx.options(|o| o.input_options.line_scroll_speed < WHEEL_NOTCH) {
+            ctx.options_mut(|o| o.input_options.line_scroll_speed = WHEEL_NOTCH);
+        }
         self.ui.keeps_running = self.services.keeps_running();
         // Done in `logic` already when the app runs it, as the close is.
         let in_logic = self.ui.close_checked == Some(ctx.input(|i| i.time));
@@ -446,7 +455,7 @@ impl MailApp {
                             egui::Popup::open_id(&ctx, menu);
                         }
                         if let Some(at) = ctx.data(|d| d.get_temp::<egui::Pos2>(menu)) {
-                            egui::Popup::menu(&back)
+                            crate::menus::drop_down(&back)
                                 .id(menu)
                                 .open_memory(None)
                                 .at_position(at)
@@ -677,16 +686,14 @@ impl MailApp {
             .or(self.session.compose.as_ref().map(|c| c.id))
             .and_then(|id| self.session.all_composes().find(|c| c.id == id))
             .is_some_and(|c| !compose_inline(c, &ctx));
-        let mut item = None;
+        // An item opened, in a window of its own beside this one (issue #370).
+        let item = self.item_windows_take(&ctx);
+        if let (Some(kind), Some(title)) = (item, self.ui.item.as_ref().map(Dialog::window_title)) {
+            self.item_window(&ctx, kind, title, &mut acts);
+        }
         if let Some(mut d) = self.ui.dialog.take() {
             if dialog_in_window && d.for_compose() {
                 self.ui.dialog = Some(d);
-            } else if let Some(kind) = Self::item_window_kind(&ctx, &d) {
-                // An item opened, in a window of its own (issue #370).
-                let title = d.window_title();
-                self.ui.dialog = Some(d);
-                self.item_window(&ctx, kind, title, &mut acts);
-                item = Some(kind);
             } else {
                 // Its boxes of people suggest from the session, which drawing it can't change.
                 d.refresh_people(&mut self.session, &mut acts);

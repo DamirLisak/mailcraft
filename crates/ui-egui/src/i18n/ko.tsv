@@ -791,7 +791,7 @@
 	Existing data file (optional)	기존 데이터 파일(선택 사항)
 	Mail from an old .pst or .mailcraft file comes in first	이전 .pst 또는 .mailcraft 파일의 메일을 먼저 가져옵니다
 	Open a data file	데이터 파일 열기
-	Bring in an Outlook data file (.pst) or a MailCraft one (.mailcraft). It opens as a mailbox of its own, with its folders, kept on this computer.	Outlook 데이터 파일(.pst) 또는 MailCraft 파일(.mailcraft)을 가져옵니다. 폴더와 함께 별도의 사서함으로 열리며 이 컴퓨터에 보관됩니다.
+	Bring in an Outlook data file (.pst, .ost) or a MailCraft one (.mailcraft). It opens as a mailbox of its own, with its folders, kept on this computer.	Outlook 데이터 파일(.pst, .ost) 또는 MailCraft 파일(.mailcraft)을 가져옵니다. 폴더와 함께 별도의 사서함으로 열리며 이 컴퓨터에 보관됩니다.
 	Move up	위로 이동
 	Move down	아래로 이동
 	Updating…	업데이트하는 중…
@@ -1748,7 +1748,6 @@ nth	fourth	넷째
 nth	last	마지막
 count	occurrences	회
 	Its pictures from the web aren't shown here. Go back to HTML code without changing it here, and they're kept.	웹의 그림은 여기에 표시되지 않습니다. 여기서 바꾸지 않고 HTML 코드로 돌아가면 그대로 유지됩니다.
-	In the dark theme, messages keep the light page and colours they were written in	어두운 테마에서도 메시지는 작성된 밝은 페이지와 색을 그대로 유지합니다
 	Show messages on a light background	메시지를 밝은 배경에 표시
 	Show messages on the dark background	메시지를 어두운 배경에 표시
 	Copy picture	그림 복사
@@ -2415,3 +2414,58 @@ count	occurrences	회
 	none of its folders could be opened: ask for Full Access to it	폴더를 하나도 열 수 없습니다: 모든 권한을 요청하세요
 	you don't have access to it: ask for Full Access to it	액세스 권한이 없습니다: 모든 권한을 요청하세요
 	Microsoft refuses this mailbox: sign in again to approve reading the mailboxes you have access to, or ask for Full Access on it	Microsoft가 이 사서함을 거부합니다: 다시 로그인하여 액세스 권한이 있는 사서함 읽기를 승인하거나 모든 권한을 요청하세요
+	Use your mail service's server?	메일 서비스의 서버를 사용하시겠습니까?
+	Trust a certificate made out to other names?	다른 이름으로 발급된 인증서를 신뢰하시겠습니까?
+	The certificate {host} shows is made out to {names}, not to {host}. A mail service may run your domain's mail on servers of its own names, but someone between you and the server could show such a certificate too.	{host}이(가) 보여 준 인증서는 {host}이(가) 아니라 {names}에 대해 발급되었습니다. 메일 서비스는 도메인의 메일을 자체 이름의 서버에서 운영할 수 있지만, 사용자와 서버 사이에 있는 누군가도 이런 인증서를 보여 줄 수 있습니다.
+	Your mail service gives {servers} for this, which the certificate is made out to. MailCraft can use that instead, checked as usual: nothing needs trusting.	메일 서비스는 이 용도로 {servers}을(를) 안내하며, 인증서는 그 이름으로 발급되었습니다. MailCraft는 대신 그 서버를 평소처럼 확인하며 사용할 수 있으므로 따로 신뢰할 것이 없습니다.
+	Use your mail service's server	메일 서비스의 서버 사용
+	Looking for your mail service's own servers…	메일 서비스의 자체 서버를 찾는 중…
+	Trust it only if your mail service confirms its servers go by these names, or putting the name it gives in Server settings doesn't work.	메일 서비스가 자사 서버가 이 이름을 쓴다고 확인해 주거나, 서비스가 안내하는 이름을 서버 설정에 넣어도 되지 않을 때만 신뢰하세요.
+	Checking the settings…	설정을 확인하는 중…
+	A server didn't answer as expected. Check the settings, or go on anyway: MailCraft keeps trying to connect.	서버가 예상대로 응답하지 않았습니다. 설정을 확인하거나 그대로 계속하세요. MailCraft가 계속 연결을 시도합니다.
+	Add anyway	그래도 추가
+	Save anyway	그래도 저장
+	Mail can't be sent	메일을 보낼 수 없습니다
+	Microsoft won't take mail to send from this account over SMTP: its organisation has turned that off	Microsoft가 이 계정에서 SMTP로 보내는 메일을 받지 않습니다. 조직에서 이 기능을 껐습니다
+	Microsoft Graph sends mail without SMTP, and brings the account's calendar and contacts too. The account starts again through it: its mail comes down from the server, and what's waiting in the Outbox is sent through it.	Microsoft Graph는 SMTP 없이 메일을 보내며 계정의 일정과 연락처도 가져옵니다. 계정은 Graph를 통해 다시 시작됩니다. 메일은 서버에서 내려받고, 보낼 편지함에서 기다리는 메일은 Graph를 통해 보내집니다.
+	Save as Search Folder…	검색 폴더로 저장…
+	In the dark theme, messages you read and write stay on a light page, in their own colours	어두운 테마에서도 읽고 쓰는 메시지는 밝은 페이지에 원래 색으로 표시됩니다
+	Edit subject	제목 편집
+	Remind me of attachments I mention	언급한 첨부 파일 알림
+	A message that says something is attached, such as “see attached”, asks before it's sent with nothing attached.	“첨부 파일 참조”처럼 첨부를 언급한 메시지에 아무것도 첨부되지 않았으면 보내기 전에 확인합니다.
+	The message says “{word}”, but nothing is attached.	메시지에 “{word}”라고 쓰여 있지만 첨부된 것이 없습니다.
+	“{name}” is still open: save or close it first.	“{name}”이(가) 아직 열려 있습니다. 먼저 저장하거나 닫으세요.
+	Finish or close the dialog open in the main window first.	먼저 기본 창에 열려 있는 대화 상자를 완료하거나 닫으세요.
+	Finish or close the dialog open in the window of the message you're writing first.	먼저 작성 중인 메시지 창에 열려 있는 대화 상자를 완료하거나 닫으세요.
+	It was deleted since you opened it. Copy what you need, then close it.	연 후에 삭제되었습니다. 필요한 내용을 복사한 다음 닫으세요.
+	It was changed since you opened it. Save again to keep what's here instead.	연 후에 변경되었습니다. 여기에 있는 내용을 유지하려면 다시 저장하세요.
+	Forward to	전달 대상
+	Add to the subject	제목에 추가
+	Each message is forwarded to them, then the rest is done.	각 메시지를 해당 사람에게 전달한 다음 나머지를 실행합니다.
+	Expand/collapse defaults	펼치기/접기 기본값
+	As last left	마지막 상태대로
+	All expanded	모두 펼침
+	All collapsed	모두 접음
+	Show fewer	간단히 보기
+	Send files from Word, Excel and other programs with MailCraft	Word, Excel 및 다른 프로그램의 파일을 MailCraft로 보내기
+	Sending a file by email from them opens a new message here, with the file attached	해당 프로그램에서 파일을 이메일로 보내면 파일이 첨부된 새 메시지가 여기에서 열립니다
+	Sending from other programs couldn't be changed: {error}	다른 프로그램에서 보내기 설정을 변경할 수 없습니다: {error}
+	Keyboard shortcuts	바로 가기 키
+	Every key and what it does	모든 키와 그 기능
+	Yours, from {file}	내 키({file})
+	MailCraft's	MailCraft의 키
+	Flag / Unflag	플래그 설정/해제
+	First message	첫 메시지
+	Last message	마지막 메시지
+	A page down	한 페이지 아래로
+	A page up	한 페이지 위로
+	Select the next message too	다음 메시지도 선택
+	Select the previous message too	이전 메시지도 선택
+	Select to the first message	첫 메시지까지 선택
+	Select to the last message	마지막 메시지까지 선택
+	Select a page down	한 페이지 아래까지 선택
+	Select a page up	한 페이지 위까지 선택
+	Larger text	텍스트 크게
+	Smaller text	텍스트 작게
+	Text at its own size	텍스트를 원래 크기로
+	“{name}” removed from Favorites	'{name}'을(를) 즐겨찾기에서 제거했습니다

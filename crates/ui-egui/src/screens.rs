@@ -11,12 +11,105 @@ use crate::*;
 /// a message open, the sample's Projects folder or its events). The first 54 keep the numbers
 /// the audit's shots had (`d00` to `d53`).
 pub fn dialog(a: &mut MailApp, i: usize) -> Option<Dialog> {
-    all(a).into_iter().nth(i).flatten()
+    let all = all(a);
+    let Some(k) = i.checked_sub(all.len()) else { return all.into_iter().nth(i).flatten() };
+    match k.checked_sub(CHECKED) {
+        Some(j) => later().into_iter().nth(j),
+        None => checked(a, k),
+    }
 }
 
 /// How many there are.
 pub fn count(a: &mut MailApp) -> usize {
-    all(a).len()
+    all(a).len() + CHECKED + later().len()
+}
+
+/// Those added after the checked ones, so the numbers before them stay.
+fn later() -> Vec<Dialog> {
+    vec![
+        // Sending over SMTP turned off by the organisation (issue #403).
+        Dialog::MailboxClosed {
+            account: "sample".into(),
+            email: "riley@studio.example".into(),
+            error: mailcraft_engine::model::MICROSOFT_SMTP_CLOSED.into(),
+            sending: true,
+        },
+        Dialog::keys(&mailcraft_engine::cmd::registry(), &Default::default()),
+    ]
+}
+
+/// How many [`checked`] has: the last on the list.
+const CHECKED: usize = 4;
+
+/// Add account as its settings were checked, after the rest: the session keeps only its latest
+/// check, so each is made as it's asked for. A server that didn't answer (added anyway, if
+/// wanted), its certificate asked about, and the check still running.
+fn checked(a: &mut MailApp, k: usize) -> Option<Dialog> {
+    use mailcraft_engine::model::{Checked, CheckedAt, Event, Job};
+    if k >= CHECKED {
+        return None;
+    }
+    let mut d = Dialog::add_account_with("zoe@studio.example", true);
+    let Dialog::AddAccount(f) = &mut d else { return None };
+    f.name = "Zoe Park".into();
+    f.password = "pw".into();
+    let params = f.params();
+    f.check.ask(&a.session, params.clone(), &mut Vec::new());
+    let check = a.session.run("account.check", &params).ok()?["check"].as_u64()?;
+    // Its job dropped: the shot shows the answer below, never what the real servers said.
+    for job in a.session.take_jobs() {
+        if !matches!(job, Job::CheckAccount { .. }) {
+            a.session.push_job(job);
+        }
+    }
+    let failed = |at, error: &str, certificate| Checked::Failed { error: error.into(), at, certificate };
+    let incoming = match k {
+        0 => failed(CheckedAt::Port, "Nothing answered at mail.studio.example on port 993: check the port.", None),
+        1 => {
+            let shown = mailcraft_engine::model::UntrustedCertificate {
+                host: "mail.studio.example".into(),
+                fingerprint: "0a1b2c3d".repeat(8),
+                remote: true,
+                subject: "mail.studio.example".into(),
+                issuer: "Studio Lantern CA".into(),
+                names: vec!["mail.studio.example".into()],
+                not_before: 1_700_000_000,
+                not_after: 1_900_000_000,
+                other_names: false,
+            };
+            failed(CheckedAt::Certificate, &shown.refusal(), Some(Box::new(shown)))
+        }
+        // Made out to other names, and the mail service's own servers found (issue #402).
+        3 => {
+            let shown = mailcraft_engine::model::UntrustedCertificate {
+                host: "mail.studio.example".into(),
+                fingerprint: "0a1b2c3d".repeat(8),
+                remote: true,
+                subject: "*.mailhost.example".into(),
+                issuer: "Lantern Public CA".into(),
+                names: vec!["*.mailhost.example".into(), "mailhost.example".into()],
+                not_before: 1_700_000_000,
+                not_after: 1_900_000_000,
+                other_names: true,
+            };
+            failed(CheckedAt::Certificate, &shown.refusal(), Some(Box::new(shown)))
+        }
+        _ => return Some(d),
+    };
+    a.session.apply(Event::AccountChecked { check, incoming, outgoing: Checked::Ok });
+    // The mail service's servers, as if found: never looked for on the network.
+    for job in a.session.take_jobs() {
+        match job {
+            Job::FindProviderServers { account, host, .. } => {
+                use mailcraft_engine::model::{Security, ServerConfig};
+                let server = |host: &str, port| Some(ServerConfig { host: host.into(), port, security: Security::Tls });
+                let (imap, smtp) = (server("imap.mailhost.example", 993), server("smtp.mailhost.example", 465));
+                a.session.apply(Event::ProviderServers { account, host, imap, pop: None, smtp });
+            }
+            job => a.session.push_job(job),
+        }
+    }
+    Some(d)
 }
 
 fn all(a: &mut MailApp) -> Vec<Option<Dialog>> {
@@ -41,6 +134,7 @@ fn all(a: &mut MailApp) -> Vec<Option<Dialog>> {
         Some(Dialog::SendCheck(vec![
             mailcraft_engine::SendCheck::Lookalike { address: "orders@printsh0p.example".into(), like: "printshop.example".into() },
             mailcraft_engine::SendCheck::Exposed { count: 12 },
+            mailcraft_engine::SendCheck::NoAttachment { word: "attached".into() },
         ])),
         Some(Dialog::CheckNames(Box::new(crate::dialogs::CheckNamesForm {
             asks: vec![crate::dialogs::NameChoice {
@@ -127,6 +221,7 @@ fn all(a: &mut MailApp) -> Vec<Option<Dialog>> {
             account: "sample".into(),
             email: "zoe@hotmail.com".into(),
             error: format!("{}. Turn on IMAP on Outlook.com.", mailcraft_engine::model::MICROSOFT_IMAP_CLOSED),
+            sending: false,
         }),
         Some(Dialog::TrustCertificate {
             account: "sample".into(),
@@ -147,6 +242,7 @@ fn all(a: &mut MailApp) -> Vec<Option<Dialog>> {
                 names: vec!["mail.corp.test".into(), "imap.corp.test".into()],
                 not_before: 1_700_000_000,
                 not_after: 1_900_000_000,
+                other_names: false,
             }),
         }),
         Some(Dialog::add_account_with("zoe@hotmail.com", true)),
@@ -250,7 +346,12 @@ fn all(a: &mut MailApp) -> Vec<Option<Dialog>> {
         Some(Dialog::names_for(crate::dialogs::NamesFor::Calendars, "")),
         Some(Dialog::NewTaskList { name: "Errands".into(), error: None }),
         Some(Dialog::SearchFolder(Box::new(crate::dialogs::SearchFolderForm::new()))),
-        Some(Dialog::QuickStep(Box::new(crate::dialogs::QuickStepForm::new(&a.session)))),
+        Some(Dialog::QuickStep(Box::new(crate::dialogs::QuickStepForm {
+            name: "To the tracker".into(),
+            forward_to: "jobs@studio.example".into(),
+            add_to_subject: "[job]".into(),
+            ..crate::dialogs::QuickStepForm::new(&a.session)
+        }))),
         key.map(|key| Dialog::PicturePreview { key, index: 0, name: "colour-key.png".into() }),
         Some(Dialog::copy_to()),
         Some(Dialog::Templates(Box::new(crate::dialogs::TemplatesForm::new(
@@ -259,6 +360,21 @@ fn all(a: &mut MailApp) -> Vec<Option<Dialog>> {
             Some(("Our bank: Studio Lantern, IBAN on request.".into(), mailcraft_engine::mime::rich::Styles::default())),
         )))),
         Some(Dialog::customize_toolbar(mailcraft_engine::Module::Mail)),
+        // Made out to other names (issue #402), the mail service's servers not found.
+        Some(Dialog::TrustCertificate {
+            account: "sample".into(),
+            shown: Box::new(mailcraft_engine::model::UntrustedCertificate {
+                host: "imap.studio.example".into(),
+                fingerprint: "0a1b2c3d".repeat(8),
+                remote: true,
+                subject: "mailhost.example".into(),
+                issuer: "R11".into(),
+                names: vec!["*.mailhost.example".into(), "mailhost.example".into()],
+                not_before: 1_700_000_000,
+                not_after: 1_900_000_000,
+                other_names: true,
+            }),
+        }),
     ]
 }
 

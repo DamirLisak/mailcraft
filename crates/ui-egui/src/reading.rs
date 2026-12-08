@@ -4,6 +4,7 @@
 use egui::{Align, Color32, Margin, Rect, RichText, Sense, Ui, vec2};
 use mailcraft_engine::mime::{self, AttachmentKind};
 use mailcraft_engine::model::contacts::Contact;
+use mailcraft_engine::model::written_links::{WrittenLink, written_links};
 use mailcraft_engine::model::{MessageKey, Summary, addr, dates};
 use mailcraft_engine::{InviteProblem, Session, model::EmailAddress};
 use serde_json::json;
@@ -16,8 +17,12 @@ use crate::{Action, UiState, widgets};
 mod attachments;
 pub(crate) mod body;
 mod compose;
+mod folding;
 mod frame_lru;
 mod header;
+pub(crate) use header::subject_box_holds;
+#[cfg(test)]
+pub(crate) use header::subject_edit_id;
 mod invite;
 use invite::invite_card;
 #[cfg(test)]
@@ -181,6 +186,13 @@ fn message(s: &mut Session, st: &mut UiState, ui: &mut Ui, acts: &mut Vec<Action
         ui.painter().line_segment([egui::pos2(line.left() + 24.0, edge), egui::pos2(line.right() - 24.0, edge)], egui::Stroke::new(1.0, t.border));
     }
     egui::ScrollArea::vertical().auto_shrink(false).id_salt(("reading", in_window, r.key.to_id(), viewing)).show(ui, |ui| {
+        // Scrolled by a key of the user's own (issue #414); a page keeps a line or two in sight. At
+        // once: a press while egui still animated the last one cut that one short.
+        if !in_window && let Some((_, steps, pages)) = s.reading_scroll.take().filter(|(k, ..)| *k == r.key) {
+            let page = (ui.clip_rect().height() - 40.0).max(60.0);
+            let by = steps as f32 * 60.0 + pages as f32 * page;
+            ui.scroll_with_delta_animation(vec2(0.0, -by), egui::style::ScrollAnimation::none());
+        }
         let top = if pinned.is_some() { 12 } else { READING_TOP };
         egui::Frame::new().inner_margin(Margin { left: 24, right: 24, top, bottom: 24 }).show(ui, |ui| {
             let Some(p) = &r.parsed else {
@@ -330,7 +342,7 @@ fn message_text(s: &Session, st: &mut UiState, ui: &mut Ui, o: &Open<'_>, format
             if link.clicked() {
                 acts.push(Action::OpenUrl(u.clone()));
             }
-            link.context_menu(|ui| {
+            crate::menus::right_click(&link, |ui| {
                 if ui.button(tl!("Copy link")).clicked() {
                     ui.ctx().copy_text(u.clone());
                     ui.close();
@@ -372,7 +384,6 @@ fn message_text(s: &Session, st: &mut UiState, ui: &mut Ui, o: &Open<'_>, format
 
 /// The message's text itself, in the reading pane's colours (`st.tokens`).
 fn message_body(s: &Session, st: &mut UiState, ui: &mut Ui, o: &Open<'_>, formatted: bool, acts: &mut Vec<Action>) {
-    let t = st.tokens;
     let (r, p) = (o.r, o.p);
     // The text is selected as one, whatever it's drawn as (`text_selection`).
     text_selection::begin(st, ui, ui.scope_id().with(("message-text", r.key.to_id())), o.in_window);
@@ -386,15 +397,11 @@ fn message_body(s: &Session, st: &mut UiState, ui: &mut Ui, o: &Open<'_>, format
         rich_body(s, st, ui, &r.key, p, acts);
     } else if p.text.len() > long_text::LONG {
         // Laid out by what's in view: whole, a long one took a frame of its own to lay out.
-        long_text::plain(st, ui, ui.scope_id().with(("long-text", r.key.to_id())), &p.text);
-    } else if crate::bidi::has_rtl(&p.text) {
-        // Right-to-left text, against the right edge where it starts; selected with the
-        // pointer as it reads, and right-click copies it as written too.
-        let job = egui::text::LayoutJob::simple(p.text.clone(), theme::regular(crate::sizes::BODY), t.text, ui.available_width());
-        let r = text_selection::rtl_run(st, ui, job);
-        rtl_copy_menu(&r, None, &p.text);
+        long_text::plain(st, ui, ui.scope_id().with(("long-text", r.key.to_id())), &p.text, s.prefs.clean_links, acts);
     } else {
-        text_selection::run(st, ui, RichText::new(&p.text).font(theme::regular(crate::sizes::BODY)).color(t.text), None);
+        let links = written_links(&p.text);
+        let text = PlainText { text: &p.text, links: &links, rtl: crate::bidi::has_rtl(&p.text), clean: s.prefs.clean_links };
+        plain(st, ui, &text, 0..p.text.len(), acts);
     }
     // Laid out by what's in view, a long text's copy of all of it is its text.
     let long = if formatted { long_text::many_lines(p) } else { p.text.len() > long_text::LONG };
@@ -484,7 +491,8 @@ fn empty(ui: &mut Ui, t: &Tokens, msg: &str) {
 
 /// The messages of the open one's conversation, the oldest first: those in this list, and the
 /// user's own from Sent Items (`aside`, issue #148), dimmed with their folder's name and opened
-/// in a window of their own, as Outlook shows a conversation's messages from other folders.
+/// in a window of their own, as Outlook shows a conversation's messages from other folders. A long
+/// one folds its middle ([`folding`], issue #412).
 fn thread_list(
     s: &Session,
     t: &Tokens,
@@ -498,12 +506,39 @@ fn thread_list(
         if thread.is_empty() { s.summary(open).into_iter().collect() } else { thread.iter().filter_map(|k| s.summary(k)).collect() };
     let mut rows: Vec<(&Summary, bool)> = here.into_iter().map(|m| (m, false)).chain(aside.iter().map(|m| (&**m, true))).collect();
     rows.sort_by_key(|(m, _)| m.when());
+    let folded = folding::lines(ui, &rows, open);
     // A plain list under its caption, as the message's own parts are (it was a box of its own, a
     // fourth kind of container in the pane).
     egui::Frame::new().inner_margin(Margin::symmetric(0, 2)).show(ui, |ui| {
-        ui.label(RichText::new(tf!("{n} messages in this conversation", n = rows.len())).color(t.dim).small());
+        let caption = RichText::new(tf!("{n} messages in this conversation", n = rows.len())).color(t.dim).small();
+        if folded.unfolded {
+            // As high as the caption alone, so nothing moves as it unfolds.
+            ui.scope(|ui| {
+                ui.spacing_mut().interact_size.y = ui.text_style_height(&egui::TextStyle::Small);
+                crate::bidi::horizontal(ui, |ui| {
+                    ui.label(caption);
+                    if ui.link(RichText::new(tl!("Show fewer")).color(t.accent).small()).clicked() {
+                        folding::unfold(ui, false);
+                    }
+                });
+            });
+        } else {
+            ui.label(caption);
+        }
         ui.add_space(2.0);
-        for (m, sent) in rows {
+        for line in folded.lines {
+            let (m, sent) = match line {
+                folding::Line::More(n) => {
+                    if folding::more_row(ui, t, n).clicked() {
+                        folding::unfold(ui, true);
+                    }
+                    continue;
+                }
+                folding::Line::Message(i) => match rows.get(i) {
+                    Some(&row) => row,
+                    None => continue,
+                },
+            };
             let k = &m.key;
             let current = k == open;
             let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
