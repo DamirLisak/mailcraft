@@ -328,7 +328,7 @@ fn wait_and_connect(
     let past = || NetError::Io(io::Error::new(io::ErrorKind::TimedOut, format!("{host}: the ask's deadline passed waiting for its addresses")));
     let addrs = rx.recv_timeout(left).map_err(|_| past())?;
     let left = left.checked_sub(began.elapsed()).ok_or_else(past)?;
-    candidates_with(host, port, addrs.into_iter(), Some(left), &connect)
+    candidates_with(host, port, addrs.into_iter(), Some(left), &connect, &Instant::now)
 }
 
 /// [`candidates`], the connection handed in: the tests' stand-in for
@@ -336,13 +336,16 @@ fn wait_and_connect(
 /// see (the deadline's arithmetic is proved on what the stand-in was given, not on a live
 /// address's manners). Everything else — the order, the public-only rule, the per-address
 /// shares of `at_most` — as [`candidates`] holds it (an ask's connect is the one caller, and
-/// public-only; the mail servers' own keeps [`candidates`]).
+/// public-only; the mail servers' own keeps [`candidates`]). The clock is handed in beside
+/// the connector: `now` says when the reading stands (the run's own clock for the real ask;
+/// one the tests advance, so its arithmetic is theirs to place exactly).
 fn candidates_with(
     host: &str,
     port: u16,
     addrs: impl Iterator<Item = SocketAddr>,
     at_most: Option<Duration>,
     connect: &(impl Fn(SocketAddr, Duration) -> io::Result<TcpStream> + Sync),
+    now: &impl Fn() -> Instant,
 ) -> Result<(TcpStream, Duration)> {
     let found: Vec<SocketAddr> = addrs.take(64).collect();
     let reachable: Vec<SocketAddr> = found.iter().copied().filter(|a| is_public(a.ip())).collect();
@@ -353,13 +356,20 @@ fn candidates_with(
     let mut last = io::Error::new(io::ErrorKind::NotFound, format!("{host}: no address"));
     let mut v6_missed = false;
     let mut left = candidates.len();
-    let attempt = Instant::now();
+    let attempt = now();
     // The addresses share `at_most` all told: one absolute hour (`ends`), taken once at the
     // attempts' start, that every grant and the returned remainder are read against — what
     // the attempts before this one spent is gone from `ends - now` on its own, never
-    // subtracted a second time from a share that already stood without it.
-    let ends = at_most.map(|l| attempt + l);
-    let remaining = |ends: Option<Instant>| ends.map(|e| e.saturating_duration_since(Instant::now()));
+    // subtracted a second time from a share that already stood without it. A public helper's
+    // caller can name any bound it likes: one no `Instant` can hold is no hour at all — the
+    // ask ends before it begins, said as the timeout, never a panic on hostile input
+    // (`checked_add`, not `+`).
+    let ends = match at_most.map(|l| attempt.checked_add(l)) {
+        Some(Some(ends)) => Some(ends),
+        Some(None) => return Err(NetError::Io(io::Error::new(io::ErrorKind::TimedOut, "a bound no instant can hold"))),
+        None => None,
+    };
+    let remaining = |ends: Option<Instant>| ends.map(|e| e.saturating_duration_since(now()));
     for a in &candidates {
         let overall = remaining(ends);
         if overall.is_some_and(|l| l.is_zero()) {
@@ -593,7 +603,8 @@ mod tests {
         let granted = Duration::from_secs(10);
         let spent = Duration::from_secs(6);
         let (_, taken) =
-            super::candidates_with("stand-in.example", 443, [address(true)].into_iter(), Some(granted), &slow_then_connect(spent)).unwrap();
+            super::candidates_with("stand-in.example", 443, [address(true)].into_iter(), Some(granted), &slow_then_connect(spent), &Instant::now)
+                .unwrap();
         // About four seconds: the budget the connect spent is not handed back.
         assert!(taken <= granted - spent && taken >= granted - spent - Duration::from_millis(100), "{taken:?} after 6 of 10");
         let (sock, left) = super::wait_and_connect("stand-in.example", 443, granted, || Ok(vec![address(true)]), slow_then_connect(spent)).unwrap();
@@ -618,6 +629,7 @@ mod tests {
             [address(true)].into_iter(),
             Some(granted),
             &slow_then_connect(Duration::from_millis(400)),
+            &Instant::now,
         )
         .err()
         .unwrap();
@@ -635,13 +647,20 @@ mod tests {
     fn spent_failures_cut_the_next_attempts_budget_too() {
         let g = grants();
         let granted = Duration::from_millis(400);
-        let e = super::candidates_with("stand-in.example", 443, [address(true), address(true)].into_iter(), Some(granted), &{
-            let g = Arc::clone(&g);
-            let mut hung = g.answer.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            *hung = Some(Duration::from_millis(250));
-            drop(hung);
-            connect_of(&g)
-        })
+        let e = super::candidates_with(
+            "stand-in.example",
+            443,
+            [address(true), address(true)].into_iter(),
+            Some(granted),
+            &{
+                let g = Arc::clone(&g);
+                let mut hung = g.answer.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                *hung = Some(Duration::from_millis(250));
+                drop(hung);
+                connect_of(&g)
+            },
+            &Instant::now,
+        )
         .err()
         .unwrap();
         assert!(matches!(&e, NetError::Io(_)), "{e}");
@@ -657,35 +676,91 @@ mod tests {
     /// A failing first candidate and a succeeding second hold one hour between them: the
     /// second's connection reads by what the whole ask still has (what the failure spent is
     /// counted once, in the absolute hour), never a second subtraction of it — a 250 ms
-    /// failure of a 400 ms ask leaves its successful connection about 150 ms, not none.
+    /// failure of a 400 ms ask leaves its successful connection exactly 150 ms. The clock is
+    /// handed in: the first candidate asks it once to spend its time (the connector's own
+    /// sleep is none), so the arithmetic is exact, with no real-time window a loaded runner
+    /// could miss.
     #[test]
     fn a_late_success_reads_by_what_the_ask_still_has() {
         let granted = Duration::from_millis(400);
         let spent = Duration::from_millis(250);
-        // The first candidate holds 250 ms and fails; the second connects at once.
-        let spent_already = std::sync::atomic::AtomicBool::new(false);
-        let connector = move |_: SocketAddr, budget: Duration| {
-            if !spent_already.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                std::thread::sleep(spent.min(budget));
+        // The ask's clock: purely logical, standing still until the first connector call
+        // moves it 250 ms on — no sleep, no wall the scheduler can stretch.
+        let once = Instant::now();
+        let advanced = std::sync::atomic::AtomicU64::new(0);
+        let clock = {
+            let advanced = &advanced;
+            move || once + Duration::from_millis(advanced.load(std::sync::atomic::Ordering::Relaxed))
+        };
+        let connector = |_: SocketAddr, _: Duration| {
+            if advanced.swap(250, std::sync::atomic::Ordering::Relaxed) == 0 {
+                // The failing attempt held its whole grant: the clock jumps its 250 on.
                 Err(io::Error::from(io::ErrorKind::TimedOut))
             } else {
                 Ok(idle_socket())
             }
         };
         let (sock, left) =
-            super::candidates_with("stand-in.example", 443, [address(true), address(true)].into_iter(), Some(granted), &connector).unwrap();
-        // About 150 ms: the failure's 250 is in the hour once, not once in the grant and
+            super::candidates_with("stand-in.example", 443, [address(true), address(true)].into_iter(), Some(granted), &connector, &clock).unwrap();
+        // Exactly 150 ms: the failure's 250 is in the hour once, not once in the grant and
         // again in the remainder (which stood at none under the double subtraction).
-        assert!(left <= granted - spent && left >= granted - spent - Duration::from_millis(100), "{left:?} after a 250 of 400");
+        assert_eq!(left, granted - spent, "{left:?} after a 250 of 400");
         // The connection's own timeouts say the same.
         let armed = sock.read_timeout().unwrap();
-        assert!(armed.is_some_and(|t| t <= granted - spent && t >= granted - spent - Duration::from_millis(100)), "armed {armed:?}");
+        assert_eq!(armed, Some(granted - spent), "armed {armed:?}");
     }
 
-    /// The address waiting and the connecting hold one budget ([`tcp_public_within`]): a name
-    /// whose resolution took most of the ask's time leaves its addresses only what was left —
-    /// the connect stand-in is *granted* that and can't lie about it, so the arithmetic is
-    /// read where it happens (no live address's manners in it).
+    /// A bound no `Instant` can hold is no hour: a hostile caller's `Duration::MAX` through
+    /// the public [`tcp_public_within`]-shaped ask ends as the timeout, said and done — never
+    /// a panic on the addition that builds the absolute deadline.
+    #[test]
+    fn a_bound_no_instant_can_hold_ends_said_not_a_panic() {
+        for too_big in [Duration::MAX, Duration::from_secs(60 * 60 * 24 * 365 * 100)] {
+            let e = super::wait_and_connect(
+                "stand-in.example",
+                443,
+                too_big,
+                || Ok(vec![address(true)]),
+                |a: SocketAddr, _| {
+                    let _ = TcpStream::connect_timeout(&a, Duration::from_millis(1));
+                    Err(io::Error::from(io::ErrorKind::TimedOut))
+                },
+            )
+            .err()
+            .unwrap();
+            assert!(matches!(&e, NetError::Io(e) if e.kind() == io::ErrorKind::TimedOut), "{e}");
+        }
+    }
+
+    /// An ask's own 90 seconds (and any ordinary bound) still builds its finite deadline: the
+    /// overflow-safe construction changed nothing for the sizes the client itself hands in.
+    #[test]
+    fn an_ordinary_bound_still_builds_its_deadline() {
+        let g = grants();
+        let granted = Duration::from_secs(90);
+        // A connect that succeeds at once, saying what budget it was granted.
+        let connector = {
+            let g = Arc::clone(&g);
+            move |a: SocketAddr, budget: Duration| {
+                g.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((a, budget));
+                Ok(idle_socket())
+            }
+        };
+        let (sock, left) =
+            super::candidates_with("stand-in.example", 443, [address(true)].into_iter(), Some(granted), &connector, &Instant::now).unwrap();
+        // The whole 90 seconds, finite as ever: the single address's grant keeps its usual
+        // cap, but the ask's own hour stands whole for what the connection reads by.
+        assert_eq!(g.seen()[0].1, super::CONNECT_TIMEOUT);
+        assert!(left <= granted && left > granted - Duration::from_secs(10), "{left:?}");
+        // The socket's own bound agrees (the kernel keeps it in 10 ms jiffies, so near, not
+        // equal — as the other armed-socket tests read theirs).
+        let armed = sock.read_timeout().unwrap();
+        assert!(
+            armed.is_some_and(|t| t >= left - Duration::from_millis(100) && t <= left + Duration::from_millis(100)),
+            "armed {armed:?} for {left:?}"
+        );
+        assert_eq!(g.seen().len(), 1);
+    }
     #[test]
     fn slow_addresses_cost_the_connect_what_is_left() {
         let g = grants();
