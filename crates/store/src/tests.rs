@@ -433,6 +433,38 @@ fn packed_bounded_read_holds_the_decoded_size_whatever_the_kept_bytes_say() {
     assert_eq!(store.files.main.read_bounded(&path, max).unwrap(), whole);
 }
 
+/// The bounded disk read judges what it read, not what the file was said to hold: the reader
+/// is held to the bound as it is read (a chunk at a time), so a file that grew past its
+/// `metadata` — or was replaced by one — between the sizing and the reading can't read whole
+/// whatever its own head said (there is no sizing beside the reading at all).
+#[test]
+fn the_bounded_disk_read_holds_what_it_actually_reads() {
+    use std::io::Read;
+    /// A "file" that was sized small (a reader whose metadata any stat would have trusted) and
+    /// then grew: its every read yields `CHUNK` more than anything said it held.
+    struct GrewAfterItsSizing(u32);
+    const CHUNK: usize = 4096;
+    const GROWN_TO: usize = 50;
+    impl Read for GrewAfterItsSizing {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.0 >= GROWN_TO as u32 {
+                return Ok(0);
+            }
+            self.0 += 1;
+            let n = buf.len().min(CHUNK);
+            buf[..n].fill(b'x');
+            Ok(n)
+        }
+    }
+    // Read in bounds, it is cut at the bound it was given (its bytes past it never read in).
+    let held = crate::files::held(GrewAfterItsSizing(0), 100_000).unwrap();
+    assert!(held.len() > 100_000 && held.len() <= 100_000 + CHUNK, "the reading stopped just past the bound: {}", held.len());
+    assert_eq!(held[0], b'x');
+    // The same reader, a bound that holds it whole: everything it grew to, and only that.
+    let held = crate::files::held(GrewAfterItsSizing(0), GROWN_TO as u64 * CHUNK as u64).unwrap();
+    assert_eq!(held.len(), GROWN_TO * CHUNK);
+}
+
 /// The bounded read of a document goes through the store's own files everywhere: a data file's
 /// oversized one (here a root document, which a packed cache keeps on the disk beside it) is
 /// set aside and read as nothing on the size its own place gives.

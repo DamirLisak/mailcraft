@@ -117,6 +117,42 @@ fn read_settled(p: &Path) -> io::Result<Vec<u8>> {
     fs::read(p)
 }
 
+/// [`read_settled`]'s bounded twin: the file read a chunk at a time, held to `max` as it is
+/// read — never a whole unrestricted read beside a check of the file's metadata, which the
+/// file could outgrow (it is replaced or grows as it's read) between the two. What the file
+/// holds past `max` is never read in; the bytes that were come back (more than `max`, when it
+/// ran past) and the caller says [`FileTooLarge`] over them.
+#[cfg_attr(not(windows), allow(clippy::needless_return))] // the twinned reads, one per system
+fn read_bounded_settled(p: &Path, max: u64) -> io::Result<Vec<u8>> {
+    let read = || held(fs::File::open(p)?, max);
+    #[cfg(windows)]
+    {
+        let began = std::time::Instant::now();
+        return read_again(read, || began.elapsed() < REFUSED_FOR, || std::thread::sleep(std::time::Duration::from_millis(5)));
+    }
+    #[cfg(not(windows))]
+    read()
+}
+
+/// [`std::fs::read`], in bounds: a `Read`er of any shape (a file today; a test's, which reads
+/// more than anything said it would), read a chunk at a time and stopped once what came
+/// passes `max` — so neither the read nor the `Vec` holding it runs past the bound by more
+/// than a chunk's worth, whatever stands behind the reader.
+pub(crate) fn held<R: std::io::Read>(mut r: R, max: u64) -> io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 64 * 1024];
+    loop {
+        let n = r.read(&mut chunk)?;
+        if n == 0 {
+            return Ok(out);
+        }
+        out.extend_from_slice(&chunk[..n]);
+        if out.len() as u64 > max {
+            return Ok(out);
+        }
+    }
+}
+
 /// The files at or under `dir` in memory, from where they start in the map (paths sort by
 /// component, so everything under a folder is together): an online-only account's listing,
 /// move, removal or size doesn't pass over every other file.
@@ -180,14 +216,10 @@ impl Files {
     /// too-big one); a read the store faults is met here as anywhere.
     pub(super) fn read_bounded(&self, p: &Path, max: u64) -> io::Result<Vec<u8>> {
         match self {
-            Files::Disk => {
-                if let Some(len) = fs::metadata(p).ok().map(|m| m.len())
-                    && len > max
-                {
-                    return Err(too_big(max));
-                }
-                read_settled(p)
-            }
+            // Read in bounds as the file is read, not sized first and read after: what stands
+            // between the file's sizing (its metadata) and its reading can grow or be replaced
+            // whole, and the metadata's word would have stood for bytes that were never read.
+            Files::Disk => read_bounded_settled(p, max).and_then(|out| if out.len() as u64 > max { Err(too_big(max)) } else { Ok(out) }),
             #[cfg(not(target_arch = "wasm32"))]
             Files::Packed(x) => x.read_bounded(p, max),
             Files::Memory(m, _) => Files::with(m, |m| match m.get(p) {

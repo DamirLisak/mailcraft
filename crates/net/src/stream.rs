@@ -41,7 +41,7 @@ pub trait Timeouts {
 
 pub enum Stream {
     Plain(TcpStream),
-    Tls(Box<StreamOwned<ClientConnection, TcpStream>>),
+    Tls(Box<StreamOwned<ClientConnection, Ends>>),
 }
 
 impl Read for Stream {
@@ -72,13 +72,13 @@ impl Timeouts for Stream {
     fn set_read_timeout(&mut self, t: Option<Duration>) -> io::Result<()> {
         match self {
             Stream::Plain(s) => s.set_read_timeout(t),
-            Stream::Tls(s) => s.sock.set_read_timeout(t),
+            Stream::Tls(s) => s.sock.sock.set_read_timeout(t),
         }
     }
     fn set_write_timeout(&mut self, t: Option<Duration>) -> io::Result<()> {
         match self {
             Stream::Plain(s) => s.set_write_timeout(t),
-            Stream::Tls(s) => s.sock.set_write_timeout(t),
+            Stream::Tls(s) => s.sock.sock.set_write_timeout(t),
         }
     }
 }
@@ -89,6 +89,52 @@ impl Timeouts for TcpStream {
     }
     fn set_write_timeout(&mut self, t: Option<Duration>) -> io::Result<()> {
         TcpStream::set_write_timeout(self, t)
+    }
+}
+
+/// A socket read and written only up to `ends` (an ask's deadline — [`None`] is an ordinary
+/// connection, nothing cut). rustls makes its own repeated blocking reads of the transport
+/// inside one call of its own (`complete_io`'s loop), so the socket's timeout — armed once
+/// with what the deadline had left — doesn't hold it: the deadline is checked before every
+/// read and write here, whichever layer asks for it, and the socket's timeouts armed with
+/// what's left each time. Past the hour is [`TimedOut`] (what Windows tells for an armed
+/// timeout; Linux speaks of a read that didn't come and says it [`WouldBlock`], and both are
+/// heard as the deadline met).
+pub struct Ends {
+    sock: TcpStream,
+    ends: Option<Instant>,
+}
+
+impl Ends {
+    fn arm(&self) -> io::Result<()> {
+        match self.ends {
+            Some(ends) => match ends.checked_duration_since(Instant::now()) {
+                Some(left) => {
+                    self.sock.set_read_timeout(Some(left))?;
+                    self.sock.set_write_timeout(Some(left))
+                }
+                None => Err(io::Error::from(io::ErrorKind::TimedOut)),
+            },
+            None => Ok(()),
+        }
+    }
+}
+
+impl Read for Ends {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.arm()?;
+        self.sock.read(buf)
+    }
+}
+
+impl Write for Ends {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.arm()?;
+        self.sock.write(buf)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.arm()?;
+        self.sock.flush()
     }
 }
 
@@ -236,25 +282,44 @@ fn candidates(
     Err(NetError::Io(io::Error::new(last.kind(), format!("{host}:{port}: {last}"))))
 }
 
-/// [`tcp_public`] under one deadline: a senders' icon ask's connect — the name resolved, every
-/// address tried — stands at `left` all told. A resolver that never answers doesn't hold the
-/// ask either: the resolution is waited on no longer than the deadline leaves (that wait is in
-/// a thread of its own, which ends when the system's resolver does; asks are the one thing
-/// that wait on it this way, a handful at most a run). What's left when the connection is made
-/// is returned: the ask's reading and writing stand under the same deadline still.
+/// [`tcp_public`] under one deadline: the ask's name resolved, every address tried, all of it
+/// — the waiting on the addresses and the connecting alike — stands at `left` all told: what
+/// the resolution spent is cut off the connecting's budget, so a name that took nearly the
+/// whole of it cannot buy its addresses a fresh one. A resolver that never answers doesn't
+/// hold the ask either: the resolution is waited on no longer than the deadline leaves (that
+/// wait is in a thread of its own, which ends when the system's resolver does; asks are the
+/// one thing that wait on it this way, a handful at most a run). What's left when the
+/// connection is made is returned: the ask's reading and writing stand under the same
+/// deadline still.
 pub fn tcp_public_within(host: &str, port: u16, left: Duration) -> Result<(TcpStream, Duration)> {
-    let (tx, rx) = std::sync::mpsc::channel();
     let named = format!("{host}\0{port}");
+    wait_and_connect(host, port, left, move || {
+        let Some((host, port)) = named.split_once('\0') else { return Err(io::Error::other("a name badly cut apart")) };
+        let Ok(port) = port.parse::<u16>() else { return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{port}: no such port"))) };
+        (host, port).to_socket_addrs().map(|a| a.collect())
+    })
+}
+
+/// [`tcp_public_within`]'s one budget: `resolve` (its own thread — a system resolver's wait
+/// can't be cut) is waited on only as long as `left` gives it, and what it spent is cut off
+/// what the connecting holds — the address's attempts never stand on the whole of `left`
+/// again. The tests hand their own `resolve` in, one that can be made slow.
+fn wait_and_connect(
+    host: &str,
+    port: u16,
+    left: Duration,
+    resolve: impl FnOnce() -> io::Result<Vec<SocketAddr>> + Send + 'static,
+) -> Result<(TcpStream, Duration)> {
+    let began = Instant::now();
+    let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new().name("resolve".into()).spawn(move || {
-        let Some((host, port)) = named.split_once('\0') else { return };
-        let Ok(port) = port.parse::<u16>() else { return };
-        if let Ok(resolved) = (host, port).to_socket_addrs() {
-            let _ = tx.send(resolved.collect::<Vec<_>>());
+        if let Ok(resolved) = resolve() {
+            let _ = tx.send(resolved);
         }
     })?;
-    let addrs = rx
-        .recv_timeout(left)
-        .map_err(|_| NetError::Io(io::Error::new(io::ErrorKind::TimedOut, format!("{host}: the ask's deadline passed waiting for its addresses"))))?;
+    let past = || NetError::Io(io::Error::new(io::ErrorKind::TimedOut, format!("{host}: the ask's deadline passed waiting for its addresses")));
+    let addrs = rx.recv_timeout(left).map_err(|_| past())?;
+    let left = left.checked_sub(began.elapsed()).ok_or_else(past)?;
     candidates(host, port, true, addrs.into_iter(), Some(left))
 }
 
@@ -298,7 +363,8 @@ pub fn starttls(plain: Stream, unread: usize, host: &str, trusted: Trusted<'_>) 
 
 /// The handshake of [`tls`] (`trusted` is `None`: a web address, checked as ever, wherever it
 /// is) and of [`tls_trusting`]; `ends`, an ask's deadline, bounds every exchange of it (the
-/// usual [`IO_TIMEOUT`] per exchange otherwise).
+/// usual [`IO_TIMEOUT`] per exchange otherwise) — and, on the ask's socket ([`Ends`]), every
+/// blocking read of the transport rustls makes inside its own loop.
 fn handshake(sock: TcpStream, host: &str, trusted: Option<Trusted<'_>>, ends: Option<Instant>) -> Result<Stream> {
     // The connect laid the timeouts on the socket; the Tls wrapper reads through the same
     // socket ([`Timeouts`]), so they hold through the handshake and every later read — an
@@ -330,7 +396,7 @@ pub(crate) fn tls_checked(sock: TcpStream, host: &str, usual: Arc<trust::Distrus
 fn secure(sock: TcpStream, host: &str, config: Arc<ClientConfig>, local: Option<Arc<trust::Own>>, ends: Option<Instant>) -> Result<Stream> {
     let name = ServerName::try_from(host.to_string()).map_err(|e| NetError::Tls(format!("{host}: {e}")))?;
     let conn = ClientConnection::new(config, name).map_err(|e| NetError::Tls(e.to_string()))?;
-    let mut s = StreamOwned::new(conn, sock);
+    let mut s = StreamOwned::new(conn, Ends { sock, ends });
     // Finish the handshake now so certificate problems surface as TLS errors, not later I/O.
     while s.conn.is_handshaking() {
         if let Some(ends) = ends
@@ -339,6 +405,11 @@ fn secure(sock: TcpStream, host: &str, config: Arc<ClientConfig>, local: Option<
             return Err(NetError::Io(io::Error::new(io::ErrorKind::TimedOut, format!("{host}: the ask's deadline passed in the handshake"))));
         }
         if let Err(e) = s.conn.complete_io(&mut s.sock) {
+            // The ask's deadline met inside rustls's own reads ([`Ends`]) is the ask's answer,
+            // not a failed handshake: said as the timeout the ask's "none" reads.
+            if ends.is_some() && matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) {
+                return Err(NetError::Io(io::Error::new(io::ErrorKind::TimedOut, format!("{host}: the ask's deadline passed in the handshake"))));
+            }
             return Err(match local.as_ref().and_then(|l| l.refused()) {
                 Some(shown) => NetError::Untrusted(Box::new(shown)),
                 None => NetError::Tls(handshake_failed(host, &e)),
@@ -372,6 +443,28 @@ fn handshake_failed(host: &str, e: &io::Error) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// The address waiting and the connecting hold one budget ([`tcp_public_within`]): a name
+    /// whose resolution took most of the ask's time leaves its addresses only what was left —
+    /// not a fresh bound for the connect on top of the one the waiting spent.
+    #[test]
+    fn slow_addresses_cost_the_connect_what_is_left() {
+        let began = Instant::now();
+        let e = super::wait_and_connect("93.184.215.14", 4343, Duration::from_millis(300), || {
+            // The resolver took 200 of the 300 the ask had...
+            std::thread::sleep(Duration::from_millis(200));
+            Ok(vec!["93.184.215.14:4343".parse().unwrap()])
+        })
+        .err()
+        .unwrap();
+        let taken = began.elapsed();
+        assert!(matches!(&e, NetError::Io(e) if e.kind() == io::ErrorKind::TimedOut), "{e}");
+        // ...so the connect ended inside what remained (~200 of its own never granted — the
+        // whole ask stood at 300, not at 200 beside a fresh 300).
+        assert!(taken < Duration::from_millis(400), "the connect stood on what the waiting left, not {taken:?}");
+    }
+
     /// What a message's pictures may reach: the internet, never this computer or its network.
     #[test]
     fn only_internet_addresses_are_public() {

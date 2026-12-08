@@ -597,22 +597,25 @@ async fn fetch_icon_bytes(site: &str, url: &str, max: usize) -> Result<Option<(V
         }
     }
     // The ask's one deadline ([`ICON_ASK_FOR`], the desktop's own): the controller aborts the
-    // fetch — its connect and its body — at the hour, and the read is given up whole (the
-    // ask's "none" for the run), never half-asked. The timer's handle comes back, and its
-    // [`Timer`] kept: dropped on the ask's end, it clears the timer, so a finished fetch
-    // leaves no abort of an ask already over.
+    // fetch — its connect, its answer's head and its body, all one ask — at the hour, and the
+    // ask is given up whole (the ask's "none" for the run), never half-asked. The [`Timer`] is
+    // kept to the ask's end — dropped where the function returns, not at the answer's head —
+    // so a slow or stalled *body* is cut as the head was, and a finished ask (read out, or
+    // ended early) clears its own timer and leaves no abort of an ask already over.
     let stop = web_sys::AbortController::new().map_err(|_| "an ask couldn't be started".to_string())?;
     let signal = stop.signal();
-    let timer = Timer::new(&stop, mailcraft_engine::model::domain::ICON_ASK_FOR)?;
-    let end = fetch_deadlined(url, Some(signal));
-    let resp = end.await;
-    drop(timer);
-    let resp = resp?;
+    let _timer = Timer::new(&stop, mailcraft_engine::model::domain::ICON_ASK_FOR)?;
+    let resp = fetch_deadlined(url, Some(signal.clone())).await?;
     if (300..400).contains(&resp.status()) {
         // A redirect the browser kept from us — as said above, no rules can be kept behind it.
         return Ok(None);
     }
-    answer(resp, url.to_string(), max).await
+    match answer(resp, url.to_string(), max).await {
+        // The body cut by the ask's timer ([`Timer`], past the hour) is said as what it was —
+        // the deadline met, the ask's "none" — not as a body that couldn't be read.
+        Err(_) if signal.aborted() => Err("the ask's deadline passed before the answer was read whole".to_string()),
+        read => read,
+    }
 }
 
 /// The abort timer behind one ask's deadline ([`ICON_ASK_FOR`]): made against the ask's

@@ -733,7 +733,7 @@ fn past_the_deadline(e: &NetError) -> bool {
     matches!(e, NetError::Io(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock))
 }
 
-/// A connection that never completes costs the ask its deadline and no more: an address that
+/// A connect that never completes costs the ask its deadline and no more: an address that
 /// takes no connection (a TEST-NET address, black-holed as a dead one is) is cut by what the
 /// ask has left, not by the connect's usual bound.
 #[test]
@@ -745,4 +745,35 @@ fn a_connect_that_never_completes_ends_at_the_deadline() {
     let taken = began.elapsed();
     assert!(past_the_deadline(&e), "{e}");
     assert!(taken < std::time::Duration::from_millis(1500), "the connect ended at the ask's deadline, not {taken:?}");
+}
+
+/// rustls reads its transport inside its own loop (`complete_io`, again and again while the
+/// handshake wants read), so the hour stands on the ask's socket at every read of its
+/// ([`crate::stream::Ends`]): a handshake that trickles a byte at a time — no single read ever
+/// stalls, and rustls never leaves its loop — ends at the ask's deadline, told as the ask's
+/// answer (the `TimedOut` its "none" reads), not as a failed handshake.
+#[test]
+fn a_trickling_handshake_ends_at_the_deadline() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let h = std::thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        // A handshake record (16 KB's worth) whose body never arrives whole, dripped a byte at
+        // a time: no read of it ever times out on its own, and no message is ever complete.
+        s.write_all(&[0x16, 0x03, 0x03, 0x40, 0x00]).unwrap();
+        while s.write_all(b"\x00").is_ok() {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    });
+    let sock = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let ends = std::time::Instant::now() + std::time::Duration::from_millis(300);
+    let began = std::time::Instant::now();
+    let e = crate::stream::tls_within(sock, "stand-in.example", ends).err().unwrap();
+    let taken = began.elapsed();
+    assert!(past_the_deadline(&e), "{e}");
+    assert!(matches!(&e, NetError::Io(e) if e.kind() == ErrorKind::TimedOut), "the ask's answer, not a failed handshake: {e}");
+    assert!(taken < std::time::Duration::from_millis(1600), "the trickle ended at the ask's deadline, not {taken:?}");
+    // The client gave its socket up at the hour; the server's drip ends with it.
+    drop(e);
+    h.join().unwrap();
 }
