@@ -354,11 +354,14 @@ fn candidates_with(
     let mut v6_missed = false;
     let mut left = candidates.len();
     let attempt = Instant::now();
+    // The addresses share `at_most` all told: one absolute hour (`ends`), taken once at the
+    // attempts' start, that every grant and the returned remainder are read against — what
+    // the attempts before this one spent is gone from `ends - now` on its own, never
+    // subtracted a second time from a share that already stood without it.
+    let ends = at_most.map(|l| attempt + l);
+    let remaining = |ends: Option<Instant>| ends.map(|e| e.saturating_duration_since(Instant::now()));
     for a in &candidates {
-        // The addresses share `at_most` all told: what the attempts before this one spent is
-        // cut off this one's budget, and the whole share stands at the one clock (`attempt`),
-        // not at each address's own.
-        let overall = at_most.map(|l| l.saturating_sub(attempt.elapsed()));
+        let overall = remaining(ends);
         if overall.is_some_and(|l| l.is_zero()) {
             return Err(NetError::Io(io::Error::from(io::ErrorKind::TimedOut)));
         }
@@ -369,11 +372,12 @@ fn candidates_with(
                 if v6_missed && a.is_ipv4() {
                     V4_LEADS.store(true, Ordering::Relaxed);
                 }
-                // What the connecting itself spent is spent: the connection's reading and
-                // writing stand on what's left *now* — a connect that took most of its budget
-                // hands the connection the rest, not the budget it was granted (a deadline
-                // spent connecting is not handed back for the reading).
-                let left = overall.unwrap_or(IO_TIMEOUT).saturating_sub(attempt.elapsed());
+                // One clock, one subtraction: what's left *now* is what the connection's
+                // reading and writing stand on — the connecting's own spending, and the
+                // attempts before it, are already counted in `ends - now` (a second
+                // subtraction of the elapsed time would hand back none of an ask whose
+                // earlier candidates spent part of its hour).
+                let left = remaining(ends).unwrap_or(IO_TIMEOUT);
                 if left.is_zero() {
                     if at_most.is_some() {
                         return Err(NetError::Io(io::Error::from(io::ErrorKind::TimedOut)));
@@ -648,6 +652,34 @@ mod tests {
         // The first held 250 of 400; the second was granted what that left — not the 400 again.
         assert!(first <= granted, "{first:?}");
         assert!(second <= granted - Duration::from_millis(200), "the second stood on what the failure left: {seen:?}");
+    }
+
+    /// A failing first candidate and a succeeding second hold one hour between them: the
+    /// second's connection reads by what the whole ask still has (what the failure spent is
+    /// counted once, in the absolute hour), never a second subtraction of it — a 250 ms
+    /// failure of a 400 ms ask leaves its successful connection about 150 ms, not none.
+    #[test]
+    fn a_late_success_reads_by_what_the_ask_still_has() {
+        let granted = Duration::from_millis(400);
+        let spent = Duration::from_millis(250);
+        // The first candidate holds 250 ms and fails; the second connects at once.
+        let spent_already = std::sync::atomic::AtomicBool::new(false);
+        let connector = move |_: SocketAddr, budget: Duration| {
+            if !spent_already.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                std::thread::sleep(spent.min(budget));
+                Err(io::Error::from(io::ErrorKind::TimedOut))
+            } else {
+                Ok(idle_socket())
+            }
+        };
+        let (sock, left) =
+            super::candidates_with("stand-in.example", 443, [address(true), address(true)].into_iter(), Some(granted), &connector).unwrap();
+        // About 150 ms: the failure's 250 is in the hour once, not once in the grant and
+        // again in the remainder (which stood at none under the double subtraction).
+        assert!(left <= granted - spent && left >= granted - spent - Duration::from_millis(100), "{left:?} after a 250 of 400");
+        // The connection's own timeouts say the same.
+        let armed = sock.read_timeout().unwrap();
+        assert!(armed.is_some_and(|t| t <= granted - spent && t >= granted - spent - Duration::from_millis(100)), "armed {armed:?}");
     }
 
     /// The address waiting and the connecting hold one budget ([`tcp_public_within`]): a name
