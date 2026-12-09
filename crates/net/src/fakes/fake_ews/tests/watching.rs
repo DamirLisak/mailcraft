@@ -397,3 +397,74 @@ fn send_receive_says_an_exchange_accounts_folders() {
     let done_sending = seen.iter().any(|e| ended(e, TransferKind::Sending));
     assert!(done_sending || until(&m.pool, "the Outbox", |e| ended(e, TransferKind::Sending)).iter().any(|e| ended(e, TransferKind::Sending)));
 }
+
+/// Issue #388, still slow in 0.45: an appointment made in OWA came with a pass of every calendar
+/// and address book, a minute and more on the reporter's mailbox (colleagues' calendars open),
+/// and Send / Receive didn't bring it sooner. The server says which folder changed: that folder
+/// alone is read.
+#[test]
+fn an_appointment_made_elsewhere_reads_the_calendar_alone() {
+    let m = mailbox("watch-calendar-alone", &["ana@contoso.example", "ben@contoso.example"], |_| {});
+    until(&m.pool, "the calendars read", |e| matches!(e, Event::DavSynced { .. }));
+    eventually("subscribed", || !m.data.lock().unwrap().subscriptions.is_empty());
+    {
+        let mut d = m.data.lock().unwrap();
+        let cal = d.by_name("Calendar").unwrap().id.clone();
+        let item =
+            parse("<t:CalendarItem><t:Subject>Made in OWA</t:Subject><t:Start>2026-12-04T09:00:00Z</t:Start><t:UID>owa-2</t:UID></t:CalendarItem>");
+        d.pim.push(PimItem::new("OWA2", cal, item.kids[0].clone()));
+    }
+    let made = |e: &Event| matches!(e, Event::DavSynced { sync, .. } if sync.events.iter().any(|x| x.event.summary == "Made in OWA"));
+    let seen = until(&m.pool, "the appointment read", made);
+    let Some(Event::DavSynced { sync, .. }) = seen.iter().rev().find(|e| made(e)) else { panic!("{seen:?}") };
+    assert_eq!(sync.synced_calendars, [crate::ews_pim::CALENDAR], "the colleagues' calendars not read");
+    assert!(sync.synced_books.is_empty(), "nor the contacts");
+}
+
+/// Issue #385: an answer (or any change made here) is told as soon as Exchange has it, before the
+/// pass goes on to read the calendars: an accepted invitation left the Inbox only once the whole
+/// pass was done, a minute and more after.
+#[test]
+fn a_change_made_here_is_told_before_the_calendars_are_read() {
+    use mailcraft_model::ical::CalEvent;
+    use mailcraft_model::pim::{LOCAL, StoredEvent};
+    let mut m = mailbox("watch-told-sent", &["ana@contoso.example"], |d| d.pim_slow = Some(Duration::from_millis(300)));
+    until(&m.pool, "the calendars read", |e| matches!(e, Event::DavSynced { .. }));
+    let mut pim: Pim = m.store.load_account_doc("watch-told-sent", PIM_DOC).unwrap();
+    let event = CalEvent { uid: "made-here".into(), summary: "Made here".into(), start: 1_795_000_000, end: 1_795_003_600, ..Default::default() };
+    pim.events.push(StoredEvent { calendar: LOCAL.into(), event, dirty: true, ..Default::default() });
+    m.store.save_account_doc("watch-told-sent", PIM_DOC, &pim).unwrap();
+    m.pool.submit(Job::SyncDav { account: "watch-told-sent".into() });
+    let seen = until(&m.pool, "the whole pass", |e| matches!(e, Event::DavSynced { sync, .. } if sync.calendars.is_some()));
+    let told: Vec<&mailcraft_model::pim::DavSync> =
+        seen.iter().filter_map(|e| if let Event::DavSynced { sync, .. } = e { Some(sync.as_ref()) } else { None }).collect();
+    assert_eq!(told.len(), 2, "what was sent, then the pass: {told:?}");
+    assert!(told[0].sent_only && told[0].calendars.is_none() && told[0].pushed_events.iter().any(|e| e.event.uid == "made-here"), "{:?}", told[0]);
+}
+
+/// Issue #388: Send / Receive while the calendars are being read reads the calendar again, in
+/// that pass, when it was read already: an appointment made elsewhere came only with the next
+/// pass, and Send / Receive didn't bring it sooner. Here the server never says it changed.
+#[test]
+fn send_receive_during_a_pass_reads_the_calendar_again() {
+    let mut m = mailbox("watch-send-receive", &["ana@contoso.example", "ben@contoso.example", "cleo@contoso.example"], |d| {
+        d.pim_slow = Some(Duration::from_millis(300));
+    });
+    until(&m.pool, "the calendars read", |e| matches!(e, Event::DavSynced { .. }));
+    let finds = |data: &Arc<Mutex<Data>>| data.lock().unwrap().calls.iter().filter(|c| *c == "FindItem").count();
+    let before = finds(&m.data);
+    m.pool.submit(Job::SyncDav { account: "watch-send-receive".into() });
+    eventually("the calendar read", || finds(&m.data) > before);
+    {
+        let mut d = m.data.lock().unwrap();
+        let cal = d.by_name("Calendar").unwrap().id.clone();
+        let item =
+            parse("<t:CalendarItem><t:Subject>Made in OWA</t:Subject><t:Start>2026-12-04T09:00:00Z</t:Start><t:UID>owa-3</t:UID></t:CalendarItem>");
+        d.pim.push(PimItem::new("OWA3", cal, item.kids[0].clone()));
+        d.unnoticed();
+    }
+    m.pool.submit(Job::SyncAll { account: "watch-send-receive".into() });
+    let seen = until(&m.pool, "the pass", |e| matches!(e, Event::DavSynced { sync, .. } if sync.calendars.is_some() && !sync.people_only));
+    let Some(Event::DavSynced { sync, .. }) = seen.last() else { panic!("{seen:?}") };
+    assert!(sync.events.iter().any(|e| e.event.summary == "Made in OWA"), "read by the pass under way");
+}

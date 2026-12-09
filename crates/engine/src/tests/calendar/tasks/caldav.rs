@@ -325,3 +325,30 @@ fn a_task_list_is_asked_for_and_made_at_the_next_sync() {
     s.apply(Event::DavSynced { account: id.clone(), sync: Box::new(sync) });
     assert!(s.pim[&id].new_task_lists.is_empty());
 }
+
+/// A repeating task marked done keeps its done copy in the list it's in, not the default one.
+#[test]
+fn a_done_copy_stays_in_the_tasks_list() {
+    let (mut s, id) = account("caldav-tasks-done-copy");
+    let lists = vec![list(TASKS, "Tasks", true, false), list(CAL, "Personal", false, false)];
+    synced(&mut s, &id, lists, Vec::new(), &[TASKS, CAL], &[]);
+    let made = s.run("task.create", &json!({"title": "Water", "account": id, "list": CAL, "due": "2026-11-02", "repeat": "weekly"})).unwrap();
+    let done = s.run("task.complete", &json!({"uid": made["uid"]})).unwrap();
+    let copy = stored(&s, &id, done["done"].as_str().unwrap());
+    assert!(copy.task.is_done());
+    assert_eq!(copy.list, CAL);
+}
+
+/// Another calendar server given by hand: the old one's tasks go at once, one changed here and
+/// never sent is kept on this computer, and can be changed there.
+#[test]
+fn another_servers_tasks_leave_with_it() {
+    let (mut s, id) = account("caldav-tasks-left");
+    synced(&mut s, &id, vec![list(TASKS, "Tasks", true, false)], vec![server_task("t1", "Theirs", TASKS)], &[TASKS], &[]);
+    let mine = s.run("task.create", &json!({"title": "Mine", "account": id})).unwrap()["uid"].as_str().unwrap().to_string();
+    assert!(stored(&s, &id, &mine).dirty);
+    s.run("account.dav", &json!({"account": id, "caldav": "https://other.example/", "carddav": "https://other.example/"})).unwrap();
+    let tasks: Vec<_> = s.pim[&id].tasks.iter().map(|t| (t.task.title.as_str(), t.list.as_str(), t.dirty)).collect();
+    assert_eq!(tasks, [("Mine", "", false)]);
+    s.run("task.update", &json!({"uid": mine, "title": "Still mine"})).unwrap();
+}

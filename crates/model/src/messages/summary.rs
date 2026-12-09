@@ -297,6 +297,42 @@ pub struct Summary {
     /// reply was begun to; empty for other mail.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub forward_of: String,
+    /// A meeting's mail (iMIP, RFC 6047): an invitation, a cancellation or a guest's answer, for
+    /// the list to mark as Outlook does (issue #424); [`Meeting::None`] for other mail, and for
+    /// mail cached before.
+    #[serde(default, skip_serializing_if = "Meeting::is_none")]
+    pub meeting: Meeting,
+}
+
+/// What a meeting's mail is ([`Summary::meeting`]), by the method of the calendar it carries.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Meeting {
+    #[default]
+    None,
+    /// An invitation, or a change to a meeting (`REQUEST`).
+    Request,
+    /// A meeting called off (`CANCEL`).
+    Cancel,
+    /// A guest's answer, or a new time they propose (`REPLY`, `COUNTER`).
+    Reply,
+}
+
+impl Meeting {
+    pub fn is_none(&self) -> bool {
+        *self == Meeting::None
+    }
+
+    /// From a calendar's `METHOD` (any case); [`Meeting::None`] for a calendar sent to be
+    /// added (`PUBLISH`) and anything else.
+    pub fn of_method(method: &str) -> Meeting {
+        match method.trim().to_ascii_uppercase().as_str() {
+            "REQUEST" => Meeting::Request,
+            "CANCEL" => Meeting::Cancel,
+            "REPLY" | "COUNTER" => Meeting::Reply,
+            _ => Meeting::None,
+        }
+    }
 }
 
 /// [`Summary::reaction`] of a message whose header says it's a reaction, its emoji (in its
@@ -442,6 +478,23 @@ mod tests {
         assert!(f.follow_up_complete());
         f.flagged = true;
         assert!(!f.follow_up_complete(), "flagged again");
+    }
+
+    /// What marks a message signed or encrypted in the list.
+    #[test]
+    fn signed_and_encrypted_by_the_content_type() {
+        for (kind, subtype, protocol, smime_type, name, want) in [
+            ("multipart", "signed", Some("application/pgp-signature"), None, None, Smime::Signed),
+            ("multipart", "signed", Some("application/x-other"), None, None, Smime::None),
+            ("multipart", "encrypted", Some("application/pgp-encrypted"), None, None, Smime::Encrypted),
+            ("application", "pkcs7-mime", None, Some("signed-data"), None, Smime::Signed),
+            ("application", "x-pkcs7-mime", None, Some("enveloped-data"), None, Smime::Encrypted),
+            ("application", "octet-stream", None, None, Some("smime.p7m"), Smime::Encrypted),
+            ("application", "octet-stream", None, None, Some("plan.pdf"), Smime::None),
+            ("text", "plain", None, None, None, Smime::None),
+        ] {
+            assert_eq!(Smime::from_content_type(kind, subtype, protocol, smime_type, name), want, "{kind}/{subtype} {smime_type:?} {name:?}");
+        }
     }
 
     #[test]

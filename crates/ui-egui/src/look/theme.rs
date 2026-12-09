@@ -4,6 +4,8 @@ use std::sync::Arc;
 
 use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Stroke, Visuals};
 
+mod dark_mail;
+
 /// MailCraft's app colour: a deep teal, distinct from the other Craft apps.
 pub const APP_COLOR: Color32 = Color32::from_rgb(0x0E, 0x7C, 0x86);
 
@@ -398,49 +400,65 @@ pub fn surface_rgb(t: &Tokens) -> [u8; 3] {
     rgb(t.surface)
 }
 
-/// A box's colour (a highlight, a table cell's background) on `page`, when it's kept: one too
-/// close to the page to see goes (a report's light grey stripes, #f0f0f0 on white, stay), and grey
-/// or white ones go in dark mode (the page is dark).
+/// Whether a box can be told from the page it's on: a pale tint (a newsletter's light yellow
+/// blocks on its light grey, issue #41) reads as a box though its contrast with the page is slight.
+fn told_apart(b: [u8; 3], page: [u8; 3]) -> bool {
+    contrast(b, page) > 1.06 || b.iter().zip(page).any(|(x, y)| x.abs_diff(y) >= 12)
+}
+
+/// The colour of a table's or a cell's background on `page`, when it's drawn: one too close to the
+/// page to see goes (a report's light grey stripes, #f0f0f0 on white, stay). In the dark theme a
+/// pale one is a dark shade of its hue, and a grey or white one a dark grey ([`dark_mail`]).
 pub fn box_color(bg: Option<[u8; 3]>, page: [u8; 3], t: &Tokens) -> Option<[u8; 3]> {
-    // Kept when it can be told from the page: a pale tint (a newsletter's light yellow blocks on
-    // its light grey, issue #41) reads as a box though its contrast with the page is slight.
-    let apart = |b: [u8; 3]| b.iter().zip(page).map(|(x, y)| x.abs_diff(y)).max().unwrap_or(0) >= 12;
-    bg.filter(|b| (contrast(*b, page) > 1.06 || apart(*b)) && !(t.dark && luminance(*b) > 0.35 && greyish(*b)))
+    bg.map(|b| if t.dark { dark_mail::shade(b).or_else(|| dark_mail::grey_box(b, t)).unwrap_or(b) } else { b }).filter(|b| told_apart(*b, page))
+}
+
+/// The colour of a highlight behind words, or of a line, on `page`, when it's kept: as
+/// [`box_color`], but grey and white ones go in the dark theme (patches behind each run of words).
+pub fn highlight_color(bg: Option<[u8; 3]>, page: [u8; 3], t: &Tokens) -> Option<[u8; 3]> {
+    box_color(bg.filter(|b| !(t.dark && luminance(*b) > 0.35 && greyish(*b))), page, t)
 }
 
 /// [`mail_colors`] for text on `page` (a coloured table cell's background).
 pub fn mail_colors_on(fg: Option<[u8; 3]>, bg: Option<[u8; 3]>, page: [u8; 3], t: &Tokens, default: Color32) -> (Color32, Option<Color32>) {
-    let bg = box_color(bg, page, t);
+    let bg = highlight_color(bg, page, t);
     let under = bg.unwrap_or(page);
     let fg = match fg {
         Some(c) if contrast(c, under) >= 3.0 => Some(c),
+        // Black, or nearly, on the dark page: the theme's own text, where a lighter grey was dim.
+        Some(c) if t.dark && greyish(c) && luminance(c) < 0.04 && contrast(rgb(t.text), under) >= 4.5 => Some(rgb(t.text)),
         // Too close to what's under it: a lighter or darker version of the same hue, if that reads.
         Some(c) => {
             let towards = if luminance(under) < 0.3 { 255.0 } else { 0.0 };
-            let mix = |v: u8| (f32::from(v) * 0.45 + towards * 0.55) as u8;
-            let m = [mix(c[0]), mix(c[1]), mix(c[2])];
-            (contrast(m, under) >= 3.0).then_some(m)
+            // As much of its hue as reads well (a notice's green words on its green).
+            let mixed = |own: f32| c.map(|v| (f32::from(v) * own + towards * (1.0 - own)) as u8);
+            [(0.45, 4.5), (0.3, 4.5), (0.3, 3.0)]
+                .into_iter()
+                .map(|(own, least)| (mixed(own), least))
+                .find(|(m, least)| contrast(*m, under) >= *least)
+                .map(|(m, _)| m)
         }
         None => None,
     };
     let text = match (fg, bg) {
         (Some(c), _) => Color32::from_rgb(c[0], c[1], c[2]),
-        // A highlight without its own text colour: black or white, whichever reads.
-        (None, Some(b)) => {
-            if contrast([0, 0, 0], b) >= contrast([255, 255, 255], b) {
+        (None, None) if contrast(rgb(default), page) >= 3.0 => default,
+        // A highlight without its own text colour, or a coloured cell the theme's text doesn't
+        // read on (a form's pale bands in the dark theme, #419): black or white, whichever reads.
+        (None, _) => {
+            if contrast([0, 0, 0], under) >= contrast([255, 255, 255], under) {
                 Color32::BLACK
             } else {
                 Color32::WHITE
             }
         }
-        (None, None) => default,
     };
     (text, bg.map(|b| Color32::from_rgb(b[0], b[1], b[2])))
 }
 
 /// Use an installed system UI font when the app found one (never bundled: see AGENTS.md).
 pub fn install_fonts(ctx: &egui::Context, font: &UiFont) {
-    install_fonts_with(ctx, font, Vec::new(), None);
+    install_fonts_with(ctx, font, Vec::new(), None, None);
 }
 
 /// The interface's font, from the computer: its Regular, Semibold and Bold faces, or one variable
@@ -486,12 +504,30 @@ pub struct RtlFont {
 
 /// [`install_fonts`] with fallbacks, used after the others: for Chinese, Japanese and Korean
 /// (font files and their index in a collection, first preferred), and for Arabic and Hebrew
-/// when the main font hasn't them.
-pub fn install_fonts_with(ctx: &egui::Context, font: &UiFont, cjk: Vec<(Vec<u8>, u32)>, rtl: Option<RtlFont>) {
+/// when the main font hasn't them; and the computer's colour emoji, before egui's.
+pub fn install_fonts_with(ctx: &egui::Context, font: &UiFont, cjk: Vec<(Vec<u8>, u32)>, rtl: Option<RtlFont>, emoji: Option<FontData>) {
     crate::bidi::set_coverage(font.regular.as_deref());
-    let fonts = font_definitions(font, cjk, rtl);
+    let mut fonts = font_definitions(font, cjk, rtl);
+    if let Some(e) = emoji {
+        emoji_first(&mut fonts, e);
+    }
     crate::mail_fonts::follow(&fonts);
     ctx.set_fonts(fonts);
+}
+
+/// The name the computer's colour emoji font is installed under.
+const EMOJI: &str = "system-emoji";
+
+/// `emoji`, a colour emoji font, drawn ahead of egui's black-and-white emoji (issue #423: 🧿 and
+/// 🔴 came out as outlines in the text's colour) in every family that has them, the emphasis ones
+/// too: after the interface's own font, so the letters, digits and symbols it has stay its own.
+pub(crate) fn emoji_first(fonts: &mut FontDefinitions, emoji: FontData) {
+    fonts.font_data.insert(EMOJI.into(), Arc::new(emoji));
+    for list in fonts.families.values_mut() {
+        if let Some(at) = list.iter().position(|n| n == "NotoEmoji-Regular") {
+            list.insert(at, EMOJI.into());
+        }
+    }
 }
 
 /// The fonts [`install_fonts_with`] installs.

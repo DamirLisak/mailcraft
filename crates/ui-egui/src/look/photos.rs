@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use egui::{Color32, Pos2, Rect, Ui, pos2, vec2};
 use mailcraft_engine::Session;
+use mailcraft_engine::model::vcard::Card;
 
 use super::widgets;
 
@@ -58,7 +59,7 @@ fn svg_pixels(b: &[u8], max: u32) -> Option<(egui::ColorImage, egui::TextureOpti
     Some((egui::ColorImage::from_rgba_premultiplied([w as usize, h as usize], pixmap.data()), egui::TextureOptions::NEAREST))
 }
 
-/// The photos drawn, as pictures, by address: the photo each was made from (to tell when it
+/// The photos drawn, as pictures, by address (a contact's own by its uid): the photo each was made from (to tell when it
 /// changes), and the picture (`None`: it couldn't be read).
 #[derive(Default)]
 struct Kept {
@@ -71,6 +72,8 @@ struct Kept {
     /// The senders whose row showed no photo: the session asks after their domains' icons
     /// ([`take_icon_senders`]).
     icon_senders: Vec<String>,
+    /// Contacts were drawn, with an address or without: their photos are to be read.
+    contacts: bool,
 }
 
 type Shared = Arc<Mutex<Kept>>;
@@ -82,6 +85,26 @@ fn kept(ctx: &egui::Context) -> Shared {
 /// A person's avatar: their photo where there's one, else `initials` on `color`.
 pub fn avatar(ui: &Ui, s: &Session, center: Pos2, radius: f32, email: &str, initials: &str, color: Color32) {
     let photo = (!email.trim().is_empty()).then(|| s.photo(email)).flatten();
+    draw(ui, center, radius, email, photo, &email.trim().to_lowercase(), initials, color);
+}
+
+/// A contact's avatar: the photo on their card, though it has no address (issue #421), else as
+/// [`avatar`] by their first one.
+pub fn contact(ui: &Ui, s: &Session, center: Pos2, radius: f32, card: &Card, initials: &str, color: Color32) {
+    if let Ok(mut k) = kept(ui.ctx()).lock() {
+        k.contacts = true;
+    }
+    let email = card.emails.first().map(|e| e.value.as_str()).unwrap_or_default();
+    match s.contact_photo(&card.uid) {
+        Some(photo) => draw(ui, center, radius, email, Some(photo), &format!("contact {}", card.uid), initials, color),
+        None => avatar(ui, s, center, radius, email, initials, color),
+    }
+}
+
+/// The photo in a circle, its picture kept under `key`, else the initials; who it is (`email`,
+/// when known) noted.
+#[allow(clippy::too_many_arguments)]
+fn draw(ui: &Ui, center: Pos2, radius: f32, email: &str, photo: Option<Arc<[u8]>>, key: &str, initials: &str, color: Color32) {
     let shared = kept(ui.ctx());
     let texture = {
         let Ok(mut k) = shared.lock() else {
@@ -90,7 +113,7 @@ pub fn avatar(ui: &Ui, s: &Session, center: Pos2, radius: f32, email: &str, init
         if k.shown.len() < MAX_SHOWN && !email.trim().is_empty() && !k.shown.iter().any(|e| e.eq_ignore_ascii_case(email)) {
             k.shown.push(email.trim().to_string());
         }
-        photo.as_ref().and_then(|photo| photo_texture(&mut k, ui, email, photo))
+        photo.as_ref().and_then(|photo| photo_texture(&mut k, ui, key, photo))
     };
     match texture {
         Some(tex) => round(ui, &tex, center, radius),
@@ -115,7 +138,7 @@ pub fn list_avatar(ui: &Ui, s: &Session, center: Pos2, radius: f32, email: &str,
             k.shown.push(email.trim().to_string());
         }
         match photo {
-            Some(photo) => photo_texture(&mut k, ui, email, &photo),
+            Some(photo) => photo_texture(&mut k, ui, &email.trim().to_lowercase(), &photo),
             None => {
                 if !in_junk
                     && s.prefs.sender_icons
@@ -135,9 +158,8 @@ pub fn list_avatar(ui: &Ui, s: &Session, center: Pos2, radius: f32, email: &str,
 }
 
 /// A photo as a picture, made once for the bytes it's made from.
-fn photo_texture(k: &mut Kept, ui: &Ui, email: &str, photo: &Arc<[u8]>) -> Option<egui::TextureHandle> {
-    let key = email.trim().to_lowercase();
-    let fresh = k.textures.get(&key).is_some_and(|(made_of, _)| Arc::ptr_eq(made_of, photo));
+fn photo_texture(k: &mut Kept, ui: &Ui, key: &str, photo: &Arc<[u8]>) -> Option<egui::TextureHandle> {
+    let fresh = k.textures.get(key).is_some_and(|(made_of, _)| Arc::ptr_eq(made_of, photo));
     if !fresh {
         if k.textures.len() >= MAX_TEXTURES {
             k.textures.clear();
@@ -146,9 +168,9 @@ fn photo_texture(k: &mut Kept, ui: &Ui, email: &str, photo: &Arc<[u8]>) -> Optio
         let tex = crate::reading::decode_pixels(&photo[..], DECODED, limit).map(|(image, filter)| {
             ui.ctx().load_texture(format!("photo:{key}"), image, egui::TextureOptions { magnification: egui::TextureFilter::Linear, ..filter })
         });
-        k.textures.insert(key.clone(), (photo.clone(), tex));
+        k.textures.insert(key.to_string(), (photo.clone(), tex));
     }
-    k.textures.get(&key).and_then(|(_, t)| t.clone())
+    k.textures.get(key).and_then(|(_, t)| t.clone())
 }
 
 /// A domain's icon as a picture, made once for the bytes it's made from — the session may hand
@@ -204,9 +226,12 @@ pub fn texture_of(ui: &Ui, name: &str, photo: &Arc<[u8]>) -> Option<egui::Textur
     k.as_ref().and_then(|(_, t)| t.clone())
 }
 
-/// Who was shown since this was last asked: the session asks after their photos.
-pub fn take_shown(ctx: &egui::Context) -> Vec<String> {
-    kept(ctx).lock().map(|mut k| std::mem::take(&mut k.shown)).unwrap_or_default()
+/// Who was shown since this was last asked, when anyone was: the session asks after their photos.
+pub fn take_shown(ctx: &egui::Context) -> Option<Vec<String>> {
+    let shared = kept(ctx);
+    let mut k = shared.lock().ok()?;
+    let contacts = std::mem::take(&mut k.contacts);
+    Some(std::mem::take(&mut k.shown)).filter(|shown| contacts || !shown.is_empty())
 }
 
 /// Which senders the mail list drew with no photo since this was last asked: the session asks

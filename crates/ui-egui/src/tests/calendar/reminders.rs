@@ -318,7 +318,7 @@ fn an_events_reminders_each_have_a_list_in_its_form() {
     ctx.enable_accesskit();
     a.run("event.create", json!({"summary": "Standup", "start": "2026-11-23T10:00", "reminders": [60, 2]}));
     let e = a.session.pim_mut("sample").events.iter().find(|e| e.event.summary == "Standup").map(|e| e.event.clone()).expect("made");
-    let f = crate::pim_dialogs::EventForm::open(&a.session, &e.uid, e.start).expect("its form");
+    let f = crate::pim_dialogs::EventForm::open(&a.session, None, &e.uid, e.start).expect("its form");
     assert_eq!((f.reminder, f.more_reminders.clone()), (Some(60), vec![2]));
     a.ui.dialog = Some(Dialog::Event(Box::new(f)));
     let size = windows::layout::SIZE.with(std::cell::Cell::get);
@@ -326,7 +326,12 @@ fn an_events_reminders_each_have_a_list_in_its_form() {
         frame(&ctx, &mut a, vec![]);
     }
     let texts = drawn_strings(&ctx, &mut a, size);
-    assert!(has(&texts, "1 hour") && has(&texts, "2 minutes") && has(&texts, "Add reminder"), "{texts:?}");
+    assert!(has(&texts, "1 hour") && has(&texts, "2 minutes"), "{texts:?}");
+    // Add reminder, in the toolbar's reminder list (issue #429: it was a link beside the first).
+    click_named(&ctx, &mut a, "Reminder: 1 hour");
+    for _ in 0..2 {
+        frame(&ctx, &mut a, vec![]);
+    }
     let form = |a: &MailApp| match &a.ui.dialog {
         Some(Dialog::Event(f)) => (f.reminder, f.more_reminders.clone()),
         other => panic!("{other:?}"),
@@ -354,8 +359,12 @@ fn an_events_reminders_each_have_a_list_in_its_form() {
     // On a calendar that keeps one an event: none offered past it.
     let Some(Dialog::Event(f)) = &mut a.ui.dialog else { return };
     f.one_reminder = vec!["sample".into()];
+    click_named(&ctx, &mut a, "Reminder: 1 hour");
+    for _ in 0..2 {
+        frame(&ctx, &mut a, vec![]);
+    }
     let texts = drawn_strings(&ctx, &mut a, size);
-    assert!(!has(&texts, "Add reminder"), "{texts:?}");
+    assert!(has(&texts, "2 hours") && !has(&texts, "Add reminder"), "the list open, without it: {texts:?}");
 }
 
 /// Issue #299: the Reminders window is a window of its own over other apps' windows, as Outlook's

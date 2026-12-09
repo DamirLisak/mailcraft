@@ -110,7 +110,9 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         CommandSpec::new("view.collapse", "Collapse or expand in the folder pane", "Folder pane", |s, v| {
             let key = p::req_str(v, "key")?.trim();
             if key.is_empty() || key.len() > 600 {
-                return Err(CmdError::Params("`key` names what to collapse: favorites, account:<id> or folder:<account>/<path>".into()));
+                return Err(CmdError::Params(
+                    "`key` names what to collapse: favorites, account:<id>, folder:<account>/<path> or calgroup:<account>/<group>".into(),
+                ));
             }
             let collapse = p::bool(v, "collapsed").unwrap_or(!s.prefs.collapsed.contains(key));
             if collapse {
@@ -125,7 +127,9 @@ pub(super) fn commands() -> Vec<CommandSpec> {
             }
             Ok(json!({"key": key, "collapsed": collapse}))
         })
-        .params(r#"{"key": string (favorites, account:<id> or folder:<account>/<path>), "collapsed"?: bool (default: the other way)}"#),
+        .params(
+            r#"{"key": string (favorites, account:<id>, folder:<account>/<path> or calgroup:<account>/<group, lower case>), "collapsed"?: bool (default: the other way)}"#,
+        ),
         CommandSpec::new("view.focused", "Focused Inbox", "View › Messages", |s, v| {
             s.prefs.focused_inbox = p::bool(v, "on").unwrap_or(!s.prefs.focused_inbox);
             s.focus_other = false;
@@ -484,6 +488,16 @@ pub(super) fn commands() -> Vec<CommandSpec> {
             Ok(json!({"account": id, "on": on}))
         })
         .params(r#"{"account": string, "on"?: bool (default: the other way; keep none of its mail on this computer, only in memory while MailCraft runs)}"#),
+        // Issue #418: each account's own, as a work account's mail may want them and a home one's not.
+        CommandSpec::new("account.readReceipt", "Ask for read receipts", "File › Options › Mail", |s, v| {
+            let id = p::req_str(v, "account")?;
+            let mut c = s.config_of(id)?;
+            c.read_receipt = p::bool(v, "on").unwrap_or(!c.read_receipt);
+            let on = c.read_receipt;
+            s.update_account(c, None)?;
+            Ok(json!({"account": id, "on": on}))
+        })
+        .params(r#"{"account": string, "on"?: bool (default: the other way; its new messages, replies and forwards start asking for a read receipt)}"#),
         CommandSpec::new("account.checkEvery", "Check for new mail every", "File › Options › Mail", |s, v| {
             let id = p::req_str(v, "account")?;
             // Only when asked (issue #104).

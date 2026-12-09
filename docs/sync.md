@@ -121,10 +121,15 @@ messages with strings get stable numbers in their place, used as UIDs under UIDV
   - A pull subscription to the mailbox's folders (`ews/watch.rs`) says which changed. It's
     asked every 30 seconds, and the folders it names are read then, so mail an Inbox rule files
     elsewhere doesn't wait for the full sync; the Inbox is read every 2 minutes besides. One
-    naming the Calendar, Contacts, Tasks or Notes folder has the calendars and contacts read
-    then too. The
+    naming the Calendar, Contacts, Tasks or Notes folder has that folder alone read then
+    (`Pass::of`), not others' calendars or the public folders. A pass under way when the
+    subscription names a folder it read, or when Send / Receive is asked, reads it again before
+    its next step (`Pass::again`). The
     looks count from the last, whatever else is done meanwhile, and go on between the folders
     of a long full sync. A subscription that lapsed is made again.
+  - What a pass sends (an answer to an invitation, an event changed here) is told to the engine
+    as soon as it's stored (`sent_only`), before the pass reads anything: an answered
+    invitation leaves the Inbox then.
   - A moved message shows as a new one.
 - **POP** (`crates/net/src/protocols/pop.rs`) gives an Inbox plus local folders. MailCraft
   downloads each message whose `UIDL` it hasn't seen. With `popDelete` set, it then deletes them
