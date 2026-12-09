@@ -34,6 +34,7 @@ pub const ORG_SETTINGS: [&str; 103] = [
     "calendarsSideBySide",
     "scheduleWorkHours",
     "calendarMonths",
+    "calendarWeekNumbers",
     "workTime",
     "freeTimeMinutes",
     "addressBook",

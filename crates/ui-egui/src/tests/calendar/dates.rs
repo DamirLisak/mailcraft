@@ -153,6 +153,42 @@ fn the_month_view_shows_every_week_in_a_small_window() {
     }
 }
 
+/// The main Month view and the side date navigator carry ISO-8601 week numbers in the gutter,
+/// once for each Monday-starting row.
+#[test]
+fn month_views_show_iso_week_numbers() {
+    let (mut a, _) = app("month-week-numbers");
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut a, vec![]);
+    a.run("view.module", json!({"name": "calendar"}));
+    a.run("calendar.view", json!({"mode": "month"}));
+    // Off by default, as before: the week has no extra gutter until the user asks.
+    for _ in 0..2 {
+        let _ = drawn_with(&ctx, &mut a, egui::vec2(1280.0, 800.0), vec![]);
+    }
+    let off = drawn_strings(&ctx, &mut a, egui::vec2(1280.0, 800.0));
+    assert!(!off.iter().any(|text| text.as_str() == "40"), "week numbers start hidden: {off:?}");
+
+    a.run("calendar.weekNumbers", json!({"on": true}));
+    for _ in 0..3 {
+        let _ = drawn_with(&ctx, &mut a, egui::vec2(1280.0, 800.0), vec![]);
+    }
+    let texts = drawn_strings(&ctx, &mut a, egui::vec2(1280.0, 800.0));
+    // October 2026's six Monday-based rows run from week 40 to week 45. Both the side
+    // navigator and the main Month view draw each of them.
+    for week in 40..=45 {
+        let shown = texts.iter().filter(|text| text.as_str() == week.to_string()).count();
+        assert_eq!(shown, 2, "week {week} in the navigator and Month view: {texts:?}");
+    }
+
+    a.run("calendar.weekNumbers", json!({"on": false}));
+    for _ in 0..2 {
+        let _ = drawn_with(&ctx, &mut a, egui::vec2(1280.0, 800.0), vec![]);
+    }
+    let hidden = drawn_strings(&ctx, &mut a, egui::vec2(1280.0, 800.0));
+    assert!(!hidden.iter().any(|text| text.as_str() == "40"), "week numbers hide again");
+}
+
 /// Issue #215: a month after its day takes the form a language gives it there, Russian's and
 /// Slovak's genitive (`четверг, 17 декабря 2026`), the month alone as it was (`Декабрь 2026`),
 /// the others as before; and the message list's date headings start with a capital, a weekday's
