@@ -6,7 +6,7 @@ use egui::accesskit::Role;
 
 use super::*;
 
-const TALL: egui::Vec2 = egui::vec2(1280.0, 3000.0);
+const TALL: egui::Vec2 = egui::vec2(1280.0, 3400.0);
 
 fn options(name: &str, section: crate::backstage::Section) -> (MailApp, egui::Context) {
     let (mut a, _) = app(name);
