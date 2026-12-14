@@ -543,6 +543,25 @@ fn real_ews_tasks() {
     eprintln!("after: {:?}", after.task);
     assert!(after.task.is_done() && after.task.percent == 100);
     assert_eq!((after.task.start, after.task.reminder, after.task.due), (None, None, Some(day(20))));
+    // Done as Outlook for Windows reads it (PidLidTaskComplete), and not done again when unticked.
+    let complete = |href: &str| {
+        let id = crate::ews::esc(href.trim_start_matches("task:"));
+        let r = c
+            .call_one(&format!(
+                "<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:AdditionalProperties>\
+                 <t:ExtendedFieldURI PropertySetId=\"00062003-0000-0000-C000-000000000046\" PropertyId=\"33052\" PropertyType=\"Boolean\"/>\
+                 </t:AdditionalProperties></m:ItemShape><m:ItemIds><t:ItemId Id=\"{id}\"/></m:ItemIds></m:GetItem>"
+            ))
+            .unwrap();
+        r.find("ExtendedProperty").and_then(|p| p.text_of("Value")).map(str::to_string)
+    };
+    assert_eq!(complete(&after.href).as_deref(), Some("true"), "done for Outlook");
+    let mut undone = after.clone();
+    undone.task.set_done(false, day(19));
+    undone.dirty = true;
+    let sync = crate::ews_pim::sync(&c, &Pim { tasks: vec![undone], ..Default::default() }, 1_792_000_150).unwrap();
+    assert!(sync.errors.is_empty(), "{:?}", sync.errors);
+    assert_eq!(complete(&after.href).as_deref(), Some("false"), "not done for Outlook (#161)");
 
     // Deleted: gone.
     let pim = Pim { deleted: vec![Tombstone { href: mine.href.clone(), ..Default::default() }], ..Default::default() };
@@ -781,4 +800,40 @@ fn real_ews_changed_occurrences() {
     let seen: Vec<i64> =
         mailcraft_model::pim::ical::occurrences(&ours, t("2026-10-05T00:00:00Z"), t("2026-11-20T00:00:00Z")).iter().map(|o| o.start).collect();
     assert_eq!(seen, ["2026-10-05T09:00:00Z", "2026-10-13T14:00:00Z", "2026-10-26T09:00:00Z", "2026-11-02T09:00:00Z", "2026-11-09T09:00:00Z"].map(t));
+}
+
+/// The work time Outlook keeps for the mailbox: written (anew when it has none), changed in place,
+/// written in another zone, and read back as written, by a real server's `GetUserConfiguration`.
+#[test]
+#[ignore = "needs a real Exchange server in MAILCRAFT_REAL_EWS"]
+fn real_ews_work_time() {
+    use mailcraft_model::pim::work_hours::{WorkHours, WorkPeriod, WorkZone};
+    let Some((url, user, password)) = server() else {
+        eprintln!("MAILCRAFT_REAL_EWS not set: skipped");
+        return;
+    };
+    let c = crate::ews::Client::connect(&url, &user, &password, &user).unwrap();
+    let mut seen = c.work_time(None).unwrap().0;
+    eprintln!("before: {seen:?}");
+    let zone = WorkZone { bias: -60, name: Some("W. Europe Standard Time".into()), ..WorkZone::default() };
+    // To the day's end too: midnight is written as the day's last second.
+    for p in [WorkPeriod { days: 0b001_1110, start: 7 * 60 + 30, end: 16 * 60 }, WorkPeriod { days: 0b100_0001, start: 9 * 60, end: 24 * 60 }] {
+        let (got, written) = c.work_time(Some((&WorkHours { periods: vec![p], zone: zone.clone() }, seen.as_ref()))).unwrap();
+        eprintln!("after: {got:?}");
+        assert!(written);
+        assert_eq!(got.as_ref().map(|h| h.periods.clone()), Some(vec![p]));
+        assert_eq!(c.work_time(None).unwrap().0.map(|h| h.periods), Some(vec![p]));
+        seen = got;
+    }
+    // In another zone (gap 9: hours that wouldn't fit in the mailbox's day): the document is
+    // made again in it, its changes of clocks with it.
+    let pacific = WorkZone::of_zone(&mailcraft_model::dates::zone::Zone::named("America/Los_Angeles").unwrap(), 2026);
+    let p = WorkPeriod { days: 0b001_1111, start: 8 * 60, end: 17 * 60 };
+    let (got, _) = c.work_time(Some((&WorkHours { periods: vec![p], zone: pacific.clone() }, seen.as_ref()))).unwrap();
+    eprintln!("in another zone: {got:?}");
+    let got = got.expect("written, it is there");
+    assert_eq!((got.periods.clone(), got.zone.clone()), (vec![p], pacific));
+    // Over one changed since it was seen: not written.
+    let stale = c.work_time(Some((&WorkHours { periods: vec![WorkPeriod { start: 6 * 60, ..p }], zone: got.zone.clone() }, seen.as_ref()))).unwrap();
+    assert_eq!(stale, (Some(got), false));
 }

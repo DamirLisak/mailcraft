@@ -113,12 +113,25 @@ pub struct Data {
     /// `/me/…`.
     pub shared: Vec<SharedMailBox>,
     pub replies: Value,
+    /// The mailbox's own `workingHours`; Graph's first ones (Monday to Friday, 08:00 to 17:00,
+    /// UTC) while null.
+    pub own_hours: Value,
     /// Calendars (id, name), events (with a `calendar` field) and contacts, as Graph has them.
     pub calendars: Vec<(String, String)>,
     /// Calendars' `hexColor`s (issue #337), by id; empty for one the user never gave a colour.
     pub colors: Vec<(String, String)>,
     pub events: Vec<Value>,
     pub contacts: Vec<Value>,
+    /// Microsoft To Do task lists (id, name) and their tasks (each with a `list` field).
+    pub task_lists: Vec<(String, String)>,
+    /// The lists To Do makes itself, by their `wellknownListName` (`defaultList`,
+    /// `flaggedEmails`): (list id, that name). Any other is `none`.
+    pub well_known_lists: Vec<(String, String)>,
+    pub tasks: Vec<Value>,
+    /// Microsoft refuses the To Do endpoints because the token lacks `Tasks.ReadWrite`.
+    pub tasks_forbidden: bool,
+    /// Calendar discovery fails before To Do writes can be acknowledged.
+    pub calendars_forbidden: bool,
     /// Every request, as `METHOD path`.
     pub calls: Vec<String>,
     /// The signed-in Microsoft account has no mailbox.
@@ -185,6 +198,19 @@ pub struct Data {
     /// What the client did that the fake checks it never does, each answered 400: the test
     /// fails on any left here when the server is dropped (see [`Server`]'s `Drop`).
     pub violations: Vec<String>,
+    /// Each listing of a folder's messages answered this much later (a big mailbox's full sync,
+    /// issue #460), a delta round's pages too.
+    pub mail_slow: Option<std::time::Duration>,
+    /// Delta queries ([`delta`]): what each round saw, by its token; the pages of rounds being
+    /// read. The next delta link asked is answered 410 Gone (Graph forgot it), once; every delta
+    /// query is refused (a server without them).
+    delta_seen: Vec<delta::Seen>,
+    delta_pages: Vec<(Vec<Value>, String)>,
+    pub delta_gone: bool,
+    /// The status that forgotten link is answered with, when not 410 (another 40X, as
+    /// Microsoft's documentation allows).
+    pub delta_gone_status: Option<u16>,
+    pub delta_refused: bool,
     /// The bearer token and headers of the request being answered.
     bearer: String,
     headers: Vec<(String, String)>,
@@ -350,7 +376,7 @@ impl Data {
             ("POST", ["users", who, "sendMail"]) => self.as_mailbox(who, &parts, |d, _| d.send_mail(body)),
             ("GET" | "POST" | "PATCH" | "DELETE", ["users", who, ..]) => self.on_others(method, who, &parts, &input),
             ("POST", ["me", "calendar", "getSchedule"]) => self.schedule(&input),
-            (_, ["me", "calendars" | "events" | "contacts", ..]) => self.on_pim(method, &parts, &input, query),
+            (_, ["me", "calendars" | "events" | "contacts" | "todo", ..]) => self.on_pim(method, &parts, &input, (path, query, base)),
             _ => not_found(),
         }
     }
@@ -562,6 +588,10 @@ pub fn serve(data: Data) -> Server {
             if let Some(held) = held {
                 held.wait();
             }
+            let slow = shared.lock().unwrap().mail_slow.filter(|_| r.target.contains("/messages?") || r.target.contains("/messages/delta?"));
+            if let Some(slow) = slow {
+                std::thread::sleep(slow);
+            }
             let (bearer, directory_bearer) = {
                 let d = shared.lock().unwrap();
                 (format!("Bearer {}", d.token.clone().unwrap_or_else(|| TOKEN.into())), d.directory_token.clone().map(|t| format!("Bearer {t}")))
@@ -574,7 +604,8 @@ pub fn serve(data: Data) -> Server {
             };
             let immutable = r.headers_named("prefer").any(asks_immutable);
             let directory = r.target.starts_with("/v1.0/users?") || r.target.starts_with("/v1.0/me/people?");
-            if !immutable && !directory {
+            let todo = r.target.split('?').next().unwrap_or_default().contains("/todo/");
+            if !immutable && !directory && !todo {
                 let (status, out, kind) =
                     shared.lock().unwrap().refuse(format!("ids not asked for in their immutable form: {} {}", r.method, r.target));
                 respond(&mut s, status, &out, kind);
@@ -605,6 +636,7 @@ pub fn serve(data: Data) -> Server {
 }
 
 mod calendars;
+mod delta;
 mod directory;
 mod mail;
 #[cfg(test)]

@@ -407,6 +407,10 @@ impl Session {
         }
         self.held.remove(id);
         self.remembered.remove(id);
+        // What its mailbox's work time agreed with: one added later under the same id is met anew.
+        self.prefs.mailbox_work.remove(id);
+        self.work_read.remove(id);
+        self.work_asked.remove(id);
         self.pim.remove(id);
         self.pim_revision = self.pim_revision.wrapping_add(1);
         // An account added later under the same id has its own calendar and contacts to save.
@@ -548,6 +552,13 @@ impl Session {
         let unsent = self.outbox.iter().filter(|(a, _)| online.contains(&a.as_str())).count();
         let changes = online.iter().map(|a| self.store.as_ref().and_then(|s| s.load_ops(a).ok()).map_or(0, |o| o.len())).sum();
         (unsent, changes)
+    }
+
+    /// How many of a folder's messages are kept here, as far as they're loaded (none, for one not
+    /// read from disk this run).
+    pub fn kept_in(&self, account: &str, folder: &str) -> u32 {
+        let kept = self.cache.get(&(account.to_string(), folder.to_string())).map_or(0, |st| st.messages.len());
+        u32::try_from(kept).unwrap_or(u32::MAX)
     }
 
     /// How many more of the folder on view its server has than are kept here (issue #4), with

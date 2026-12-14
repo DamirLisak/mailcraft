@@ -299,7 +299,7 @@ impl MailApp {
         }
         self.apply_language(&ctx);
         motion::set_enabled(&ctx, self.session.prefs.animations);
-        crate::pim_dialogs::set_today(&ctx, mailcraft_engine::model::dates::today(&self.session.clock));
+        crate::pim_dialogs::set_today(&ctx, mailcraft_engine::model::dates::today(&self.session.clock), self.session.clock.first_day);
         // Ctrl+Q is Mark as read, as Outlook's: egui's own Ctrl+Q closed the window too. On a
         // Mac, Cmd+Q quits, as every Mac app does.
         if !cfg!(target_os = "macos") && ctx.options(|o| !o.quit_shortcuts.is_empty()) {
@@ -655,7 +655,9 @@ impl MailApp {
                         self.ui.panes.extend([(Pane::List, above.response.rect), (Pane::Reading, reading.response.rect)]);
                     }
                     ReadingPane::Off => {
-                        let writing = self.session.compose.is_some();
+                        // Written here, not in a window of its own: one popped out gives the list
+                        // back (issue #461: the main window was held on the message it answered).
+                        let writing = self.session.compose.as_ref().is_some_and(|c| compose_inline(c, ui.ctx()));
                         let main = egui::CentralPanel::default().frame(list_frame).show(ui, |ui| {
                             if writing {
                                 reading::show(&mut self.session, &mut self.ui, ui, acts);

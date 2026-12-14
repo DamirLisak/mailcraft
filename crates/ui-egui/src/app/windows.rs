@@ -101,6 +101,7 @@ impl MailApp {
             return;
         }
         let Some(c) = self.session.compose.as_ref() else { return };
+        super::close_on_cmd_w(ui.ctx());
         // Drawn by itself, its title follows the subject as it's typed (the main window's pass,
         // which titles it as it opens, isn't run for a key typed here).
         let title = compose_title(c);
@@ -129,6 +130,7 @@ impl MailApp {
             .frame(egui::Frame::new().fill(t.surface))
             .show(ui, |ui| reading::compose_window(session, st, ui, &mut mine_acts))
             .inner;
+        reading::dragged::label_in_window(ui.ctx());
         let mut closing = requested || escaped;
         // Something written: ask first, as Outlook does.
         if closing && session.compose_written() {
@@ -265,6 +267,7 @@ impl MailApp {
         };
         let id = message_viewport(&self.ui.window_of, key);
         let t = self.ui.tokens;
+        super::close_on_cmd_w(ui.ctx());
         let (session, st) = (&mut self.session, &mut self.ui);
         window_keys(ui, session, key, acts);
         // Reading here is the user being back, as much as in the main window.
@@ -423,8 +426,8 @@ fn raise_once(ctx: &egui::Context, viewport: egui::ViewportId) {
     ctx.data_mut(|d| d.insert_temp(id, r));
 }
 
-/// The toolbar of a message window. Replying and forwarding happen in the main window, so
-/// they close this one; so do Delete and Archive.
+/// The toolbar of a message window. Replying and forwarding open a window of their own, as
+/// Delete and Archive close this one.
 pub(crate) fn window_toolbar(ui: &mut Ui, s: &Session, st: &UiState, key: &MessageKey, acts: &mut Vec<Action>) {
     if s.opened_file_name(key).is_some() {
         opened_file_toolbar(ui, s, st, key, acts);
@@ -441,13 +444,16 @@ fn toolbar_row(ui: &mut Ui, s: &Session, st: &UiState, key: &MessageKey, acts: &
     let unread = s.summary(key).is_some_and(|m| !m.flags.seen);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
-        for (id, icon, label) in
-            [("mail.reply", Icon::Reply, "Reply"), ("mail.replyAll", Icon::ReplyAll, "Reply all"), ("mail.forward", Icon::Forward, "Forward")]
-        {
+        // Issue #461: the answer is written in a window of its own, as Outlook's message window
+        // does, the main window left as it was (it opened the message, and wrote the answer in
+        // the list's place with the reading pane off).
+        for (id, icon, label) in [
+            ("message.reply", Icon::Reply, "Reply"),
+            ("message.replyAll", Icon::ReplyAll, "Reply all"),
+            ("message.forward", Icon::Forward, "Forward"),
+        ] {
             if widgets::tool_button(ui, icon, label, t, true).clicked() {
-                acts.push(Action::Open(key.clone()));
-                acts.push(Action::Run(id, json!({})));
-                acts.push(Action::FocusMain);
+                acts.push(Action::Run(id, json!({"key": key.to_id()})));
                 acts.push(close());
             }
         }

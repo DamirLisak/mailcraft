@@ -89,13 +89,13 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         CommandSpec::new("view.arrange", "Arrange by", "View › Arrangement", |s, v| {
             let by = p::req_str(v, "by")?;
             s.prefs.arrange =
-                crate::session::Arrange::from_code(by).ok_or_else(|| CmdError::Params(format!("`{by}` isn't date, from, to, subject, size, flag or attachments")))?;
+                crate::session::Arrange::from_code(by).ok_or_else(|| CmdError::Params(format!("`{by}` isn't date, from, to, categories, subject, size, flag or attachments")))?;
             // A new arrangement starts in its natural order.
             s.prefs.reverse_sort = p::bool(v, "reverse").unwrap_or(false);
             s.refresh_list();
             Ok(json!({"by": s.prefs.arrange.code(), "reverse": s.prefs.reverse_sort}))
         }).setting("arrange,reverse_sort").leaves_body()
-        .params(r#"{"by": "date"|"from"|"to"|"subject"|"size"|"flag"|"attachments", "reverse"?: bool}"#),
+        .params(r#"{"by": "date"|"from"|"to"|"categories"|"subject"|"size"|"flag"|"attachments", "reverse"?: bool}"#),
         CommandSpec::new("view.reverseSort", "Reverse sort", "View › Arrangement", |s, v| {
             s.prefs.reverse_sort = p::bool(v, "on").unwrap_or(!s.prefs.reverse_sort);
             s.refresh_list();
@@ -443,6 +443,16 @@ pub(super) fn commands() -> Vec<CommandSpec> {
             Ok(json!({"count": s.prefs.calendar_months}))
         }).setting("calendar_months")
         .params(r#"{"count": number (1 to 6)}"#),
+        toggle!("calendar.weekNumbers", "Show week numbers", "File › Options › Calendar", calendar_week_numbers),
+        CommandSpec::new("calendar.firstDay", "First day of week", "File › Options › Calendar", |s, v| {
+            let day = p::u64(v, "day")
+                .and_then(|d| u8::try_from(d).ok())
+                .filter(|d| *d < 7)
+                .ok_or_else(|| CmdError::Params("`day` is a weekday, 0 (Monday) to 6 (Sunday)".into()))?;
+            s.set_first_day(day);
+            Ok(json!({"day": day}))
+        }).setting("first_day")
+        .params(r#"{"day": number (0 Monday … 6 Sunday)}"#),
         CommandSpec::new("calendar.workTime", "Work time", "File › Options › Calendar", |s, v| {
             let days: Option<Vec<u32>> = match v.get("days") {
                 None | Some(serde_json::Value::Null) => None,
@@ -464,10 +474,22 @@ pub(super) fn commands() -> Vec<CommandSpec> {
                     .map(|(h, m)| h * 60 + m);
                 minutes.map(Some).ok_or_else(|| CmdError::Params(format!("`{key}` is a time of day (HH:MM), not `{t}`")))
             };
+            if let Some(on) = p::bool(v, "eachDay") {
+                s.set_hours_each_day(on)?;
+            }
             let (start, end) = (time("start")?, time("end")?);
-            s.set_work_time(days.as_deref(), start, end)
-        }).setting("work_time")
-        .params(r#"{"days"?: [number] (0 Monday … 6 Sunday), "start"?: "HH:MM", "end"?: "HH:MM"}"#),
+            let day = match v.get("day") {
+                None | Some(serde_json::Value::Null) => None,
+                Some(d) => Some(d.as_u64().and_then(|d| u32::try_from(d).ok()).unwrap_or(u32::MAX)),
+            };
+            s.set_work_time(days.as_deref(), start, end, day)
+        }).setting("work_time,day_hours")
+        .params(r#"{"days"?: [number] (0 Monday … 6 Sunday), "start"?: "HH:MM", "end"?: "HH:MM", "eachDay"?: bool (each day its own hours), "day"?: number (the one whose own hours "start" and "end" set)}"#),
+        // Gap 9: the work hours taken in a far mailbox's time zone, put back in this computer's.
+        CommandSpec::new("calendar.workTimeHere", "Use this computer's time zone", "File › Options › Calendar", |s, _| {
+            s.work_time_here();
+            Ok(json!({}))
+        }),
         CommandSpec::new("account.keepMail", "Mail kept on this computer", "File › Options › Mail", |s, v| {
             if let Some(n) = p::u64(v, "messages") {
                 s.prefs.keep_messages = u32::try_from(n.min(1_000_000)).unwrap_or(0);
