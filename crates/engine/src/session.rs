@@ -53,7 +53,6 @@ pub(crate) use changing::{DraftFollowUp, MOVED_IN_MAX, MovedIn, ReplyWatch, soun
 #[cfg(test)]
 pub(crate) use opening::source_lines;
 pub use opening::{AlreadyThere, BodyWork, KEYS_ANYWHERE, PreparedBody, SOURCE_SHOWN, SourceView, Toward, brings_events, event_numbers};
-pub use photos::card_photo;
 pub use searching::{
     IndexPass, PersonActivity, PersonFile, PersonLink, PersonMeeting, PersonPeer, PersonThread, SearchProgress, SearchScope, SearchStats, SearchWork,
     ServerSearch,

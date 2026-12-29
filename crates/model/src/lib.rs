@@ -18,7 +18,6 @@ pub mod mailto;
 pub mod messages;
 pub mod pim;
 pub mod search;
-pub mod site;
 pub mod written_links;
 
 mod account;
@@ -44,6 +43,7 @@ pub use pim::{ical, vcard};
 pub use addr::EmailAddress;
 pub use addr::identity::Identity;
 pub use dates::zone;
+pub use domain::site;
 pub use encoding::path;
 pub use encoding::{base64, utf7};
 pub use job::{

@@ -187,7 +187,6 @@ pub struct Pool {
     /// ask's address, its body cap ([`MAX_PICTURE`] for pictures, the stage's for icons) and
     /// the sender's own server an icon ask sets out from ([`Worker::fetch_icon`]).
     fetcher: Option<Sender<(Option<u32>, usize, String, (String, bool))>>,
-    fetcher: Option<Sender<String>>,
     /// The news feeds waiting to be read (issue #543).
     feeds: Arc<routing::feeds::Waiting>,
     feed_files: routing::feeds::files::Downloads,

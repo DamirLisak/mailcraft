@@ -402,6 +402,8 @@
 	Tint messages in their category's colour	Oboji poruke bojom kategorije
 	The first category's, when a message has several	Bojom prve kategorije ako ih poruka ima više
 	Shade every other message	Zasjeni svaku drugu poruku
+	Show senders' website icons	Prikaži ikone web-mjesta pošiljatelja
+	MailCraft then asks each sender's own website for its icon.	MailCraft tada pita vlastito web-mjesto svakog pošiljatelja za njegovu ikonu.
 	One line a message: the sender, the subject and the time	Jedan redak po poruci: pošiljatelj, predmet i vrijeme
 	Don't send automatic replies	Nemoj slati automatske odgovore
 	Empty	Isprazni

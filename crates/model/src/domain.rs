@@ -2,6 +2,8 @@
 //! sender's website asked for its icon, a redirect's target judged before it's followed, a
 //! domain typed in settings. Nothing here does I/O.
 
+pub mod site;
+
 /// A plain host name out of what the sender's mail said (or a redirect named): lower case,
 /// letters, digits, hyphens and dots, every part well formed, more than one part, its last not
 /// all digits (an address is never taken for a name). Anything else — a port, a path, an

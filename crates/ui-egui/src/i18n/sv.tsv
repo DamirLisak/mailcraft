@@ -402,6 +402,8 @@
 	Tint messages in their category's colour	Tona meddelanden i kategorins färg
 	The first category's, when a message has several	Den första kategorins, när ett meddelande har flera
 	Shade every other message	Skugga vartannat meddelande
+	Show senders' website icons	Visa avsändarnas webbplatsikoner
+	MailCraft then asks each sender's own website for its icon.	MailCraft frågar sedan varje avsändares egen webbplats om dess ikon.
 	One line a message: the sender, the subject and the time	En rad per meddelande: avsändare, ämne och tid
 	Don't send automatic replies	Skicka inte automatiska svar
 	Empty	Töm

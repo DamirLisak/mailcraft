@@ -281,7 +281,6 @@ pub fn vcard_photo(extra: &[String]) -> Option<Vec<u8>> {
         }
     }
     None
-
 }
 
 /// How important the sender marked a message: 1 high, -1 low, 0 normal. `Importance` (RFC 2156),

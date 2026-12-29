@@ -68,7 +68,7 @@ impl Stream {
                 if !s.conn.process_new_packets().is_ok_and(|io| !io.peer_has_closed() && io.plaintext_bytes_to_read() == 0) {
                     return false;
                 }
-                &mut s.sock
+                &mut s.sock.sock
             }
         };
         if sock.set_nonblocking(true).is_err() {

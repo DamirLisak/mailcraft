@@ -581,6 +581,8 @@ fn packed_bounded_read_never_reads_an_oversized_document_whole() {
     let v: String = store.load_doc_bounded("icons.json", 1 << 20).unwrap();
     assert!(v.is_empty(), "the oversized one read as nothing");
     assert!(root.join("icons.json.bad").exists(), "set aside whole");
+}
+
 /// Found in review of GHSA-8cfv-w723-3rmf: a document read whatever its size. One past the
 /// most asked for isn't read: an error, never taken for none (whoever reads it would write over
 /// it); one missing is none.
