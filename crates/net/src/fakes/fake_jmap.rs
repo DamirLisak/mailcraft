@@ -53,6 +53,10 @@ pub struct Data {
     pub listeners: Vec<std::sync::mpsc::Sender<String>>,
     /// The next so many `Mailbox/get` calls fail (a server that didn't answer).
     pub fail_mailbox_get: u32,
+    /// The newest mailbox goes after each of the next so many `Mailbox/query` calls.
+    pub fewer_mailboxes: u32,
+    /// The first mailbox gives its place to a new one after each of the next so many.
+    pub swapped_mailboxes: u32,
     /// The account starts with no identity to send from (Stalwart's new accounts); those made
     /// with `Identity/set` are listed (their addresses).
     pub no_identity: bool,
@@ -62,6 +66,15 @@ pub struct Data {
     pub violations: Vec<String>,
     /// Emails `Email/set` won't destroy (`forbidden`), as in a mailbox the user may only read.
     pub keep: Vec<String>,
+    /// Another computer's copy of the next message put here, beside it: its id.
+    pub twin: Option<String>,
+    /// The twin's computer takes its own out too, as this one's is.
+    pub both_go: bool,
+    /// A message [`Data::twin`] comes beside has another id from then on, and each a blob of its
+    /// own, as Stalwart's (its ids hold the conversation's).
+    pub renames: bool,
+    /// One message of each in the whole account: another is refused (`alreadyExists`, §4.8).
+    pub one_of_each: bool,
     next: u32,
 }
 
@@ -174,6 +187,7 @@ impl Data {
             "keywords": e.keywords.iter().map(|k| (k.clone(), Value::Bool(true))).collect::<Map<_, _>>(),
             "size": raw.len(),
             "receivedAt": e.received,
+            "messageId": [mailcraft_mime::written_message_id(raw)],
             "subject": mailcraft_mime::summary_from_header(raw, Default::default(), Default::default(), 0, 0).subject,
             "preview": body.chars().take(60).collect::<String>(),
             "hasAttachment": text.contains("Content-Disposition: attachment"),
@@ -198,6 +212,7 @@ impl Data {
         }
         match name {
             "Mailbox/get" => self.mailbox_get(name, ids(args, earlier)),
+            "Mailbox/query" => self.mailbox_query(name, args),
             "Mailbox/set" => self.mailbox_set(name, args),
             "Email/query" => self.email_query(name, args),
             "Email/get" => self.email_get(name, ids(args, earlier)),

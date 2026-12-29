@@ -21,7 +21,17 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &
         Dialog::SaveChanges => {
             ui.set_width(crate::sizes::DIALOG_S);
             title(ui, t, "Want to save your changes?");
-            ui.label(RichText::new(tl!("The message is kept in Drafts if you save it.")).color(t.dim));
+            // One to be encrypted is kept in Drafts only encrypted, else on this computer: with
+            // nothing to encrypt it with, Save is refused, and keeps it here (found in review: it
+            // said Drafts).
+            let about = if s.compose.as_ref().is_some_and(|c| s.kept_here(c) && s.draft_refused(c)) {
+                tl!("With no certificate or key to encrypt it with, it isn't saved in Drafts: it's kept on this computer if you save it.")
+            } else if s.compose.as_ref().is_some_and(|c| s.kept_here(c)) {
+                tl!("The message is kept in Drafts, encrypted, if you save it.")
+            } else {
+                tl!("The message is kept in Drafts if you save it.")
+            };
+            ui.label(RichText::new(about).color(t.dim));
             ui.add_space(10.0);
             let mut keep = true;
             button_row(ui, |ui| {
@@ -50,12 +60,16 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &
             }
             !cancel
         }
-        Dialog::CtrlEnter { remember } => {
+        Dialog::CtrlEnter { remember, agents } => {
             ui.set_width(crate::sizes::DIALOG_S);
             title(ui, t, "Send this message?");
-            ui.label(RichText::new(tl!("Ctrl+Enter sends the message you're writing.")).color(t.dim));
-            ui.add_space(6.0);
-            ui.checkbox(remember, tl!("Don't ask again"));
+            if *agents {
+                ui.label(RichText::new(tl!("An AI agent wrote it, and you haven't changed it.")).color(t.dim));
+            } else {
+                ui.label(RichText::new(tl!("Ctrl+Enter sends the message you're writing.")).color(t.dim));
+                ui.add_space(6.0);
+                ui.checkbox(remember, tl!("Don't ask again"));
+            }
             ui.add_space(10.0);
             let (mut send, mut not) = (false, false);
             // Right to left: Send rightmost, as each dialog's main button.
@@ -234,6 +248,11 @@ impl super::Dialog {
             _ => None,
         }
     }
+
+    /// Whether this is the list `d` makes or changes one of: it comes back as `d` closes.
+    pub(crate) fn lists(&self, d: &super::Dialog) -> bool {
+        matches!((self, d), (super::Dialog::Categories, super::Dialog::NewCategory { .. }) | (super::Dialog::Rules, super::Dialog::EditRule(_)))
+    }
 }
 
 /// The address book being looked at.
@@ -241,7 +260,8 @@ impl super::Dialog {
 pub struct NamesForm {
     pub query: String,
     /// The address book shown: `all` (everyone known), `people` (every contact) or one book
-    /// (`book:<account>:<id>`); empty until the one it opens with is known.
+    /// (`book:<account>:<id>`), the organisation's directory or an LDAP one (`directory:<id>`,
+    /// issue #536); empty until the one it opens with is known.
     pub source: String,
     /// The one it opens with.
     pub default_source: String,
@@ -253,13 +273,19 @@ pub struct NamesForm {
     pub details: Vec<(String, String)>,
     /// The list must be read again (the search or the book changed).
     pub stale: bool,
-    /// An account has an organisation directory to search (issue #9).
+    /// There's a directory to search: an account's organisation's (issue #9), or an LDAP one.
     pub directory: bool,
+    /// An account has its organisation's.
+    pub organisation: bool,
+    /// The LDAP directories: (source, name).
+    pub ldap: Vec<(String, String)>,
     /// The directory answers the list was read with (the session's `directory.rev`).
     pub directory_rev: u64,
     /// A directory is still being asked about the search, and why one couldn't answer.
     pub searching: bool,
     pub directory_errors: Vec<String>,
+    /// The directories have more people than these; whether they can be asked for them.
+    pub more: Option<bool>,
     /// An Exchange Online account needs the user's permission to search its directory (issue #9).
     pub consent: bool,
     pub selected: Option<usize>,
@@ -377,7 +403,7 @@ pub(super) fn select_names(ui: &mut Ui, f: &mut NamesForm, t: &Tokens, acts: &mu
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let go = ui.add_enabled(!f.query.trim().is_empty(), egui::Button::new("→")).on_hover_text(tl!("Search the directory now"));
             if (enter || go.clicked()) && !f.query.trim().is_empty() {
-                acts.push(Action::Run("contact.searchDirectory", json!({"query": f.query.trim()})));
+                acts.push(Action::Run("contact.searchDirectory", json!({"query": f.query.trim(), "source": f.source})));
                 f.stale = true;
             }
             if widgets::tiny_icon_button(ui, Icon::Sync, "Refresh: search the directory again and read the address books from the server", t)
@@ -396,13 +422,14 @@ pub(super) fn select_names(ui: &mut Ui, f: &mut NamesForm, t: &Tokens, acts: &mu
             ("all".into(), tl!("All addresses").to_string(), tl!("Everyone you've written to or heard from, and your contacts")),
             ("people".into(), tl!("All contacts").to_string(), tl!("Every contact, in every address book")),
         ];
-        if f.directory {
+        if f.organisation {
             choices.push((
                 "directory".into(),
                 tl!("Global Address List").to_string(),
                 tl!("Everyone in your organisation's directory, asked of the server"),
             ));
         }
+        choices.extend(f.ldap.iter().map(|(source, name)| (source.clone(), name.clone(), tl!("An LDAP directory, asked as you search"))));
         if f.books.len() > 1 {
             for (source, name, account) in &f.books {
                 let name = if name.is_empty() || name == "Contacts" { tl!("Contacts").to_string() } else { name.clone() };
@@ -476,6 +503,8 @@ pub(super) fn select_names(ui: &mut Ui, f: &mut NamesForm, t: &Tokens, acts: &mu
             if f.list.is_empty() && !f.stale && !f.searching {
                 let hint = if f.directory && f.source == "directory" && f.query.trim().is_empty() {
                     tl!("Type a name to search your organisation's directory.")
+                } else if f.source.starts_with("directory:") && f.query.trim().is_empty() {
+                    tl!("Type a name to search the directory.")
                 } else {
                     tl!("No one found.")
                 };
@@ -534,7 +563,12 @@ pub(super) fn select_names(ui: &mut Ui, f: &mut NamesForm, t: &Tokens, acts: &mu
     });
     // The directory: still being asked, or why it couldn't answer (what's here is shown meanwhile).
     if f.searching {
-        ui.label(RichText::new(tl!("Searching your organisation's directory…")).color(t.dim).small());
+        let said = if f.organisation && !f.source.starts_with("directory:") {
+            tl!("Searching your organisation's directory…")
+        } else {
+            tl!("Searching the directory…")
+        };
+        ui.label(RichText::new(said).color(t.dim).small());
     }
     if f.consent {
         ui.horizontal_wrapped(|ui| {
@@ -548,7 +582,24 @@ pub(super) fn select_names(ui: &mut Ui, f: &mut NamesForm, t: &Tokens, acts: &mu
             }
         });
     }
+    match f.more {
+        Some(true) => {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(tl!("The directory has more people for this.")).color(t.dim).small());
+                if ui.link(RichText::new(tl!("Show all")).small()).clicked() {
+                    acts.push(Action::Run("contact.searchDirectory", json!({"query": f.query.trim(), "source": f.source, "all": true})));
+                    f.stale = true;
+                }
+            });
+        }
+        Some(false) => {
+            let said = tl!("The directory has more people than can be shown: type more of the name.");
+            ui.add(egui::Label::new(RichText::new(said).color(t.dim).small()).wrap());
+        }
+        None => {}
+    }
     for e in f.directory_errors.iter().take(3) {
+        let e = whose(e);
         ui.add(egui::Label::new(RichText::new(tf!("The directory couldn't be searched: {error}", error = e)).color(t.warn).small()).wrap());
     }
     ui.add_space(8.0);
@@ -601,6 +652,19 @@ pub(super) fn select_names(ui: &mut Ui, f: &mut NamesForm, t: &Tokens, acts: &mu
         return true;
     }
     !cancel
+}
+
+/// Whose directory couldn't be searched, then why, which may be MailCraft's own words: after
+/// the name of one of its other servers, when it's that one.
+fn whose(e: &str) -> String {
+    let translated = |why: &str| {
+        let shown = crate::i18n::error(why);
+        match why.split_once(": ") {
+            Some((server, why)) if shown.split_once(": ").is_some_and(|(s, _)| s == server) => format!("{server}: {}", crate::i18n::error(why)),
+            _ => shown,
+        }
+    };
+    e.split_once(": ").map_or_else(|| e.to_string(), |(who, why)| format!("{who}: {}", translated(why)))
 }
 
 /// The people picked to open the calendars of or put in a group (issue #210): each a chip with

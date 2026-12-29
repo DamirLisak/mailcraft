@@ -3,6 +3,7 @@
 
 use super::*;
 
+pub(super) mod feeds;
 pub(super) mod threads;
 #[cfg(test)]
 pub(super) use threads::NO_THREADS;
@@ -35,6 +36,11 @@ impl Pool {
         match job {
             Job::FetchUrl { url } => self.fetch_url(url),
             Job::FetchIcon { id, site, moves, url, max } => self.fetch_icon(id, site, moves, url, max),
+            Job::FetchFeed { account, feed, etag, modified, asked } => self.fetch_feed(feeds::Asked { account, feed, etag, modified, asked }),
+            Job::FeedPassword { feed, password, remember } => self.keep_feed_password(&feed, password, remember),
+            Job::FetchFeedFile { download, feed, url, path } => self.fetch_feed_file(download, feed, url, path),
+            Job::StopFeedFile { download } => self.stop_feed_file(download),
+            Job::FetchIcon { id, site, moves, url, max } => self.fetch_icon(id, site, moves, url, max),
             Job::FetchCalendar { account, calendar, url, etag, modified } => self.fetch_calendar(account, calendar, url, etag, modified),
             Job::StopSearch => self.search.store(0, Ordering::Relaxed),
             Job::Index { account, folders } => self.indexer.ask(&self.store, &self.sink, account, folders),
@@ -44,6 +50,9 @@ impl Pool {
             Job::AllowDirectory { account } => self.allow_directory(account),
             Job::Discover { email, rules } => self.discover(email, rules),
             Job::CheckAccount { check, account, password, smtp_password } => self.check_account(check, account, password, smtp_password),
+            Job::SearchLdap { directory, query, all } => self.search_ldap(directory, query, all),
+            Job::CheckLdap { check, directory, password } => self.check_ldap(check, directory, password),
+            Job::LdapPassword { directory, password, remember } => self.keep_ldap_password(&directory, password, remember),
             Job::FindProviderServers { account, email, host, names, rules } => self.find_provider_servers(account, email, host, names, rules),
             Job::ImportPst { account, path, resume } => self.import_pst(account, path, resume),
             Job::RereadDataFile { account, path } => self.reread_data_file(account, path),
@@ -56,6 +65,12 @@ impl Pool {
             Job::CancelCompact { account } => self.cancel_compact(&account),
             // The desktop keeps keys in the system's keychain: nothing to keep unlocked.
             Job::KeepUnlocked { .. } => {}
+            Job::FindHeldKeys { module, pin, sign_in } => {
+                if let Some(pin) = &pin {
+                    self.pin_typed(pin);
+                }
+                self.smime(Job::FindHeldKeys { module, pin, sign_in });
+            }
             j @ (Job::ImportIdentity { .. }
             | Job::ForgetIdentity { .. }
             | Job::ForgetOlderIdentity { .. }
@@ -63,20 +78,26 @@ impl Pool {
             | Job::Protect { .. }
             | Job::Decrypt { .. }
             | Job::CheckRevocation { .. }
-            | Job::FindHeldKeys { .. }
             | Job::UseHeldKey { .. }) => self.smime(j),
             Job::Pgp { account, work } => self.pgp(account, work),
+            // Not encrypted: not saved (said as its save), never filed as it is.
             Job::SealDraft { account, raw, folder, replaces, keep } => {
-                let raw = self.seal(&account, raw.0);
-                let account = account.id;
-                self.submit(if keep { Job::KeepDraft { account, raw, folder, replaces } } else { Job::SaveDraft { account, raw, folder, replaces } });
+                if let Some(raw) = self.seal(&account, raw.0, keep) {
+                    let account = account.id;
+                    self.submit(if keep {
+                        Job::KeepDraft { account, raw, folder, replaces }
+                    } else {
+                        Job::SaveDraft { account, raw, folder, replaces }
+                    });
+                }
             }
             Job::ExportPst { account, path, name, follow_up } => self.export_pst(account, path, name, follow_up),
             Job::ArchivePst { account, path, folders, only, before, follow_up } => {
                 self.archive_pst(account, path, crate::pst_export::Pick { folders, only, before }, follow_up)
             }
-            Job::SetSync { messages, offline } => self.set_sync(messages, offline),
+            Job::SetSync { messages, offline, offline_mb } => self.set_sync(messages, offline, offline_mb),
             Job::WorkOffline { on } => self.work_offline(on),
+            Job::Categories { list } => *self.categories.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = list,
             Job::CancelTransfers { account } => self.cancel_transfers(&account),
             Job::Start { account, password } if self.offline => self.start_when_online(account, password),
             // Looking only when asked (issue #104): not signed in until something is (one set so
@@ -100,13 +121,19 @@ impl Pool {
             }
             // On this thread, before the start with the password it's for (issue #260).
             Job::Remember { account, on } => self.creds.remember(&account, on),
-            Job::Remove { account } => self.remove_account(&account),
+            Job::Remove { account } => self.remove_account(&account, false),
+            Job::StartOver { account } => self.remove_account(&account, true),
             // Closing with a message written: on disk before the app goes (the worker may be busy
             // or about to stop); filed on the server at the next connection, as offline drafts.
+            // Said done either way, so the window knows (found in review: not kept, it closed
+            // whatever, and the draft was lost; kept, a copy of it as it was stayed).
             Job::KeepDraft { account, raw, folder, replaces } => {
-                if let Err(e) = keep_draft(&self.store, &account, &folder, replaces, raw, true, &self.order) {
+                let message_id = mailcraft_mime::written_message_id(&raw);
+                let error = keep_draft(&self.store, &account, &folder, replaces, raw, true, &self.order).err().map(|e| e.to_string());
+                if let Some(e) = &error {
                     log::warn!("{account}: the draft couldn't be kept: {e}");
                 }
+                self.sink.emit(Event::DraftKept { account, message_id, error });
             }
             // Persisted on the pool's thread for changes, not the account's: it may be minutes
             // into a full sync, and waiting meant the cache could be overwritten by a folder
@@ -162,7 +189,7 @@ impl Pool {
                 }
             }
             // Onto a server that isn't connected: none goes, and each says so.
-            Job::FileCopies { account, folder, mail, moved } if mail_offline => {
+            Job::FileCopies { account, folder, mail, moved, .. } if mail_offline => {
                 let failed = mail.into_iter().map(|(k, _)| (k, OFFLINE.to_string())).collect();
                 self.sink.emit(Event::CopiesFiled { account, folder, done: Vec::new(), failed, moved });
             }
@@ -221,6 +248,10 @@ impl Pool {
             Job::FindRooms { account } if !running => {
                 self.sink.emit(Event::Rooms { account, rooms: Vec::new(), error: Some(OFFLINE.into()) });
             }
+            // Its state asks for the sign-in: "not connected" beside it, as its Inbox opened at
+            // each start, said nothing more (issue #549).
+            Job::SyncAll { .. } | Job::SyncFolder { .. } | Job::FlushOutbox { .. } | Job::MoreMail { .. }
+                if !running && self.unsigned.contains(job.account()) => {}
             job => return Some(job),
         }
         None
@@ -275,6 +306,12 @@ impl Pool {
             self.sink.emit(Event::Notice { account: id, message: "the account is not connected".into() });
             return;
         };
+        // Mail put in a folder comes after the changes to folders before it (#583).
+        if matches!(job, Job::FileCopies { .. } | Job::FileMessages { .. }) && self.records_edits(&id) {
+            let to = h.tx.clone();
+            self.edits.after(&self.store, &self.sink, job, to);
+            return;
+        }
         // A message opened while the main connection syncs a folder, or the calendars, doesn't
         // wait for that to end (issue #24).
         let opened = matches!(job, Job::FetchBody { .. }) && h.busy.load(Ordering::Relaxed) && self.configs.get(&id).is_some_and(|c| c.pop.is_none());
@@ -290,18 +327,25 @@ impl Pool {
         };
         if let Err(mpsc::SendError(unsent)) = h.tx.send(job) {
             // Mail that was to be copied there is answered for: none went.
-            if let Job::FileCopies { account, folder, mail, moved } = unsent {
-                let failed = mail.into_iter().map(|(k, _)| (k, "the account's connection stopped".to_string())).collect();
-                self.sink.emit(Event::CopiesFiled { account, folder, done: Vec::new(), failed, moved });
+            match unsent {
+                Job::FileCopies { account, folder, mail, moved, .. } => {
+                    let failed = mail.into_iter().map(|(k, _)| (k, "the account's connection stopped".to_string())).collect();
+                    self.sink.emit(Event::CopiesFiled { account, folder, done: Vec::new(), failed, moved });
+                }
+                // Mail waits in the Outbox.
+                Job::Send { account, id, raw, from, recipients, sent_folder } => {
+                    self.queue_offline_send(account, id, raw, from, recipients, sent_folder);
+                }
+                _ => {}
             }
             self.sink.emit(Event::Notice { account: id, message: "the account's connection stopped; restart it from the account menu".into() });
         }
     }
 
     /// New sync settings, from Options: connected accounts start again with them (a rare change).
-    fn set_sync(&mut self, messages: u32, offline: u32) {
-        let opts = SyncOptions { window: if messages == 0 { usize::MAX } else { messages as usize }, prefetch: offline as usize, ..self.opts };
-        if opts.window != self.opts.window || opts.prefetch != self.opts.prefetch {
+    fn set_sync(&mut self, messages: u32, offline: u32, offline_mb: u32) {
+        let opts = SyncOptions { window: if messages == 0 { usize::MAX } else { messages as usize }, ..self.opts }.with_offline(offline, offline_mb);
+        if opts.window != self.opts.window || opts.prefetch != self.opts.prefetch || opts.prefetch_max_bytes != self.opts.prefetch_max_bytes {
             self.opts = opts;
             let running: Vec<AccountConfig> = self.workers.keys().filter_map(|id| self.configs.get(id).cloned()).collect();
             for c in running {
@@ -314,6 +358,8 @@ impl Pool {
     fn work_offline(&mut self, on: bool) {
         self.offline = on;
         if on {
+            self.ldap.close();
+            self.drop_waiting_feeds();
             let ids: Vec<String> = self.workers.keys().cloned().collect();
             for id in ids {
                 self.stop(&id);
@@ -364,22 +410,34 @@ impl Pool {
     }
 
     /// An account removed: its threads stopped, its index and any import into it dropped, and
-    /// everything it kept in the keychain forgotten.
-    fn remove_account(&mut self, account: &str) {
+    /// everything it kept in the keychain forgotten: but its certificates' and OpenPGP keys'
+    /// secret parts, which nothing else keeps, when it starts again under the same id
+    /// (`starts_over`; moved to Microsoft Graph, they were deleted with the old account).
+    fn remove_account(&mut self, account: &str, starts_over: bool) {
+        let was = self.over(account);
         self.forget_saves(account);
         self.stop(account);
         self.indexer.stop(account);
         // An import into it is thrown away, its data file with it.
         self.stop_import(account, mailcraft_model::job::StopHow::Discard);
-        if let Some(c) = self.configs.remove(account) {
-            self.creds.delete(&c);
-            self.creds.delete_smtp(&c);
-            // Its certificates' keys and its calendar server's password go with it.
-            smime::forget_all(self.creds.as_ref(), &c);
-            pgp::forget_all(self.creds.as_ref(), &c);
-            self.creds.delete_secret(&c, DAV_SECRET);
-            self.creds.delete_secret(&c, DIRECTORY_SECRET);
+        if !starts_over {
+            self.removed.add(account);
         }
+        // One that never started (its sign-in not finished) is known by its id alone, which its
+        // secrets are kept by: left there, the next account given it would have its keys.
+        let c = self.configs.remove(account).unwrap_or_else(|| AccountConfig { id: account.to_string(), ..Default::default() });
+        let creds = self.creds.clone();
+        self.forget_after(account, was, move || {
+            creds.delete(&c);
+            creds.delete_smtp(&c);
+            // Its certificates' keys and its calendar server's password go with it.
+            if !starts_over {
+                smime::forget_all(creds.as_ref(), &c);
+                pgp::forget_all(creds.as_ref(), &c);
+            }
+            creds.delete_secret(&c, DAV_SECRET);
+            creds.delete_secret(&c, DIRECTORY_SECRET);
+        });
     }
 
     /// A calendar-only account (issue #61): its thread syncs calendars and contacts, and has no

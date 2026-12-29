@@ -40,7 +40,7 @@ Some commands have no key of MailCraft's, and are there for yours:
 | `list.nextUnread`, `list.prevUnread` | The next unread message down or up the list, going round at its end. With `{"folders": true}`, on to the next folder with unread mail once the list has none. |
 | `folderPane.next`, `folderPane.prev` | Opens the next or previous folder the folder pane shows. |
 | `folderPane.toggle` | Collapses or expands the folder open. |
-| `reading.scrollDown`, `reading.scrollUp` | Scrolls the message in the reading pane a few lines; with `{"page": true}`, a page. |
+| `reading.scrollDown`, `reading.scrollUp` | Scrolls the message in the reading pane a few lines; with `{"page": true}`, a page. Clicked into, the message scrolls with the arrows, **Page Up**, **Page Down**, **Home** and **End** too, without keys of your own. A message in a window of its own scrolls by all of these. |
 | `help.keys` | Shows the list of keys. |
 
 Every key the file doesn't name keeps MailCraft's shortcut. As MailCraft's own, a single key
@@ -50,7 +50,9 @@ what they are.
 MailCraft asks before what it can't undo, so a key never runs those commands: removing an
 account, deleting a contact, emptying or deleting a folder, or deleting mail for good (a
 `"permanent"` param). A key bound to `mail.delete` asks first in Deleted Items, as the Delete
-key does.
+key does. Shift+Delete, the one key that deletes for good from any folder, asks first too
+(**Ask before deleting for good**, in **File › Options › Mail**); naming `mail.delete` in the file
+takes it away with Delete, unless `Shift+Delete` is among its keys.
 
 A file MailCraft can't read leaves its own shortcuts as they are, and says why. An entry it can't
 use (a command id it doesn't have, a key it doesn't know) is left out: MailCraft says which, and

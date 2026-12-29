@@ -205,7 +205,7 @@ impl Session {
         let state = ImportState { file: file_name(path), path: path.to_string(), live: true, rereading: true, ..ImportState::default() };
         self.importing.running.insert(account.to_string(), state);
         if let Some(a) = self.account_mut(account) {
-            a.status = SyncStatus::Syncing { folder: String::new() };
+            a.status = SyncStatus::Syncing { folder: String::new(), progress: None, waiting: Vec::new() };
         }
         self.jobs.push(Job::RereadDataFile { account: account.to_string(), path: path.to_string() });
     }
@@ -238,7 +238,8 @@ impl Session {
                     self.save_imports();
                 }
                 self.load_imported_pim(account);
-                self.notice(format!("{name}: {messages} new messages read in"), false);
+                let new = if messages == 1 { "1 new message".to_string() } else { format!("{messages} new messages") };
+                self.notice(format!("{name}: {new} read in"), false);
             }
         }
     }

@@ -3,6 +3,7 @@
 use crate::*;
 
 mod close_window;
+mod deleting;
 mod edit_menu;
 pub(crate) mod keymap;
 mod panes;
@@ -22,6 +23,9 @@ struct Keyboard {
     text_selected: bool,
     /// A message's text had the keyboard last frame.
     text_keys: bool,
+    /// A message had the keys that scroll it last frame; whether in a window of its own drawn in
+    /// this one (the browser's).
+    scrolls: Option<bool>,
 }
 
 impl MailApp {
@@ -29,6 +33,7 @@ impl MailApp {
         close_on_cmd_w(ctx);
         // A message's text had the keyboard last frame (it says so again while it keeps it).
         let text_keys = std::mem::take(&mut self.ui.text_selection.keys);
+        let scrolls = self.ui.text_selection.scrolls.take();
         if self.ui.backstage.is_none() {
             self.ui.backstage_typing = false;
         }
@@ -40,7 +45,7 @@ impl MailApp {
         self.attachments_let_go(ctx);
         // Text selected in a message (its body, headers): Ctrl+A and Ctrl+C are the text's.
         let text_selected = ctx.plugin_opt::<egui::text_selection::LabelSelectionState>().is_some_and(|p| p.lock().has_selection());
-        let keyboard = Keyboard { typing, text_selected, text_keys };
+        let keyboard = Keyboard { typing, text_selected, text_keys, scrolls };
         let reg = self.session.registry();
         let now = ctx.input(|i| i.time);
         let keymap = &self.ui.keymap;
@@ -172,7 +177,7 @@ impl MailApp {
     /// Whether a key is kept by where the keyboard is (a text box, the message being written,
     /// the attachments, a message's text) or done here (Ctrl+E, Esc): not a command's then.
     fn key_taken(&mut self, ctx: &egui::Context, key: Key, m: egui::Modifiers, combo: &str, keyboard: Keyboard) -> bool {
-        let Keyboard { typing, text_selected, text_keys } = keyboard;
+        let Keyboard { typing, text_selected, text_keys, scrolls } = keyboard;
         // From pane to pane, wherever the keyboard is (a text box too, as in Outlook).
         if matches!(combo, "F6" | "Shift+F6") {
             self.next_pane(ctx, combo == "Shift+F6");
@@ -187,7 +192,7 @@ impl MailApp {
         // window's; Ctrl+Shift+B opens the address book from any of its boxes.
         if typing && let Some(c) = self.session.compose.as_ref().filter(|c| compose_inline(c, ctx)) {
             if combo == "Mod+Shift+B" {
-                self.ui.dialog = Some(Dialog::select_names(c, crate::dialogs::Recipients::To));
+                self.open_over_this(Dialog::select_names(c, crate::dialogs::Recipients::To));
             }
             if !matches!(combo, "Mod+S" | "Mod+Enter") {
                 return true;
@@ -209,7 +214,8 @@ impl MailApp {
             if subject_box {
                 return true;
             }
-            if self.session.search.is_some() {
+            // (The mail's, not what a window of the calendar's own has.)
+            if self.session.search.is_some() && self.session.module == Module::Mail {
                 self.ui.search_text.clear();
                 self.run("search.clear", json!({}));
             }
@@ -230,12 +236,14 @@ impl MailApp {
         }
         // Text selected in a message, its text clicked into, or its attachments: Left and Right
         // there aren't the list's, which would fold the message's group and put it away.
-        if matches!(combo, "Left" | "Right") && (text_selected || text_keys || self.ui.attachments_active) {
+        if matches!(combo, "Left" | "Right") && (text_selected || text_keys || scrolls.is_some() || self.ui.attachments_active) {
             return true;
         }
         // Clicked into a message's text: Ctrl+A, the copy and Shift with the arrows, Home
-        // and End (Ctrl too) select in it, not in the message list.
-        text_keys && text_key(combo)
+        // and End (Ctrl too) select in it, not in the message list. Clicked into anywhere, the arrows,
+        // the page keys, Home and End alone scroll it (issue #559), where they opened another message.
+        let scrolled = |window| crate::reading::text_selection::scrolling::takes(&self.ui.keymap, combo, window);
+        (text_keys && text_key(combo)) || scrolls.is_some_and(scrolled)
     }
 
     /// The commands whose shortcut is done otherwise, or not here: whether `id`'s was (and so
@@ -256,15 +264,20 @@ impl MailApp {
             });
             let here = self.session.module == Module::Mail && !self.ui.search_focused && self.ui.dialog.is_none() && in_it;
             let Some(c) = self.session.compose.as_ref().filter(|c| here && !c.sending && compose_inline(c, ctx)) else { return true };
+            // An AI agent's, untouched: never sent by a key alone.
+            if self.session.agents_own(c) {
+                self.open_over_this(Dialog::CtrlEnter { remember: false, agents: true });
+                return true;
+            }
             // Ctrl+Enter asks first, or does nothing, as set (issue #115); Alt+S sends as ever.
             if combo == "Mod+Enter" && self.session.prefs.ctrl_enter != mailcraft_engine::CtrlEnter::Send {
                 if self.session.prefs.ctrl_enter == mailcraft_engine::CtrlEnter::Ask {
-                    self.ui.dialog = Some(Dialog::CtrlEnter { remember: false });
+                    self.open_over_this(Dialog::CtrlEnter { remember: false, agents: false });
                 }
                 return true;
             }
             if c.subject.trim().is_empty() && self.session.compose_send_block().is_none() {
-                self.ui.dialog = Some(Dialog::EmptySubject);
+                self.open_over_this(Dialog::EmptySubject);
                 return true;
             }
         }
@@ -288,54 +301,22 @@ impl MailApp {
         if moves_focus(id) && ctx.memory(|m| m.focused()).is_some_and(|f| Some(f) != self.ui.row_keyboard) {
             return true;
         }
-        if id == "mail.delete" && self.ask_before_deleting() {
-            return true;
+        if id == "mail.delete" {
+            // Shift+Delete: for good, from any folder, as in Outlook (issue #495). Another key of
+            // the user's own deletes as Delete does.
+            if combo == "Shift+Delete" {
+                self.delete_for_good(None);
+                return true;
+            }
+            if self.ask_before_deleting() {
+                return true;
+            }
         }
         if id == "mail.move" {
-            self.ui.dialog = Some(Dialog::move_to());
+            self.open_over_this(Dialog::move_to());
             return true;
         }
         false
-    }
-
-    /// Deleting from Deleted Items is for good: asked first, wherever it's asked from (a row's
-    /// bin, the menu, the ribbon, Delete, a message's own window and the reading pane's button).
-    /// Whether it was asked (and the delete waits for the answer).
-    pub(crate) fn ask_before_deleting(&mut self) -> bool {
-        if !self.needs_delete_confirm() {
-            return false;
-        }
-        self.ui.dialog = Some(Dialog::ConfirmDelete { count: self.session.with_conversations(&self.session.selection).len(), one: None });
-        true
-    }
-
-    /// A row's own Delete button (`list.rowAction` with `p`) on a message in Deleted Items: asked
-    /// first too (it was deleted for good unasked). Whether it was asked.
-    pub(crate) fn ask_before_row_delete(&mut self, p: &serde_json::Value) -> bool {
-        let key = p.get("key").and_then(serde_json::Value::as_str).and_then(MessageKey::from_id);
-        let Some(key) = key.filter(|k| p.get("action").and_then(serde_json::Value::as_str) == Some("delete") && self.in_deleted_items(k)) else {
-            return false;
-        };
-        if !self.session.prefs.confirm_permanent_delete {
-            return false;
-        }
-        let count = self.session.with_conversations(std::slice::from_ref(&key)).len();
-        self.ui.dialog = Some(Dialog::ConfirmDelete { count, one: Some(key) });
-        true
-    }
-
-    /// Deleting from Deleted Items is permanent: ask first.
-    pub fn needs_delete_confirm(&self) -> bool {
-        self.session.prefs.confirm_permanent_delete
-            && !self.session.selection.is_empty()
-            // (One whose message is in the list: a message's own window may show one that isn't.)
-            && self.session.selected_iter().next().is_some()
-            && self.session.selected_iter().all(|m| self.in_deleted_items(&m.key))
-    }
-
-    /// Whether message `k` is in its account's Deleted Items.
-    fn in_deleted_items(&self, k: &MessageKey) -> bool {
-        self.session.account(&k.account).and_then(|a| a.folder(mailcraft_engine::model::FolderRole::Trash)).is_some_and(|t| t.path == k.folder)
     }
 }
 
@@ -462,7 +443,7 @@ fn text_key(combo: &str) -> bool {
 }
 
 /// A shortcut as the registry names it: `Mod+Shift+Down`.
-fn combo_of(key: Key, m: egui::Modifiers) -> String {
+pub(crate) fn combo_of(key: Key, m: egui::Modifiers) -> String {
     let mut combo = String::new();
     if m.command || m.ctrl {
         combo.push_str("Mod+");

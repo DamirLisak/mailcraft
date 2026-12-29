@@ -170,8 +170,12 @@ impl Session {
         let mut keys: Vec<MessageKey> = Vec::new();
         // The message answered, wherever it is (not out of Sent Items, Drafts or the Outbox).
         if let Some(k) = also {
-            let role = self.folder(&k.account, &k.folder).map(|f| f.role);
-            if k.folder != to && !matches!(role, Some(FolderRole::Trash | FolderRole::Sent | FolderRole::Drafts)) && k.folder != OUTBOX {
+            // Nor out of another mailbox (the online archive, a shared one) into the account's,
+            // nor out of a folder not listed now (the archive, left out of a listing refused): it
+            // may be one.
+            let (role, elsewhere) = self.folder(&k.account, &k.folder).map_or((None, true), |f| (Some(f.look()), f.mailbox.is_some()));
+            if k.folder != to && !elsewhere && !matches!(role, Some(FolderRole::Trash | FolderRole::Sent | FolderRole::Drafts)) && k.folder != OUTBOX
+            {
                 keys.push(k.clone());
             }
         }
@@ -250,8 +254,9 @@ impl Session {
         if !cal.method.as_deref().is_some_and(|m| methods.iter().any(|x| m.eq_ignore_ascii_case(x))) {
             return false;
         }
-        let parts: Vec<&CalEvent> = cal.events.iter().filter(|e| e.uid == uid).collect();
-        !parts.is_empty()
+        // One about several meetings isn't this one's, whatever it names.
+        let parts = &cal.events;
+        meeting_of(&cal) == Some(uid)
             && only.is_none_or(|only| parts.iter().all(|e| e.recurrence_id.is_some_and(|r| only.contains(&r))))
             && !parts.iter().any(|e| newer_than(e, upto))
     }

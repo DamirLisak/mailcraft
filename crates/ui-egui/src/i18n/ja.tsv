@@ -965,6 +965,7 @@ month	May	5月
 	Remove shared mailbox	共有メールボックスを削除
 	Opened by the server for your access to it	アクセス権があるため、サーバーが開いています
 	Shared mailbox {address}, opened by {email}	共有メールボックス {address} ({email} で開いています)
+	Online archive of {email}	{email} のオンライン アーカイブ
 	The outgoing server has its own user name and password	送信サーバーには独自のユーザー名とパスワードがある
 	Sign in with	サインイン方法
 	NTLM (Secure Password Authentication)	NTLM (セキュリティで保護されたパスワード認証)
@@ -989,7 +990,7 @@ month	May	5月
 	Close anyway	閉じる
 	Edit notes	メモを編集
 	Getting them from the server…	サーバーから取得しています…
-	Messages download when you open them and are held in memory only: nothing is written to this computer. Changes made while offline, mail still waiting to be sent, and calendars, contacts and notes kept only in MailCraft are lost when it closes (you're asked first).	メッセージは開いたときにダウンロードされ、メモリにのみ保持されます。このコンピューターには何も書き込まれません。オフライン中の変更、送信待ちのメール、MailCraft にのみある予定表、連絡先、メモは、終了時に失われます (先に確認されます)。
+	Messages download when you open them and are held in memory only: nothing is written to this computer. Changes made while offline, mail still waiting to be sent, and calendars, contacts, notes and tasks kept only in MailCraft are lost when it closes (you're asked first).	メッセージは開いたときにダウンロードされ、メモリにのみ保持されます。このコンピューターには何も書き込まれません。オフライン中の変更、送信待ちのメール、MailCraft にのみある予定表、連絡先、メモ、タスクは、終了時に失われます (先に確認されます)。
 	Mail older than what's kept here is only on the server.	ここに保存されているより古いメールはサーバーにのみあります。
 	Search the server	サーバーを検索
 	Searching the server…	サーバーを検索しています…
@@ -1102,6 +1103,7 @@ month	May	5月
 	Clear	クリア
 	No results. Try fewer words.	結果がありません。語数を減らしてください。
 	This update wasn't sent by the meeting's organizer, so it can't change your calendar.	この更新は会議の開催者から送られたものではないため、予定表を変更できません。
+	You don't organize this meeting, so this message can't change your calendar.	この会議の開催者ではないため、このメッセージで予定表を変更することはできません。
 	This answer wasn't sent by the guest it's from, so it can't be recorded.	この回答は本人の出席者から送られたものではないため、反映できません。
 	This invitation is out of date: your calendar has a newer version.	この招待は古くなっています。予定表にはより新しい版があります。
 	Left out because they couldn't be read: {n}	読み取れなかったため除外: {n}
@@ -1775,6 +1777,11 @@ count	occurrences	回
 	Downloading: {n} of {total} ({done} of {all})	ダウンロード中: {n}/{total} ({done}/{all})
 	Downloading: {n} of {total}	ダウンロード中: {n}/{total}
 	Updating {folder} ({n} of {total})	{folder} を更新しています ({n}/{total})
+	Updating {folder}: {listed} of {total} listed, {done} of {all} downloaded	{folder} を更新しています: 一覧 {listed}/{total}、ダウンロード {done}/{all}
+	Updating {folder}: {listed} of {total} listed	{folder} を更新しています: 一覧 {listed}/{total}
+	Updating {folder}: {done} of {all} downloaded	{folder} を更新しています: ダウンロード {done}/{all}
+	Waiting: {folders}	待機中: {folders}
+	Waiting: {folders} and {n} more	待機中: {folders} ほか {n} 個
 	Checking for new mail…	新着メールを確認しています…
 	{account}: sending	{account}: 送信
 	{account}: receiving	{account}: 受信
@@ -2035,13 +2042,9 @@ count	occurrences	回
 	What AI agents did	AI エージェントが行ったこと
 	{n} more waiting	ほかに {n} 件待機中
 	Looked, changed nothing	参照のみ（変更なし）
-	Ran	実行しました
 	You didn't allow it	許可しませんでした
 	Didn't run: {why}	実行されませんでした: {why}
 	Let AI agents ask to run commands	AI エージェントにコマンドの実行を求めることを許可
-	Sending, moving, answering an invitation… each asked about here first, unless you always allow it. Off, agents only read.	送信、移動、招待への返答… いずれもまずここで確認します（常に許可したものを除く）。オフにすると、エージェントは読むだけです。
-	Always allow every command	すべてのコマンドを常に許可
-	Still asked about first: sending to other people, accounts and security, the web, saving files, and deleting for good.	引き続きまず確認します: 他の人への送信、アカウントとセキュリティ、Web、ファイルの保存、完全な削除。
 	Accounts AI agents read	AI エージェントが読むアカウント
 	One turned off is left out of all they read, and they can't take pictures of the window	オフにしたアカウントは読む対象から外れ、ウィンドウの画像も撮れません
 	… and {n} more characters	… ほか {n} 文字
@@ -2236,6 +2239,9 @@ count	occurrences	回
 	{n} seconds after it's shown	表示から {n} 秒後
 	Messages kept from each folder	フォルダーごとに保持するメッセージ
 	Messages downloaded in full to read offline	オフラインで読むために全体をダウンロードするメッセージ
+	Size limit for messages downloaded ahead	事前にダウンロードするメッセージのサイズ上限
+	Larger messages are downloaded when opened.	これより大きいメッセージは開いたときにダウンロードされます。
+	No limit	上限なし
 	Keep messages light in the dark theme	ダーク テーマでもメッセージを明るく表示
 	Top bar in the panes' colours	上部バーをウィンドウの各部と同じ色に
 	Use a certificate on this computer	このコンピューターの証明書を使う
@@ -2706,3 +2712,480 @@ count	occurrences	回
 	Work time	勤務時間
 	Write to a mailto: link	mailto: リンクからメールを作成
 	Your details for your organisation's signature	組織の署名に使うあなたの情報
+	It's kept on this computer if you save it, and in Drafts only encrypted.	保存すると、このコンピューターに保管され、下書きには暗号化された状態でのみ保管されます。
+	{n} messages are being written. They're kept in Drafts if you save them; those to be encrypted on this computer, and in Drafts only encrypted.	{n} 件のメッセージを作成中です。保存すると下書きに保管されます。暗号化するものはこのコンピューターに保管され、下書きには暗号化された状態でのみ保管されます。
+	The message is kept in Drafts, encrypted, if you save it.	保存すると、メッセージは暗号化されて下書きに保管されます。
+	The draft couldn't be encrypted, so it isn't saved on the server: it's kept on this computer, and the message stays open until its certificate or key can be used. A copy saved there before, or on its way, stays as it was.	下書きを暗号化できなかったため、サーバーには保存されません。このコンピューターに保管され、証明書または鍵が使えるようになるまでメッセージは開いたままです。以前にサーバーに保存されたコピーや送信中のコピーはそのまま残ります。
+	This account has no certificate or OpenPGP key to encrypt the draft with, so it isn't saved on the server: it's kept on this computer. Set one up in File › Info › Security, or turn encryption off for this message. A copy saved there before, or on its way, stays as it was.	このアカウントには下書きを暗号化する証明書も OpenPGP 鍵もないため、サーバーには保存されません。このコンピューターに保管されます。ファイル › 情報 › セキュリティ で設定するか、このメッセージの暗号化をオフにしてください。以前にサーバーに保存されたコピーや送信中のコピーはそのまま残ります。
+	With no certificate or key to encrypt it with, it isn't saved in Drafts: it's kept on this computer if you save it.	暗号化に使う証明書や鍵がないため、下書きには保存されません。保存すると、このコンピューターに保管されます。
+	The draft couldn't be encrypted, so it isn't saved on the server, and this computer couldn't keep it either. The message stays open: don't close it until it's saved or sent, or encryption is turned off for it.	下書きを暗号化できなかったため、サーバーには保存されません。このコンピューターにも保管できませんでした。メッセージは開いたままです。保存または送信するか、暗号化をオフにするまで閉じないでください。
+	Drafts an earlier version kept unencrypted, still held on this computer and not saved on the server: {n}. MailCraft opens as many as there's room for each time it starts, once those already open are saved, sent or thrown away. One that can't be read stays held.	以前のバージョンが暗号化せずに保管し、まだこのコンピューターに保留され、サーバーに保存されていない下書き: {n} 件。すでに開いているものを保存、送信、または破棄すると、MailCraft は起動するたびに空きの分だけ開きます。読み取れないものは保留されたままです。
+	This account's certificate or OpenPGP key is still being set up, so the draft isn't saved on the server yet: it's kept on this computer. Save it again once it's ready. A copy saved there before, or on its way, stays as it was.	このアカウントの証明書または OpenPGP 鍵はまだ設定中のため、下書きはまだサーバーに保存されません。このコンピューターに保管されます。準備ができたらもう一度保存してください。以前にサーバーに保存されたコピーや送信中のコピーはそのまま残ります。
+	From: {who}	差出人: {who}
+	Bcc: {names}	BCC: {names}
+	Subject: “{subject}”	件名: 「{subject}」
+	Files: {names}	添付ファイル: {names}
+	{server}, not encrypted	{server}、暗号化なし
+	Incoming server: {server}	受信サーバー: {server}
+	Outgoing server: {server}	送信サーバー: {server}
+	Signs in as: {user}	サインインするユーザー: {user}
+	Replies go to: {who}	返信先: {who}
+	Sent no sooner than {when}	{when} より前には送信されません
+	The message changed after you were asked. This is what Send sends now:	確認を求めた後にメッセージが変更されました。今「送信」で送られるのはこの内容です:
+	Forwards each message to: {who}	各メッセージの転送先: {who}
+	Trusts certificate {fingerprint}	証明書 {fingerprint} を信頼します
+	Outgoing server signs in as: {user}	送信サーバーのサインイン名: {user}
+	Sign-in: {method}	サインイン: {method}
+	Outgoing server's sign-in: {method}	送信サーバーのサインイン: {method}
+	Account's address: {email}	アカウントのアドレス: {email}
+	What it acts on changed after you were asked. This is what it does now:	確認した後で、対象が変わりました。今の内容は次のとおりです:
+	Encrypted and signed	暗号化と署名あり
+	Encrypted, not signed	暗号化あり、署名なし
+	Not encrypted, signed	暗号化なし、署名あり
+	Not encrypted or signed	暗号化も署名もなし
+	every account	すべてのアカウント
+	Rule “{name}”, for {whose}: {what}	ルール「{name}」、対象 {whose}: {what}
+	{rule} (turned off)	{rule} (オフ)
+	In place of every rule here:	ここにあるすべてのルールの代わりに:
+	Rules from {path}	{path} のルール
+	On the mail in the Inbox, and in Sent for rules for mail you send	受信トレイのメール、および送信するメールのルールでは送信済みアイテムのメール
+	On the messages in the list	一覧のメッセージ
+	Rule “{name}”	ルール「{name}」
+	Turned on	オン
+	Turned off	オフ
+	Moved up	上へ移動
+	Moved down	下へ移動
+	Deleted	削除
+	Encryption no longer follows who can receive it	暗号化は受信できる相手に合わせなくなります
+	Changed: {rule}	変更: {rule}
+	New: {rule}	新規: {rule}
+	Removed: {rule}	削除: {rule}
+	Rules as they are: {n}	変更のないルール: {n}
+	Invitation: “{name}”, {when}, from {organizer}	招待: “{name}”、{when}、差出人 {organizer}
+	Attachment: {name}	添付ファイル: {name}
+	Every attachment	すべての添付ファイル
+	File: {path}	ファイル: {path}
+	Folder on this computer: {dir}	このコンピューターのフォルダー: {dir}
+	Folder: {folder}	フォルダー: {folder}
+	For good, not to Deleted Items	完全に (削除済みアイテムには移しません)
+	Was: {rule}	変更前: {rule}
+	Outlook's own copy of these rules is removed, with its rules that are turned off or run only on its computer	Outlook が持つこれらのルールのコピーは削除されます。オフのルールや、そのコンピューターでのみ実行されるルールも含みます
+	The order of the rules changes	ルールの順序が変わります
+	OpenPGP key for {addresses}	{addresses} の OpenPGP キー
+	And {count} more	ほか {count} 件
+	Whole conversations, every message in each	会話全体 (各会話のすべてのメッセージ)
+	Actions: {actions}	操作: {actions}
+	Name: {name}	名前: {name}
+	Calendar server: {url}	カレンダー サーバー: {url}
+	Contacts server: {url}	連絡先サーバー: {url}
+	The account's mail password goes to them	アカウントのメール パスワードがそこへ送られます
+	Address: {address}	アドレス: {address}
+	Signature: {name}	署名: {name}
+	Text: {text}	テキスト: {text}
+	HTML: {code}	HTML: {code}
+	{name}: {value}	{name}: {value}
+	Mail is deleted from the POP server once it's downloaded	メールはダウンロード後に POP サーバーから削除されます
+	Mail is deleted from the POP server {days} days after it's downloaded	メールはダウンロードの {days} 日後に POP サーバーから削除されます
+	A copy of mail stays on the POP server	メールのコピーは POP サーバーに残ります
+	Mail deleted here for good is deleted from the POP server	ここで完全に削除したメールは POP サーバーからも削除されます
+	Root folder: {folder}	ルート フォルダー: {folder}
+	Keeps none of its mail on this computer	メールをこのコンピューターに保存しません
+	Keeps its mail on this computer	メールをこのコンピューターに保存します
+	The password it has goes to {server}	保存されているパスワードが {server} に送られます
+	The outgoing server's password it has goes to {server}	保存されている送信サーバーのパスワードが {server} に送られます
+	New mail is written from it	新しいメールはこのアドレスから作成されます
+	Automatic replies turned on	自動応答をオンにします
+	Automatic replies turned off	自動応答をオフにします
+	Reply: {text}	応答: {text}
+	Reply to people outside the organization: {text}	組織外のユーザーへの応答: {text}
+	Everyone outside the organization gets one	組織外のすべてのユーザーに送られます
+	Only your contacts outside the organization get one	組織外の連絡先にのみ送られます
+	No one outside the organization gets one	組織外のユーザーには送られません
+	Action: {action}	操作: {action}
+	{rule}; then stop processing more rules	{rule}、その後は他のルールを処理しない
+	Added to each forward's subject: {words}	各転送の件名に追加: {words}
+	Makes {sender} a safe sender: web pictures in their mail load, and their mail stays out of Junk	{sender} を信頼できる差出人にします: そのメールの Web 画像が読み込まれ、そのメールは迷惑メールに入りません
+	Meeting room link: {link}	会議室のリンク: {link}
+	Default meeting room link: {link}	既定の会議室のリンク: {link}
+	Every new meeting with guests gets the default room's link: {link}	ゲストのいる新しい会議にはすべて既定の会議室のリンクが入ります: {link}
+	Online meeting in the invitations: {link}	招待状のオンライン会議: {link}
+	Online meeting in the invitations: {room}, {link}	招待状のオンライン会議: {room}、{link}
+	New messages, replies and forwards from {account} ask for a read receipt	{account} からの新しいメッセージ、返信、転送で開封確認を要求します
+	Photos you attach are sent with where they were taken	添付した写真は撮影場所と一緒に送信されます
+	Links you open reach their tracking first	開いたリンクは先に追跡先に届きます
+	Loads a picture from the web: {link}	Web から画像を読み込みます: {link}
+	Signature on new messages: {name}	新しいメッセージの署名: {name}
+	Signature on replies and forwards: {name}	返信と転送の署名: {name}
+	Saves {email} on the contact “{name}”: it's then treated as someone you write to	{email} を連絡先「{name}」に保存します: 以後、あなたがメールを送る相手として扱われます
+	Asks {domain} and the web for its mail server settings, sending {email}	{domain} と Web にメール サーバーの設定を問い合わせ、{email} を送信します
+	Replaces the template “{title}”	テンプレート「{title}」を置き換えます
+	Before: {text}	変更前: {text}
+	After: {text}	変更後: {text}
+	Contact: “{name}”	連絡先: 「{name}」
+	Contact: “{name}”, {emails}	連絡先: 「{name}」、{emails}
+	Note: “{text}”	メモ: 「{text}」
+	Template: “{title}”	テンプレート: 「{title}」
+	Deleted for good: it can't be undone	完全に削除されます: 元に戻せません
+	Tracking pictures, links that report clicks and hidden text are no longer pointed out	追跡画像、クリックを報告するリンク、隠しテキストは表示されなくなります
+	Sender addresses are never shown in the message list, not even a stranger's	差出人のアドレスはメッセージ一覧に表示されなくなります。知らない相手のものも同様です
+	Mail from outside the organisation is no longer tagged	組織外からのメールにタグが付かなくなります
+	Mail from {domains} is no longer tagged as from outside the organisation	{domains} からのメールに組織外のタグが付かなくなります
+	Messages you're writing are no longer saved in Drafts as you write	作成中のメッセージは、書いている間に下書きに保存されなくなります
+	Thrown away with what you wrote in it: it can't be undone	書いた内容ごと破棄されます。元に戻せません
+	Replaces what you wrote: {text}	書いた内容を置き換えます: {text}
+	With: {text}	置き換え後: {text}
+	Nothing goes in its place	代わりに何も入りません
+	File taken out: {name}	取り除かれるファイル: {name}
+	Not sent: it comes back to be written	送信されません。作成中に戻ります
+	Links to {host} in invitations are shown as ways to join the meeting	招待状の {host} へのリンクが会議への参加方法として表示されます
+	Notes, tasks, events and contacts kept only in MailCraft, held in memory as their accounts are online only: {n}. They're lost if MailCraft closes now: turn off Online only in the account's settings to keep them.	オンラインのみのアカウントのため、メモリにだけ保持されている MailCraft 内のみのメモ、タスク、予定、連絡先: {n}。今 MailCraft を閉じると失われます。保持するには、アカウントの設定で「オンラインのみ」をオフにしてください。
+	The whole series, every occurrence	定期的な予定全体 (すべての回)
+	Quick Step: “{name}”	クイック操作: 「{name}」
+	Search Folder: “{name}”	検索フォルダー: 「{name}」
+	Category: “{name}”	分類項目: 「{name}」
+	Meeting host: {host}	会議のホスト: {host}
+	Shared mailbox: {address}	共有メールボックス: {address}
+	Certificate trusted: {fingerprint}	信頼している証明書: {fingerprint}
+	Messages being written from it go from {address} instead	この差出人で作成中のメッセージは、代わりに {address} から送られます
+	Was: {text}	変更前: {text}
+	Now: {text}	変更後: {text}
+	Sent at once	すぐに送信
+	A read receipt is asked for	開封確認を要求します
+	No read receipt is asked for	開封確認を要求しません
+	Mail is deleted for good with nothing asked first	メールは先に確認されずに完全に削除されます
+	Microsoft's sign-in is asked for permission to read and send other people's mail	Microsoft のサインインで、他の人のメールを読み送信する許可が求められます
+	Goes into your message: {text}	メッセージに入る内容: {text}
+	Messages attached: {names}	添付されるメッセージ: {names}
+	Blocks {sender}: mail from it goes to Junk in every account	{sender} を禁止します: そこからのメールはすべてのアカウントで迷惑メールに移動します
+	Events moved to the server's calendar “{name}”: {n}	サーバーの予定表「{name}」に移動する予定: {n}
+	The server may mail its guests an invitation: {who}	サーバーが招待客に招待メールを送ることがあります: {who}
+	Everything in this account now is deleted: its mail, contacts, calendar, notes and tasks, with what was changed since they came in	このアカウントに今あるものはすべて削除されます: メール、連絡先、予定表、メモ、タスクと、取り込み後の変更
+	Read again from: {path}	もう一度読み込む元: {path}
+	Link: {link}	リンク: {link}
+	Calendar group: “{name}”, {who}	予定表グループ: 「{name}」、{who}
+	Run safe commands without asking	安全なコマンドは確認せずに実行する
+	Each command is asked about here first, but the safe ones you let run without asking. Off, agents only read.	確認なしの実行を許可した安全なコマンドを除き、どのコマンドも先にここで確認します。オフにすると、エージェントは読み取りだけを行います。
+	Reading, searching, moving around, how the window looks, and writing in messages they began. Everything else is always asked about first.	読み取り、検索、画面の移動、ウィンドウの見た目、エージェントが書き始めたメッセージへの入力です。それ以外は必ず先に確認します。
+	Closed, and kept in Drafts	閉じて下書きに残します
+	On or off, the other way from how it is now	オンまたはオフ（現在の逆）
+	Reminder: {name}	リマインダー: {name}
+	Messages moved back to where they were: {count}	元の場所に戻すメッセージ: {count}
+	Flags, categories and read marks put back as they were	フラグ、分類、既読の状態を元に戻します
+	Folder put back: {folder}	元に戻すフォルダー: {folder}
+	Put back in Favorites: {name}	お気に入りに戻す: {name}
+	The message changed after you were asked. Look it over, then try again.	確認の後にメッセージが変更されました。内容を見直してから、もう一度お試しください。
+	An AI agent wrote it, and you haven't changed it.	AI エージェントが書いたもので、あなたは変更していません。
+	Asks the directory of {emails} for the names typed	入力された名前を {emails} のディレクトリに問い合わせます
+	Its guests are told by mail: {who}	招待客にメールで知らせます: {who}
+	The organizer is told by mail: {who}	開催者にメールで知らせます: {who}
+	The messages you chose aren't in the list any more.	選んだメッセージはもう一覧にありません。
+	This rule changed after you opened it: open it again	このルールは開いた後に変更されました。開き直してください
+	This occurrence: “{name}”, {when}	この回: 「{name}」、{when}
+	It was to wait until {when}	{when} まで待つ予定でした
+	Not encrypted any more: there's no certificate or OpenPGP key for {names}	暗号化されなくなります: {names} の証明書も OpenPGP 鍵もありません
+	Not encrypted any more	暗号化されなくなります
+	An AI agent has seen an encrypted message, and this one isn't encrypted	AI エージェントが暗号化されたメッセージを見ました。このメッセージは暗号化されません
+	This message is about more than one meeting, so it can't be answered or change your calendar.	このメッセージは複数の会議に関するものです。返答することも、予定表を変更することもできません。
+	its key came with mail and isn't confirmed	その鍵はメールで届いたもので、確認されていません
+	Its key's fingerprint is {fingerprint}: confirm it once you've compared it with the one its owner gives you.	鍵のフィンガープリントは {fingerprint} です。持ち主から伝えられたものと照合してから確認してください。
+	Confirm key	鍵を確認
+	Their mail brought another key than the one you confirmed, {fingerprint}: it's used only once you confirm it.	このメールは、確認済みの鍵とは別の鍵 {fingerprint} を届けました。確認するまで使われません。
+	Confirm this as {address}'s key	{address} の鍵として確認
+	Their mail brought another key than the one you imported, {fingerprint}: it's used only once you confirm it.	このメールは、インポート済みの鍵とは別の鍵 {fingerprint} を届けました。確認するまで使われません。
+	Checking OpenPGP keys	OpenPGP 鍵を確認しています
+	Importing your OpenPGP key	OpenPGP 鍵をインポートしています
+	Saved. Make or change another, or close.	保存しました。別の署名を作成・変更するか、閉じてください。
+	Every message	すべてのメッセージ
+	Every message: {action}	すべてのメッセージ: {action}
+	Every message you send: {action}	送信するすべてのメッセージ: {action}
+	copy to {folder}	{folder} にコピーする
+	Add to calendar	予定表に追加
+	In this calendar already, changed to what the file says: {n}	この予定表に既にあり、ファイルの内容に変更: {n}
+	In another calendar of this account, moved to this one: {n}	このアカウントの別の予定表にあり、ここへ移動: {n}
+	Also in {calendar}, where they stay: {n}	{calendar} にもあり、そのまま残ります: {n}
+	Tasks in it, added to the account's: {n}	含まれるタスク（アカウントのタスクに追加）: {n}
+	Changed where they were, as they couldn't be moved: {n}	移動できないため元の場所で変更: {n}
+	Choose calendars	予定表を選択
+	Choose calendars…	予定表を選択…
+	Calendars shown	表示する予定表
+	The calendars ticked are listed in Calendar. The others stay as they are on the server, and aren't shown.	オンにした予定表が予定表の一覧に表示されます。それ以外はサーバー上にそのまま残り、表示されません。
+	Left as they are, as the calendar has a later version: {n}	予定表に新しい版があるため変更なし: {n}
+	Ask where an opened calendar file goes	開いた予定表ファイルの追加先を確認する
+	Off, its events go to the default calendar of the account you're in.	オフの場合、予定は現在のアカウントの既定の予定表に追加されます。
+	As many months as fit	収まるだけの月数
+	The meeting changed before your answer could be given: answer its latest invitation	返答を送る前に会議が変更されました。最新の招待に返答してください
+	Rename account…	アカウント名の変更…
+	Rename account	アカウント名の変更
+	The folder pane shows {email} by this name. Left empty, it shows the address.	フォルダー ウィンドウでは {email} がこの名前で表示されます。空欄にするとアドレスが表示されます。
+	Account name	アカウント名
+	Rename…	名前の変更…
+	The folder pane shows its address.	フォルダー ウィンドウにはアドレスが表示されます。
+	The folder pane shows it as {name}.	フォルダー ウィンドウでは {name} と表示されます。
+	Help from your mail service	メール サービスのヘルプ
+	Your settings were damaged and have been reset. The damaged file is kept as {file}	設定が破損していたため、リセットしました。破損したファイルは {file} として残してあります
+	Your settings couldn't be read, so the defaults are used and changes to them won't be saved: {error}	設定を読み取れなかったため、既定の設定を使います。変更は保存されません: {error}
+	Changes to your settings can't be saved: {error}	設定の変更を保存できません: {error}
+	MailCraft's Flatpak can't open {file} where it is. Use Attach file in a message instead.	MailCraft の Flatpak 版では、この場所にある {file} を開けません。代わりにメッセージの [ファイルを添付] を使ってください。
+	{file} is larger than {n} MB, the most that can be opened here	{file} は、ここで開ける上限の {n} MB を超えています
+	Close a message's window when replying or forwarding from it	メッセージのウィンドウから返信または転送したら、そのウィンドウを閉じる
+	In the folder pane	フォルダー ウィンドウ
+	Show the number of unread messages	未読メッセージの数を表示
+	Show the number of all messages	すべてのメッセージの数を表示
+	What the folder pane counts	フォルダー ウィンドウに表示する件数
+	Looking through the Inbox…	受信トレイを調べています…
+	Your browser opens to sign in as {email}.	ブラウザーが開き、{email} としてサインインします。
+	Copy to new event	新しい予定にコピー
+	Add a directory	ディレクトリを追加
+	Add directory…	ディレクトリを追加…
+	An LDAP directory, asked as you search	検索時に問い合わせる LDAP ディレクトリ
+	Asks the directory {name} at {server} for the names typed	入力された名前を {server} のディレクトリ {name} に問い合わせます
+	Change a directory	ディレクトリを変更
+	Check a directory	ディレクトリを確認
+	Directories	ディレクトリ
+	Directory server: {server}	ディレクトリ サーバー: {server}
+	Directory settings	ディレクトリの設定
+	Directory: {name}	ディレクトリ: {name}
+	LDAP directories, such as your organisation's, where people are looked up as you address mail	宛先の入力時に人を検索する、組織などの LDAP ディレクトリ
+	People in it are found as you address mail, beside your contacts. MailCraft only reads it.	宛先を入力すると、連絡先と並んでこのディレクトリの人が見つかります。MailCraft は読み取るだけです。
+	Remove a directory	ディレクトリを削除
+	Remove directory?	ディレクトリを削除しますか?
+	People in “{name}” are no longer found from MailCraft. Nothing changes in the directory itself.	「{name}」の人は MailCraft で見つからなくなります。ディレクトリ自体は何も変わりません。
+	Search base (optional)	検索ベース (省略可)
+	Search base: {base}	検索ベース: {base}
+	Left empty: where the server says people are	空の場合: サーバーが示す人の場所
+	Directory server (LDAP)	ディレクトリ サーバー (LDAP)
+	Without encryption, others on the network can see whom you look up and change what the directory answers.	暗号化しないと、ネットワーク上の他の人が検索した相手を見たり、ディレクトリの応答を変えたりできます。
+	The directory answered, and people were found in it.	ディレクトリが応答し、人が見つかりました。
+	The directory answered, but no one with an email address was found in it.	ディレクトリは応答しましたが、メール アドレスのある人は見つかりませんでした。
+	Searching the directory…	ディレクトリを検索しています…
+	Type a name to search the directory.	名前を入力するとディレクトリを検索します。
+	Test	テスト
+	Shows the agent your directories: their servers, and whom each is signed in to as	エージェントにディレクトリを見せます: そのサーバーと、それぞれにサインインするユーザー
+	Removes the directory, and forgets its password	ディレクトリを削除し、そのパスワードを破棄します
+	not encrypted	暗号化なし
+	not searched: your organisation requires encryption	検索されません: 組織が暗号化を必須にしています
+	The directory doesn't say where its people are: fill in the search base	ディレクトリが人の場所を示していません: 検索ベースを入力してください
+	give the server's name alone, such as ldap.example.org	サーバー名だけを入力してください (例: ldap.example.org)
+	type the directory's password	ディレクトリのパスワードを入力してください
+	Type the user name the directory asks for	ディレクトリが求めるユーザー名を入力してください
+	Give a port from 1 to 65535	1 から 65535 までのポートを指定してください
+	your organisation requires encrypted connections: choose SSL/TLS or STARTTLS	組織が暗号化された接続を必須としています。SSL/TLS または STARTTLS を選択してください
+	there are ten directories already, the most there can be: remove one first	ディレクトリはすでに上限の 10 個あります。先に 1 つ削除してください
+	its password isn't kept on this computer: type it again in File › Options › Mail	パスワードがこのコンピューターに保存されていません。ファイル › オプション › メール で入力し直してください
+	A new password goes to {server}	新しいパスワードが {server} に送られます
+	the user name is too long for its password to be kept	ユーザー名が長すぎるため、パスワードを保存できません
+	Remove directory…	ディレクトリを削除…
+	Port	ポート
+	Add feed	フィードを追加
+	News feeds	ニュース フィード
+	Open web page	Web ページを開く
+	Refresh feeds	フィードを更新
+	Remove feed	フィードを削除
+	Rename feed	フィードの名前を変更
+	Add feed…	フィードを追加…
+	Remove all feeds…	すべてのフィードを削除…
+	Remove all feeds?	すべてのフィードを削除しますか？
+	Remove feed…	フィードを削除…
+	Remove feed?	フィードを削除しますか？
+	Rename feed…	フィードの名前を変更…
+	Open website	Web サイトを開く
+	Copy feed address	フィードのアドレスをコピー
+	The last refresh failed: {error}	前回の更新に失敗しました: {error}
+	Reading the feed…	フィードを読み込んでいます…
+	New items come into a folder of their own, kept on this computer. The feed is read again every hour, or less often if it asks for that.	新しい記事は専用のフォルダーに届き、このコンピューターに保存されます。フィードは 1 時間ごとに、またはフィードの指定に応じてそれより長い間隔で読み込まれます。
+	“{name}” and its items will be removed from MailCraft. This can't be undone.	「{name}」とその記事が MailCraft から削除されます。この操作は元に戻せません。
+	Every feed and its items will be removed from MailCraft. This can't be undone.	すべてのフィードとその記事が MailCraft から削除されます。この操作は元に戻せません。
+	News feed…	ニュース フィード…
+	News feed	ニュース フィード
+	You follow no feed.	購読しているフィードはありません。
+	Feeds you follow: {n}	購読中のフィード: {n}
+	you follow that feed already	そのフィードは既に購読しています
+	the feed is damaged: it can't be read	フィードが破損しているため読み込めません
+	the feed is damaged: only the items before that were read	フィードが破損しています。破損箇所より前の記事だけを読み込みました
+	there's no feed at that address	そのアドレスにフィードはありません
+	the feed's server is busy: MailCraft tries again later	フィードのサーバーが混み合っています。MailCraft は後でもう一度試します
+	RSS feeds	RSS フィード
+	Follow the RSS and Atom feeds of websites: each new article comes into a folder beside your mail, under RSS feeds.	Web サイトの RSS フィードや Atom フィードを購読できます。新しい記事は、メールの横にある [RSS フィード] のフォルダーに届きます。
+	Feed name	フィード名
+	Search filter (optional)	検索フィルター (省略可)
+	Only the people it fits are found	これに当てはまる人だけが見つかります
+	Sign-in	サインイン
+	Signed in with Kerberos, or NTLM where there's none: your password itself is never sent.	Kerberos でサインインします。使えない場合は NTLM を使います。パスワードそのものが送られることはありません。
+	User name and password	ユーザー名とパスワード
+	Windows account	Windows アカウント
+	Enter the password for {file}.	{file} のパスワードを入力してください。
+	File password	ファイルのパスワード
+	Other servers	その他のサーバー
+	The directory is kept on these too. MailCraft asks only those you tick, and signs in to them as it does here.	このディレクトリは次のサーバーにもあります。MailCraft はチェックを入れたサーバーだけに問い合わせ、ここと同じ方法でサインインします。
+	part of it is on other servers, not searched	一部は検索されない別のサーバーにあります
+	not searched until you sign in	サインインするまで検索されません
+	searched	検索されます
+	Sign out	サインアウト
+	Sign in…	サインイン…
+	The directory has more people for this.	ディレクトリにはこの検索に当てはまる人がほかにもいます。
+	The directory has more people than can be shown: type more of the name.	ディレクトリには表示しきれない人数がいます。名前をもう少し入力してください。
+	Search filter: {filter}	検索フィルター: {filter}
+	Other servers it asks and signs in to: {servers}	ほかに問い合わせてサインインするサーバー: {servers}
+	Reads the certificate and its key in {file}, to sign in to a directory with	ディレクトリへのサインインに使うため、{file} の証明書とそのキーを読み取ります
+	Certificate: {name}	証明書: {name}
+	No certificate for signing in was found on this computer.	このコンピューターにサインイン用の証明書が見つかりませんでした。
+	Install the one your organisation or certificate authority gave you, or choose its file.	組織または証明機関から渡された証明書をインストールするか、そのファイルを選択してください。
+	Choose a certificate to sign in with	サインインに使う証明書を選択
+	choose the certificate the directory is signed in to with	ディレクトリへのサインインに使う証明書を選択してください
+	a certificate signs in only over an encrypted connection: choose SSL/TLS or STARTTLS	証明書でのサインインには暗号化された接続が必要です。SSL/TLS または STARTTLS を選択してください
+	type the user name of your Windows account	Windows アカウントのユーザー名を入力してください
+	that certificate isn't one for signing in to servers	その証明書はサーバーへのサインイン用ではありません
+	the search filter is too long	検索フィルターが長すぎます
+	the search filter has too many brackets inside one another	検索フィルターのかっこの入れ子が多すぎます
+	the search filter's brackets don't match	検索フィルターのかっこが対応していません
+	the search filter can't be read: each part of it is like (department=Sales)	検索フィルターを読み取れません。各部分は (department=Sales) のように書きます
+	The directory has no one there: it names another server to ask. Allow that one in the directory's settings, or give it as the server	そこにはだれもいません。ディレクトリは別のサーバーを示しています。ディレクトリの設定でそのサーバーを許可するか、サーバーとして指定してください
+	The certificate {name} is shown to {server}	証明書 {name} が {server} に提示されます
+	Signs out of the directory, and forgets its password	ディレクトリからサインアウトし、そのパスワードを破棄します
+	its certificate's key isn't kept on this computer: choose it again in File › Options › Mail	証明書のキーがこのコンピューターに保存されていません。ファイル › オプション › メール で証明書を選び直してください
+	Address of a feed or a website	フィードまたは Web サイトのアドレス
+	Choose a feed	フィードを選択
+	Choose a feed…	フィードを選択…
+	Download file	ファイルをダウンロード
+	Downloaded {name}	{name} をダウンロードしました
+	Downloading… {done}	ダウンロード中… {done}
+	Downloading… {done} of {total}	ダウンロード中… {done}/{total}
+	Export feeds	フィードのエクスポート
+	Export feeds…	フィードのエクスポート…
+	Feeds added: {n}	追加したフィード: {n}
+	Feeds saved in {file}: {n}	{n} 件のフィードを {file} に保存しました
+	Follow	購読
+	Followed already: {n}	購読済み: {n}
+	Group	グループ
+	Import feeds	フィードのインポート
+	Import feeds…	フィードのインポート…
+	Items of {feed}	{feed} の記事
+	Its feeds stay: they move out of it.	中のフィードは残り、グループの外に移動します。
+	Left out: {n}	除外: {n}
+	Move to group…	グループに移動…
+	New group…	新しいグループ…
+	Remove group…	グループを削除…
+	Remove the group “{name}”?	グループ「{name}」を削除しますか?
+	Rename group…	グループ名を変更…
+	Run it now on the items already here	既にある記事に今すぐ実行する
+	Save the list of your feeds in a file (OPML), to keep it or to follow them in another reader.	フィードの一覧をファイル (OPML) に保存して、保管したり別のリーダーで購読したりできます。
+	Sign in to a feed	フィードにサインイン
+	Stop download	ダウンロードを停止
+	The feeds you follow in another reader, from the file it exports (OPML).	別のリーダーで購読しているフィードを、そのリーダーがエクスポートしたファイル (OPML) から追加します。
+	This feed's address isn't encrypted (http): anyone on the way can read your password.	このフィードのアドレスは暗号化されていません (http)。途中にいる誰でもパスワードを読み取れます。
+	This feed's server asks for a user name and a password.	このフィードのサーバーがユーザー名とパスワードを求めています。
+	This website has several feeds: choose the one to follow.	この Web サイトには複数のフィードがあります。購読するものを選んでください。
+	{site} asks for a user name and a password. They're sent to that server alone.	{site} がユーザー名とパスワードを求めています。送信先はそのサーバーだけです。
+	{site} has several feeds. Which one do you want to follow?	{site} には複数のフィードがあります。どれを購読しますか?
+	New group	新しいグループ
+	Rename group	グループ名を変更
+	that address gives a web page that names no feed: look on it for a link called RSS, Atom or feed	そのアドレスは Web ページで、フィードが示されていません。ページ内で RSS、Atom、フィードという名前のリンクを探してください
+	that address doesn't give a feed	そのアドレスからはフィードを取得できません
+	the feed's server wants a sign-in of a kind MailCraft doesn't have	フィードのサーバーが、MailCraft にない種類のサインインを求めています
+	the feed's address gives a web page now	フィードのアドレスは現在 Web ページになっています
+	the feed's server doesn't let MailCraft read it	フィードのサーバーが MailCraft による読み取りを許可していません
+	the feed couldn't be read	フィードを読み取れませんでした
+	that file isn't a list of feeds (OPML)	そのファイルはフィードの一覧 (OPML) ではありません
+	that file lists no feeds	そのファイルにはフィードがありません
+	the file isn't there any more	ファイルはもうありません
+	the file's server wants a sign-in	ファイルのサーバーがサインインを求めています
+	that can't be a user name for a feed: it's empty, too long, or has a colon in it	フィードのユーザー名として使えません。空か、長すぎるか、コロンが含まれています
+	a password is needed	パスワードが必要です
+	choose which of the site's feeds it is first	先にサイトのどのフィードかを選んでください
+	a file is being downloaded there already	そこには既にファイルをダウンロード中です
+	a group can't be moved into itself	グループをそれ自身の中に移動することはできません
+	the feed's server didn't take the user name and password	フィードのサーバーがユーザー名とパスワードを受け付けませんでした
+	you follow the feeds of that site already	そのサイトのフィードは既に購読しています
+	groups can't go any deeper	グループはこれ以上深くできません
+	no more groups can be made	これ以上グループを作成できません
+	no more feeds can be followed	これ以上フィードを購読できません
+	too many files are being downloaded: wait for one, or stop it	ダウンロード中のファイルが多すぎます。1 つ終わるのを待つか、停止してください
+	the feed's address leads to another server that wants a sign-in: follow the feed by its address there	フィードのアドレスは、サインインが必要な別のサーバーに転送されます。そのサーバーでのアドレスを使ってフィードを購読してください
+	news feeds' items can only be marked read, flagged, pinned, categorized or deleted, and no mail goes among them	フィードの記事でできるのは、既読にする、フラグを付ける、ピン留めする、分類する、削除することだけです。メールをその中に移すことはできません
+	Is from the feed	次のフィードの記事
+	is from the feed “{feed}”	フィード「{feed}」の記事
+	A feed you no longer follow	購読をやめたフィード
+	An address made for you alone, as a paid podcast's, is in it too.	有料ポッドキャストなど、あなた専用に作られたアドレスも含まれます。
+	Its sign-in from the browser goes to {server}	ブラウザーでのサインイン情報が {server} に送られます
+	Ran, you allowed it	実行しました（許可済み）
+	Ran without asking you	確認なしで実行しました
+	Kept for 30 days on this computer, without the text they wrote or read	このコンピューターに30日間保存されます。書いたり読んだりした本文は含まれません
+	Since MailCraft started, {when}	MailCraft の起動以降、{when}
+	{when}, with MailCraft closed	{when}（MailCraft は閉じた状態）
+	Your organisation set this account up for you.	このアカウントは組織によって設定されています。
+	Move to another heading	別の見出しに移動
+	Redo (Ctrl+Y)	やり直し (Ctrl+Y)
+	Ctrl+Z	Ctrl+Z
+	Ctrl+Y	Ctrl+Y
+	On {date}, {name} wrote:	{date}、{name}さんが書きました：
+	One line above the original in replies	返信で元のメッセージの上を1行にする
+	Replies say when the message was sent and who wrote it, in place of From, Sent, To and Subject.	差出人、送信日時、宛先、件名の代わりに、送信日時と書いた人を1行で示します。
+	Mark the original in replies	返信で元のメッセージに印を付ける
+	The original has a line at its left. Press Enter in it to write between its paragraphs.	元のメッセージの左に線が付きます。その中で Enter キーを押すと、段落の間に書き込めます。
+	Turn off reminders	アラームをオフにする
+	Turn on reminders	アラームをオンにする
+	Send a copy of every message to me	すべてのメッセージのコピーを自分に送信する
+	Each message you send also goes to the address it's from, in Bcc	送信する各メッセージは、差出人のアドレスにも BCC で送られます
+	Keep replies with the message they answer	返信を元のメッセージと一緒に保存する
+	A reply to a message in one of your folders goes in that folder, not in Sent Items. Replies to mail in the Inbox stay in Sent Items.	フォルダー内のメッセージへの返信は、送信済みアイテムではなくそのフォルダーに保存されます。受信トレイのメールへの返信は送信済みアイテムに残ります。
+	Save draft as PDF	下書きを PDF として保存
+	Hide empty calendars and contacts on this computer	このコンピューターの空の予定表と連絡先を表示しない
+	An account whose server keeps no calendar or contacts lists its own once something is in them, or if no account keeps them on a server.	サーバーに予定表や連絡先がないアカウントは、中身があるとき、またはどのアカウントもサーバーに保存していないときに、自分のものを表示します。
+	Add an address book…	アドレス帳を追加…
+	Copy to another account…	別のアカウントにコピー…
+	Copy folder to another account	フォルダーを別のアカウントにコピー
+	Stop copying a folder	フォルダーのコピーを中止
+	Copy “{folder}” to	「{folder}」のコピー先
+	Copying {folder} to {account}	{folder} を {account} にコピー中
+	Microsoft 365 shows mail copied there as drafts, in Outlook too.	Microsoft 365 では、コピーしたメールは Outlook でも下書きとして表示されます。
+	The folders in it are copied too, and stay here. Messages already there aren't copied twice.	中のフォルダーもコピーされ、元のものはここに残ります。すでにあるメッセージは重複してコピーされません。
+	Calendar, People, Tasks or Notes in a window	予定表、連絡先、タスク、メモを別ウィンドウで表示
+	“{agent}”, an AI agent, wants to: {command}	AI エージェント「{agent}」の要求: {command}
+	Microsoft didn't give MailCraft access. If its page said Need admin approval, your organisation's administrator has to approve MailCraft first.	Microsoft が MailCraft にアクセスを許可しませんでした。ページに管理者の承認が必要と表示された場合は、先に組織の管理者が MailCraft を承認する必要があります。
+	Sign-in needed	サインインが必要です
+	{email}: the directory can't be searched: {error}	{email}: ディレクトリを検索できません: {error}
+	1 task	1 件のタスク
+	1 note	1 件のメモ
+	Saved 1 attachment in {folder}	1 個の添付ファイルを {folder} に保存しました
+	Kept for 1 day	1 日間保存
+	Kept for 1 day, or until deleted from Deleted Items	1 日間、または [削除済みアイテム] から削除するまで保存
+	1 item in 1 folder	1 個のフォルダーに 1 個のアイテム
+	{items} items in 1 folder	1 個のフォルダーに {items} 個のアイテム
+	1 item in {folders} folders	{folders} 個のフォルダーに 1 個のアイテム
+	1 message in 1 folder ({time})	1 個のフォルダーに 1 件のメッセージ ({time})
+	{messages} messages in 1 folder ({time})	1 個のフォルダーに {messages} 件のメッセージ ({time})
+	1 message in {folders} folders ({time})	{folders} 個のフォルダーに 1 件のメッセージ ({time})
+	1 message couldn't be read	メッセージ 1 件を読み込めませんでした
+	1 message couldn't be put back together	メッセージ 1 件を組み立て直せませんでした
+	1 message couldn't be saved	メッセージ 1 件を保存できませんでした
+	1 folder's list couldn't be saved (its mail is kept, unlisted)	フォルダー 1 個の一覧を保存できませんでした (メールは一覧なしで残っています)
+	1 attachment couldn't be read	添付ファイル 1 個を読み込めませんでした
+	1 attachment was too big to bring in	添付ファイル 1 個は大きすぎて取り込めませんでした
+	1 attachment was only a link to a file elsewhere	添付ファイル 1 個は別の場所のファイルへのリンクだけでした
+	1 attached message couldn't be read	添付されたメッセージ 1 件を読み込めませんでした
+	1 attached message lost some of its files	添付されたメッセージ 1 件で一部のファイルが失われました
+	1 message was attached too deep inside others	メッセージ 1 件は他のメッセージの奥深くに添付されていました
+	1 recipient had no address	宛先 1 件にアドレスがありませんでした
+	1 message text couldn't be converted	メッセージ 1 件の本文を変換できませんでした
+	1 message text was in a character set MailCraft can't read	メッセージ 1 件の本文は MailCraft が読めない文字セットでした
+	1 folder couldn't be read	フォルダー 1 個を読み込めませんでした
+	1 folder was nested too deep	フォルダー 1 個は階層が深すぎました
+	1 folder of a kind MailCraft has no place for	MailCraft に置き場所のない種類のフォルダー 1 個
+	1 item in such a folder	それらのフォルダー内のアイテム 1 件
+	1 contact, calendar item, task or note couldn't be read	連絡先、予定、タスク、メモ 1 件を読み込めませんでした
+	1 item couldn't be used (such as an empty note)	1 件のアイテムは使えませんでした (空のメモなど)
+	1 item for another reason	その他の理由によるアイテム 1 件
+	Every minute	1 分ごと
+	Every day, old mail is archived by each folder's settings.	毎日、各フォルダーの設定に従って古いメールをアーカイブします。
+	Still reading 1 message…	まだ 1 件のメッセージを読み込んでいます…
+	1 message so far	これまでに 1 件
+	1 second after it's shown	表示から 1 秒後
+	Mail is deleted from the POP server 1 day after it's downloaded	メールはダウンロードの 1 日後に POP サーバーから削除されます
+	Files and links come from the mail on this computer: 1 of these messages isn't downloaded.	添付ファイルとリンクはこのコンピューター上のメールから取得しています: このうち 1 件のメッセージはダウンロードされていません。
+	Group of 1 person	1 人のグループ
+	… and 1 more character	… ほか 1 文字
+	{done} of 1 subtask done	サブタスク 1 件中 {done} 件完了
+	1 unread	未読 1 件
+	1 overdue	期限切れ 1 件
+	Rules imported: {n} (1 turned off, as its account isn't on this computer)	{n} 件のルールをインポートしました。1 件はアカウントがこのコンピューターにないためオフです
+	Categories imported: {n} new, {changed} changed, 1 left out (its keyword is another category's here)	分類をインポートしました: 新規 {n}、変更 {changed}、除外 1 (キーワードがここで別の分類のものです)

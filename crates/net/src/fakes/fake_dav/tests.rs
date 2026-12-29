@@ -11,7 +11,8 @@ use crate::dav::{Dav, Kind, Where, sync};
 /// Found from the address, as an account with nothing given by hand. The tests' syncs never
 /// look for anything there, out on the network: their calendars and contacts are given, or
 /// were looked for already (`dav_checked`), the contacts none.
-const AT: Where<'static> = Where { email: USER, username: "", others: &[], imap_host: "imap.example", caldav: None, carddav: None, mails: true };
+const AT: Where<'static> =
+    Where { email: USER, username: "", others: &[], imap_host: "127.0.0.1", caldav: None, carddav: None, mails: true, own_sign_in: false };
 
 fn event(uid: &str, summary: &str, start: i64) -> CalEvent {
     CalEvent { uid: uid.into(), summary: summary.into(), start, end: start + 3600, ..Default::default() }
@@ -257,7 +258,9 @@ fn the_password_goes_only_to_the_accounts_own_server_while_looking() {
         ("caldav.OWN-domain.example", true),
         ("imap.provider.example", true),
         ("caldav.provider.example", true),
-        ("d1.dav.provider.example.", true),
+        // Deeper than beside it: a hosting company's customers' machines are so (found in the
+        // seventh review: `x.vps.ovh.net` beside `ssl0.ovh.net`'s parent).
+        ("d1.dav.provider.example.", false),
         ("provider.example", true),
         ("notown-domain.example", false),
         ("evil.example", false),
@@ -290,6 +293,10 @@ fn an_address_given_by_hand_finds_the_home() {
         assert_eq!(dav.home_given(Kind::Calendars, &given).unwrap(), cal_home, "{given}");
     }
     assert_eq!(dav.home_given(Kind::Contacts, &format!("{}{BOOK}", server.base)).unwrap(), book_home);
+    // Found through its principal: the host that answered there is said, a home on its site to be
+    // kept (found in the ninth review).
+    let host = server.base.trim_start_matches("http://").rsplit_once(':').map(|(h, _)| h.to_string()).unwrap();
+    assert_eq!(dav.home_given_at(Kind::Calendars, &server.base).unwrap(), (cal_home.clone(), Some(host)));
     let none = dav.home_given(Kind::Calendars, &format!("{}/nothing/here", server.base)).unwrap_err();
     assert!(none.to_string().contains("no calendars were found") && none.to_string().contains("HTTP 404"), "{none}");
     // Not to be read with these credentials (another user's, #147): what the server answered
@@ -316,6 +323,25 @@ fn an_address_given_by_hand_finds_the_home() {
     let out = sync(&dav, &Where { caldav: Some(&wrong), ..at }, &pim, 100, Zone::UTC).unwrap();
     assert!(out.caldav_home.is_none() && out.errors.iter().any(|e| e.contains("no calendars")), "{:?}", out.errors);
     assert!(matches!(sync(&Dav::new(USER, "nope"), &at, &pim, 100, Zone::UTC), Err(crate::NetError::Auth(_))));
+}
+
+/// Issue #558: one address given for calendars and contacts, at a server of contacts alone: its
+/// contacts are read, and nothing is said of the calendars it was never going to have.
+#[test]
+fn a_server_of_contacts_alone_is_nothing_amiss() {
+    let server = serve();
+    server.data.lock().unwrap().contacts_only = true;
+    let at = Where { caldav: Some(&server.base), carddav: Some(&server.base), ..AT };
+    let mut pim = Pim::default();
+    pim.ensure_defaults();
+    let out = sync(&Dav::new(USER, PASSWORD), &at, &pim, 100, Zone::UTC).unwrap();
+    assert_eq!(out.carddav_home, Some(format!("{}/dav/card/", server.base)));
+    assert!(out.caldav_home.is_none() && out.books.as_ref().is_some_and(|b| b.len() == 1), "{:?}", out.books);
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    // An address for the calendars alone that holds none is said, as before.
+    let wrong = format!("{}/nothing/", server.base);
+    let out = sync(&Dav::new(USER, PASSWORD), &Where { caldav: Some(&wrong), ..at }, &pim, 100, Zone::UTC).unwrap();
+    assert!(out.errors.iter().any(|e| e.contains("no calendars")), "{:?}", out.errors);
 }
 
 /// From the review: nothing goes to a server other than the one the homes are on (items
@@ -624,16 +650,18 @@ fn google_oauth_bearer_auth() {
     // Discover the home with Bearer auth.
     let home = dav.home_from(Kind::Calendars, &format!("{}/.well-known/caldav", server.base)).unwrap().unwrap();
 
-    // The contacts at the fake's address too: nothing is looked for out on the network.
+    // Both at the fake's address, given as the worker gives Google's: nothing is looked for out
+    // on the network.
     let contacts = format!("{}/dav/", server.base);
     let at_google = Where {
         email: "user@gmail.com",
         username: "",
         others: &[],
         imap_host: "imap.gmail.com",
-        caldav: None,
+        caldav: Some(&contacts),
         carddav: Some(&contacts),
         mails: true,
+        own_sign_in: false,
     };
 
     // First sync: discover and read.

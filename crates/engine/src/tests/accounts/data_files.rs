@@ -113,7 +113,7 @@ fn outlook_data_files_open_as_accounts_on_this_computer() {
     };
     s.apply(Event::ImportProgress { account: id.clone(), progress });
     assert_eq!(s.notices.len(), notices, "{:?}", s.notices.last());
-    assert_eq!(s.account(&id).unwrap().status, SyncStatus::Syncing { folder: "INBOX".into() });
+    assert_eq!(s.account(&id).unwrap().status, SyncStatus::Syncing { folder: "INBOX".into(), progress: None, waiting: Vec::new() });
     assert_eq!(s.import_state(&id).map(|st| st.progress.imported), Some(200));
     let inbox = mailcraft_model::Folder {
         account: id.clone(),
@@ -230,6 +230,20 @@ fn outlook_data_files_open_as_accounts_on_this_computer() {
         error: None,
     });
     assert!(s.notices.last().is_some_and(|n| n.text.contains("0 messages exported (9 the data file already had; 4 calendar items, contacts, notes or tasks changed since the last export replaced their earlier copies)")));
+    // One of each isn't said as several.
+    s.apply(Event::Exported {
+        account: id.clone(),
+        messages: 1,
+        skipped: 1,
+        already: 0,
+        occurrences: 1,
+        replaced: 1,
+        folders_skipped: 0,
+        done: true,
+        error: None,
+    });
+    let one = "1 message exported (1 not on this computer was left out; 1 occurrence of a series whose rule Outlook can't keep went in as a single item; 1 calendar item, contact, note or task changed since the last export replaced its earlier copy)";
+    assert!(s.notices.last().is_some_and(|n| n.text.ends_with(one)), "{:?}", s.notices.last());
     // Folders whose list couldn't be read: their mail isn't in it, said as a problem.
     s.apply(Event::Exported {
         account: id.clone(),
@@ -370,6 +384,8 @@ fn a_discarded_imports_end_never_reaches_the_next_account_with_its_id() {
     // An account added, removed, and another added in its place, under the same id.
     let first = s.run("account.add", &json!({"email": "zoe@example.org", "password": "pw"})).unwrap()["account"].as_str().unwrap().to_string();
     s.run("account.remove", &json!({"account": first})).unwrap();
+    // As once MailCraft has opened again: while it runs, no id is given twice.
+    s.gone_ids.clear();
     let id = s.run("account.add", &json!({"email": "ana@two.example", "password": "pw"})).unwrap()["account"].as_str().unwrap().to_string();
     assert_eq!(id, first, "the id is given again");
     s.take_jobs();
@@ -381,11 +397,13 @@ fn a_discarded_imports_end_never_reaches_the_next_account_with_its_id() {
     // A file opened, removed while it imports (gone once its import says it's thrown away), and
     // another opened under the same id: a second word of the first one's end isn't the second's.
     s.run("account.remove", &json!({"account": id})).unwrap();
+    s.gone_ids.clear();
     let a = s.run("account.importPst", &json!({"path": r"C:\Users\me\One.pst"})).unwrap()["account"].as_str().unwrap().to_string();
     s.run("account.remove", &json!({"account": a})).unwrap();
     assert!(s.account(&a).is_some(), "until its import has stopped");
     s.apply(discarded(&a));
     assert!(s.account(&a).is_none());
+    s.gone_ids.clear();
     let b = s.run("account.importPst", &json!({"path": r"C:\Users\me\Two.pst"})).unwrap()["account"].as_str().unwrap().to_string();
     assert_eq!(a, b);
     let notices = s.notices.len();

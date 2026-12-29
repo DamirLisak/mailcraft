@@ -295,6 +295,15 @@ impl App {
         App { s, pool: Pool::new(store, Arc::new(MemoryCredentials::default())), password: password.to_string(), dir, watch: |_| {} }
     }
 
+    /// [`App::open`], keeping each account in a data file as the app does.
+    pub fn with_data_files(tag: &str, password: &str) -> App {
+        let mut app = App::open(tag, password);
+        let store = Store::open_packed(app.dir.join("app"), app.dir.join("Data files")).unwrap();
+        app.s = Session::open(Some(store.clone()), Clock::new(now(), 0));
+        app.pool = Pool::new(store, Arc::new(MemoryCredentials::default()));
+        app
+    }
+
     /// A new MailCraft for `email` (signing in as `username`), its mail on these IMAP and SMTP
     /// servers without TLS, on this computer; returns the account's id.
     pub fn at(imap: &str, smtp: &str, email: &str, username: &str, password: &str, tag: &str) -> (App, String) {
@@ -389,10 +398,15 @@ impl App {
 
     /// Sync the account's calendars and wait for that sync: one already under way when asked
     /// (begun before `t0`) may have read the server before the change looked for, and what it
-    /// sent, told before it reads (`sent_only`), isn't the end of it.
+    /// sent, told before it reads (`sent_only`), isn't the end of it. Asked for in a second of its
+    /// own, as a sync says when it began in whole ones: one begun just before, in the same, was
+    /// taken for it.
     pub fn sync_dav(&mut self, id: &str) -> mailcraft_engine::model::pim::DavSync {
         self.submit_jobs();
-        let t0 = now();
+        let t0 = now() + 1;
+        while now() < t0 {
+            std::thread::sleep(Duration::from_millis(20));
+        }
         self.pool.submit(Job::SyncDav { account: id.to_string() });
         let mut got = None;
         self.pump(180, "a calendar sync", |_, e| match e {
@@ -479,4 +493,10 @@ pub fn proxy(target: &str) -> (u16, Arc<std::sync::Mutex<Option<u64>>>) {
         }
     });
     (port, mode)
+}
+
+/// `time`, `days` from today: a meeting still to come (SOGo mails nothing of one in the past).
+pub fn day(days: i64, time: &str) -> String {
+    let (y, m, d) = mailcraft_engine::model::dates::civil_from_days(now() / 86_400 + days);
+    format!("{y:04}-{m:02}-{d:02}T{time}")
 }

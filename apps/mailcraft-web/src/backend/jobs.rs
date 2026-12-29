@@ -58,10 +58,10 @@ pub(super) async fn job(sh: &Rcs, id: &str, j: Job) {
         }
         // Copies of mail kept here, into a folder on the server (issue #82), marked as they were.
         Job::FileCopies { folder, mail, moved, .. } => file_copies(sh, id, folder, mail, moved).await,
-        // The browser has no closing to keep a draft through: it's filed as any other.
-        Job::SaveDraft { raw, folder, replaces, .. } | Job::KeepDraft { raw, folder, replaces, .. } => {
-            save_draft(sh, id, raw, folder, replaces).await
-        }
+        // The browser has no closing to keep a draft through: it's filed as any other, a keep
+        // answered as a keep (`drafts.rs`).
+        Job::SaveDraft { raw, folder, replaces, .. } => save_draft(sh, id, raw, folder, replaces, false).await,
+        Job::KeepDraft { raw, folder, replaces, .. } => save_draft(sh, id, raw, folder, replaces, true).await,
         Job::FindIdentities { .. } => {
             let (found, error) = match client(sh, id) {
                 Some(c) => match c.identities().await {
@@ -82,6 +82,14 @@ pub(super) async fn job(sh: &Rcs, id: &str, j: Job) {
         Job::SearchDirectory { query, .. } => {
             emit(sh, Event::Directory { account: id.to_string(), query, people: Vec::new(), error: Some(NO_DIRECTORY.into()), consent: false })
         }
+        // Nor can a page connect to an LDAP one (issue #536): the engine asks none here.
+        Job::SearchLdap { directory, query, .. } => {
+            emit(sh, Event::Directory { account: directory.id, query, people: Vec::new(), error: Some(NO_DIRECTORY.into()), consent: false })
+        }
+        Job::CheckLdap { check, .. } => {
+            emit(sh, Event::LdapChecked { check, result: mailcraft_engine::model::Checked::Skipped, found: false, others: Vec::new() })
+        }
+        Job::LdapPassword { .. } => {}
         Job::AllowDirectory { account } => emit(sh, Event::DirectoryAllowed { account: account.id, error: Some(NO_DIRECTORY.into()) }),
         // People's photos are asked of on-premises Exchange (issue #223): the browser's accounts are JMAP.
         Job::FetchPhoto { email, .. } => emit(sh, Event::Photo { account: id.to_string(), email, photo: None, error: None }),
@@ -167,9 +175,14 @@ pub(super) async fn job(sh: &Rcs, id: &str, j: Job) {
         | Job::CheckUpdates
         | Job::StopSearch
         | Job::Remove { .. }
+        | Job::StartOver { .. }
         | Job::FetchUrl { .. }
         | Job::FetchIcon { .. }
         | Job::FetchCalendar { .. }
+        | Job::FetchFeed { .. }
+        | Job::FeedPassword { .. }
+        | Job::FetchFeedFile { .. }
+        | Job::StopFeedFile { .. }
         | Job::Discover { .. }
         | Job::FindProviderServers { .. }
         | Job::CheckAccount { .. }
@@ -187,6 +200,7 @@ pub(super) async fn job(sh: &Rcs, id: &str, j: Job) {
         | Job::CompactDataFile { .. }
         | Job::CancelCompact { .. }
         | Job::WorkOffline { .. }
+        | Job::Categories { .. }
         | Job::SetSync { .. }
         | Job::Index { .. }
         | Job::StopIndex { .. } => {}
@@ -250,12 +264,13 @@ async fn file_copies(sh: &Rcs, id: &str, folder: String, mail: Vec<(MessageKey, 
 }
 
 /// A draft filed in `folder` on the server, the one it `replaces` taken away; said either way
-/// (by its `Message-ID`, for the session holding the message until it's saved: #53).
-async fn save_draft(sh: &Rcs, id: &str, raw: Vec<u8>, folder: String, replaces: Option<MessageKey>) {
+/// (by its `Message-ID`, for the session holding the message until it's saved: #53), as a keep
+/// when it's one (`keep`).
+async fn save_draft(sh: &Rcs, id: &str, raw: Vec<u8>, folder: String, replaces: Option<MessageKey>, keep: bool) {
     let message_id = mailcraft_engine::mime::written_message_id(&raw);
     let Some(c) = client(sh, id) else {
         let error = Some(format!("the draft wasn't saved on the server: {OFFLINE}"));
-        return emit(sh, Event::DraftSaved { account: id.to_string(), message_id, error });
+        return emit(sh, crate::drafts::filed(id, message_id, error, keep));
     };
     let st = state(sh, id);
     let r = async {
@@ -268,11 +283,11 @@ async fn save_draft(sh: &Rcs, id: &str, raw: Vec<u8>, folder: String, replaces: 
     .await;
     match r {
         Ok(()) => {
-            emit(sh, Event::DraftSaved { account: id.to_string(), message_id, error: None });
+            emit(sh, crate::drafts::filed(id, message_id, None, keep));
             sync_one(sh, id, &folder).await
         }
         Err(e) => {
-            emit(sh, Event::DraftSaved { account: id.to_string(), message_id, error: Some(e.to_string()) });
+            emit(sh, crate::drafts::filed(id, message_id, Some(e.to_string()), keep));
             failed(sh, id, e)
         }
     }

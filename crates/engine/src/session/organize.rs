@@ -3,11 +3,16 @@
 use mailcraft_model::organize::{Rule, RuleAction, Snooze, actions_for};
 use mailcraft_model::{PINNED, is_keyword};
 
+use super::accounts::feeds::FEED_RULES;
+use super::mailboxes::Asked;
 use super::*;
 
 pub mod categories;
 pub mod junk;
 pub mod quick_steps;
+mod rule_copies;
+pub(crate) use rule_copies::RuleCopy;
+pub(super) use rule_copies::{RULE_COPIES, sound_copies};
 pub mod search_folders;
 mod sent_rules;
 pub mod server_rules;
@@ -56,6 +61,9 @@ impl Session {
 
     /// The Snoozed folder of an account, created when missing.
     fn snoozed_folder(&mut self, account: &str) -> Result<String, CmdError> {
+        if self.feeds_account() == Some(account) {
+            return self.snoozed_items_folder();
+        }
         let found = self.account(account).and_then(|a| {
             a.folders.iter().find(|f| f.selectable && f.role == FolderRole::Other && f.display_name().eq_ignore_ascii_case(SNOOZED) && f.depth() <= 1)
         });
@@ -144,7 +152,9 @@ impl Session {
         let back = if self.folder(&s.account, &s.back_to).is_some() {
             s.back_to.clone()
         } else {
-            self.account(&s.account).and_then(|a| a.folder(FolderRole::Inbox)).map(|f| f.path.clone()).unwrap_or_else(|| "INBOX".into())
+            // (A feed's item has no Inbox to come back to.)
+            let role = if self.feeds_account() == Some(&s.account) { FolderRole::Trash } else { FolderRole::Inbox };
+            self.account(&s.account).and_then(|a| a.folder(role)).map(|f| f.path.clone()).unwrap_or_else(|| "INBOX".into())
         };
         self.apply_op(&s.account, Op::SetFlag { keys: vec![key.clone()], flag: Flag::Seen, on: false });
         self.apply_op(&s.account, Op::Move { keys: vec![key], to: back });
@@ -162,9 +172,11 @@ impl Session {
         self.undo_holds_due();
         self.read_when_due();
         self.web_calendars_due();
+        self.feeds_due();
         self.free_busy_due();
         self.recipient_groups_due();
         self.archive_waits_due();
+        self.copy_folder_on();
         self.auto_archive_due();
         // The icons' document, dirty a while: its one write (cheap when nothing is dirty).
         self.icons_save_due();
@@ -259,13 +271,21 @@ impl Session {
                 }
             }
         }
-        for a in rules.iter_mut().flat_map(|r| r.actions.iter_mut()) {
-            if let RuleAction::MoveToAccount { account: in_account, folder } = a
-                && in_account == account
-                && let Some(new) = mailcraft_model::rebase_path(folder, from, to, delimiter)
-            {
-                *folder = new;
-                changed = true;
+        for r in rules.iter_mut() {
+            let own = r.account.clone();
+            for a in r.actions.iter_mut() {
+                let (in_account, folder) = match a {
+                    RuleAction::MoveToAccount { account, folder } => (Some(&*account), folder),
+                    // (One for every account's mail, with no account named: each one's own.)
+                    RuleAction::CopyTo { account, folder } => (account.as_ref().or(own.as_ref()), folder),
+                    _ => continue,
+                };
+                if in_account.map_or_else(|| !elsewhere(self, folder), |a| a == account)
+                    && let Some(new) = mailcraft_model::rebase_path(folder, from, to, delimiter)
+                {
+                    *folder = new;
+                    changed = true;
+                }
             }
         }
         if changed {
@@ -319,26 +339,42 @@ impl Session {
 
     // ----- rules -----
 
-    pub fn set_rules(&mut self, rules: Vec<Rule>) -> CmdResult {
+    pub fn set_rules(&mut self, mut rules: Vec<Rule>) -> CmdResult {
+        // An AI agent's rules in place of these: those of accounts kept from it stay, which it
+        // never saw (found in review: replaced, they went).
+        if self.for_agent.get() {
+            let kept: Vec<Rule> =
+                self.rules.iter().filter(|r| r.account.as_ref().is_some_and(|a| !self.agent_sees(a)) && !rules.contains(r)).cloned().collect();
+            rules.extend(kept);
+        }
         self.check_rules(&rules)?;
         self.rules = rules;
-        if let Some(store) = &self.store
-            && let Err(e) = store.save_doc(RULES_DOC, &self.rules)
-        {
-            return Err(CmdError::Failed(format!("the rules couldn't be saved: {e}")));
-        }
+        self.save_rules()?;
         Ok(serde_json::json!({ "rules": self.rules.len() }))
+    }
+
+    /// The rules written as they are.
+    pub(crate) fn save_rules(&self) -> Result<(), CmdError> {
+        match &self.store {
+            Some(store) => store.save_doc(RULES_DOC, &self.rules).map_err(|e| CmdError::Failed(format!("the rules couldn't be saved: {e}"))),
+            None => Ok(()),
+        }
     }
 
     /// Whether `rules` can take the place of the rules here: at most 500, each named, each
     /// category they file mail under in the list, and the rules here read (not saved over).
     fn check_rules(&self, rules: &[Rule]) -> Result<(), CmdError> {
+        let new: Vec<&Rule> = rules.iter().filter(|r| !self.rules.contains(r)).collect();
+        self.agent_rules_ok(&new)?;
         if rules.len() > 500 {
             return Err(CmdError::Params("at most 500 rules".into()));
         }
         for r in rules {
             if r.name.trim().is_empty() {
                 return Err(CmdError::Params("every rule needs a name".into()));
+            }
+            if !self.feeds_take_rule(r) {
+                return Err(CmdError::Params(FEED_RULES.into()));
             }
             for a in &r.actions {
                 if let RuleAction::Categorize(c) = a
@@ -354,16 +390,25 @@ impl Session {
         Ok(())
     }
 
+    /// The rules [`Session::rules_file`] writes: all of them; for an AI agent, those that reach
+    /// no account kept from agents (found in the seventh review: theirs went to the agent's
+    /// file, with their addresses).
+    pub fn rules_exported(&self) -> Vec<&Rule> {
+        self.rules.iter().filter(|r| self.agent_sees_rule(r)).collect()
+    }
+
     /// The rules as a file to keep or take to another computer (Outlook's Export Rules): each
     /// rule's account named by its address, which another computer knows it by.
     pub fn rules_file(&self) -> Result<Vec<u8>, CmdError> {
-        let rules: Vec<serde_json::Value> = self
-            .rules
+        let exported = self.rules_exported();
+        let rules: Vec<serde_json::Value> = exported
             .iter()
             .map(|r| {
                 let mut v = serde_json::to_value(r).unwrap_or_default();
                 if let (Some(id), Some(o)) = (&r.account, v.as_object_mut()) {
-                    let email = self.account(id).map(|a| a.config.email.clone()).unwrap_or_default();
+                    // One of an account gone comes in elsewhere turned off, as one of an account
+                    // that computer hasn't: with none said, it'd be for every account's mail.
+                    let email = self.account(id).map_or_else(|| id.clone(), |a| a.config.email.clone());
                     o.insert("account".into(), serde_json::Value::Null);
                     o.insert("accountEmail".into(), serde_json::Value::String(email));
                 }
@@ -376,7 +421,7 @@ impl Session {
             .prefs
             .categories
             .iter()
-            .filter(|c| self.rules.iter().flat_map(|r| &r.actions).any(|a| matches!(a, RuleAction::Categorize(n) if n.eq_ignore_ascii_case(&c.name))))
+            .filter(|c| exported.iter().flat_map(|r| &r.actions).any(|a| matches!(a, RuleAction::Categorize(n) if n.eq_ignore_ascii_case(&c.name))))
             .collect();
         let doc = serde_json::json!({ "mailcraftRules": 1, "rules": rules, "categories": used });
         serde_json::to_vec_pretty(&doc).map_err(|e| CmdError::Failed(e.to_string()))
@@ -388,38 +433,13 @@ impl Session {
     /// rule already here (the same in every part) isn't added twice. What came in, and how many
     /// were turned off.
     pub fn import_rules(&mut self, bytes: &[u8], replace: bool) -> CmdResult {
-        if bytes.len() > 4 << 20 {
-            return Err(CmdError::Failed("that file is too big for a rules file".into()));
-        }
-        // A file saved again by an editor may start with a byte order mark.
-        let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-        let doc: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| CmdError::Failed("not a MailCraft rules file".into()))?;
-        let list = match (doc.get("mailcraftRules"), doc.get("rules").and_then(serde_json::Value::as_array)) {
-            (Some(_), Some(list)) => list.clone(),
-            _ => return Err(CmdError::Failed("not a MailCraft rules file".into())),
-        };
-        let known: Vec<mailcraft_model::organize::Category> =
-            doc.get("categories").cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+        let (read, known) = self.rules_in_file(bytes)?;
         let mut rules = if replace { Vec::new() } else { self.rules.clone() };
         let (mut added, mut off) = (0usize, 0usize);
         // The categories the rules read file mail under (those already here among them too).
         let mut wanted: Vec<String> = Vec::new();
-        for (i, v) in list.into_iter().take(500).enumerate() {
-            let email = v.get("accountEmail").and_then(serde_json::Value::as_str).map(str::to_string);
-            let mut rule: Rule =
-                serde_json::from_value(v).map_err(|e| CmdError::Failed(format!("not a MailCraft rules file: rule {}: {e}", i + 1)))?;
-            rule.account = None;
-            if let Some(email) = email.filter(|e| !e.is_empty()) {
-                // Its mail account's, not calendars and contacts at that address (issue #366).
-                match self.accounts.iter().find(|a| !a.config.is_calendar_only() && a.config.email.eq_ignore_ascii_case(&email)) {
-                    Some(a) => rule.account = Some(a.config.id.clone()),
-                    // Kept for that account only: off until it's chosen again.
-                    None => {
-                        rule.enabled = false;
-                        off += 1;
-                    }
-                }
-            }
+        for (rule, turned_off) in read {
+            off += usize::from(turned_off);
             wanted.extend(rule.actions.iter().filter_map(|a| if let RuleAction::Categorize(c) = a { Some(c.clone()) } else { None }));
             if !rules.contains(&rule) {
                 rules.push(rule);
@@ -437,6 +457,48 @@ impl Session {
         }
         self.set_rules(rules)?;
         Ok(serde_json::json!({ "added": added, "turnedOff": off, "rules": self.rules.len() }))
+    }
+
+    /// The rules in a file made by [`Session::rules_file`] as [`Session::import_rules`] takes
+    /// them, each with whether it comes in turned off for want of its account (it's that
+    /// account's only), and the categories the file names.
+    pub fn rules_in_file(&self, bytes: &[u8]) -> Result<(Vec<(Rule, bool)>, Vec<mailcraft_model::organize::Category>), CmdError> {
+        if bytes.len() > 4 << 20 {
+            return Err(CmdError::Failed("that file is too big for a rules file".into()));
+        }
+        // A file saved again by an editor may start with a byte order mark.
+        let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+        let doc: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| CmdError::Failed("not a MailCraft rules file".into()))?;
+        let list = match (doc.get("mailcraftRules"), doc.get("rules").and_then(serde_json::Value::as_array)) {
+            (Some(_), Some(list)) => list.clone(),
+            _ => return Err(CmdError::Failed("not a MailCraft rules file".into())),
+        };
+        let known = doc.get("categories").cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+        let mut out = Vec::new();
+        for (i, v) in list.into_iter().take(500).enumerate() {
+            let email = v.get("accountEmail").and_then(serde_json::Value::as_str).map(str::to_string);
+            let mut rule: Rule =
+                serde_json::from_value(v).map_err(|e| CmdError::Failed(format!("not a MailCraft rules file: rule {}: {e}", i + 1)))?;
+            rule.account = None;
+            let mut turned_off = false;
+            if let Some(email) = email.filter(|e| !e.is_empty()) {
+                // Its mail account's, not calendars and contacts at that address (issue #366).
+                match self.accounts.iter().find(|a| !a.config.is_calendar_only() && a.config.email.eq_ignore_ascii_case(&email)) {
+                    Some(a) => rule.account = Some(a.config.id.clone()),
+                    // Kept for that account only: off until it's chosen again.
+                    None => {
+                        // (The feeds', with none followed here: never for the mail instead.)
+                        if email == mailcraft_model::feed::FEEDS_ACCOUNT || crate::is_feeds_id(&email) {
+                            rule.account = Some(self.feeds_account().map_or_else(|| "feeds-1".into(), str::to_string));
+                        }
+                        rule.enabled = false;
+                        turned_off = true;
+                    }
+                }
+            }
+            out.push((rule, turned_off));
+        }
+        Ok((out, known))
     }
 
     /// Make the categories called `names` that aren't in the list: with the keyword and colour
@@ -557,11 +619,27 @@ impl Session {
         let (mut quiet, mut matched) = (Vec::new(), 0usize);
         let mut changes = Batch::default();
         let mut across: Vec<(String, String, MessageKey)> = Vec::new();
+        // Copied (issue #494), and moved as well: after their copies.
+        let (mut copies, mut after) = (Vec::new(), Vec::new());
+        let mut no_folder: Option<String> = None;
         let (sending, arriving): (Vec<Rule>, Vec<Rule>) = rules.iter().cloned().partition(|r| r.sent);
+        // A news feed's items have the rules made for them, not those for every account's mail.
+        let feeds = self.feeds_account().map(str::to_string);
+        let on_feeds: Vec<Rule> = arriving.iter().filter(|r| r.account.is_some() && r.account == feeds).cloned().collect();
         for m in msgs {
             let m: &Summary = m.borrow();
             let sent = self.folder(&m.key.account, &m.key.folder).is_some_and(|f| f.role == FolderRole::Sent);
-            let actions = actions_for(if sent { &sending } else { &arriving }, m);
+            let of_feed = feeds.as_ref() == Some(&m.key.account);
+            let actions = actions_for(
+                if of_feed {
+                    &on_feeds
+                } else if sent {
+                    &sending
+                } else {
+                    &arriving
+                },
+                m,
+            );
             if actions.is_empty() {
                 continue;
             }
@@ -570,6 +648,8 @@ impl Session {
             let keys = vec![m.key.clone()];
             // Where it goes: a folder of its own account, or of another, as Outlook's rules can.
             let mut dest: Option<(String, String)> = None;
+            let mut copy_to: Vec<(String, String)> = Vec::new();
+            let mut lost = false;
             let own = |path: Option<String>| path.map(|p| (a.clone(), p));
             for act in actions {
                 match act {
@@ -585,22 +665,42 @@ impl Session {
                         }
                     }
                     RuleAction::MoveTo(f) => dest = own(self.folder(&a, &f).map(|f| f.path.clone())).or(dest),
-                    RuleAction::MoveToRole(r) => dest = own(self.account(&a).and_then(|x| x.folder(r)).map(|f| f.path.clone())).or(dest),
-                    RuleAction::Delete => dest = own(self.account(&a).and_then(|x| x.folder(FolderRole::Trash)).map(|f| f.path.clone())).or(dest),
+                    // The folder of that role near it (in the online archive, the archive's bin).
+                    RuleAction::MoveToRole(r) => dest = own(self.role_folder_near(&a, &m.key.folder, r)).or(dest),
+                    RuleAction::Delete => dest = own(self.role_folder_near(&a, &m.key.folder, FolderRole::Trash)).or(dest),
                     RuleAction::MoveToAccount { account, folder } => {
                         dest = self.folder(&account, &folder).map(|f| (f.account.clone(), f.path.clone())).or(dest);
                     }
+                    // Not into the folder it's in already, nor twice into one.
+                    RuleAction::CopyTo { account, folder } => {
+                        let Some(f) = self.folder(account.as_deref().unwrap_or(&a), &folder) else {
+                            // Its folder is gone: said, and not moved or deleted without its copy.
+                            lost = true;
+                            no_folder.get_or_insert(folder);
+                            continue;
+                        };
+                        let place = (f.account.clone(), f.path.clone());
+                        if place != (a.clone(), m.key.folder.clone()) && !copy_to.contains(&place) {
+                            copy_to.push(place);
+                        }
+                    }
                 }
+            }
+            let copied = !copy_to.is_empty();
+            if copied {
+                copies.push((m.key.clone(), copy_to));
             }
             // Moves last (`apply_changes`), so flags and categories are set on the message before
             // it leaves. Mail filed in a folder is still new mail (announced, as Outlook does);
             // mail a rule sends to Deleted Items or Junk isn't.
-            let Some((to_account, to)) = dest.filter(|(acc, to)| *acc != a || *to != m.key.folder) else { continue };
+            let Some((to_account, to)) = dest.filter(|_| !lost).filter(|(acc, to)| *acc != a || *to != m.key.folder) else { continue };
             let role = self.folder(&to_account, &to).map(|f| f.role);
             if matches!(role, Some(FolderRole::Trash | FolderRole::Junk)) {
                 quiet.push(m.key.clone());
             }
-            if to_account == a {
+            if copied {
+                after.push((m.key.clone(), (to_account, to)));
+            } else if to_account == a {
                 changes.add(&a, Op::Move { keys, to });
             } else {
                 across.push((to_account, to, m.key.clone()));
@@ -621,9 +721,13 @@ impl Session {
             }
         }
         for ((account, folder), mail) in by_folder {
-            if let Err(e) = self.transfer(mail, &account, &folder, true) {
-                self.notice(format!("A rule couldn't move mail into {}: {e}", mailcraft_model::utf7::decode(&folder)), true);
-            }
+            self.rule_moves_across(mail, &account, &folder);
+        }
+        if let Some(f) = no_folder {
+            self.notice(format!("A rule couldn't copy mail into {}: the folder is gone.", mailcraft_model::utf7::decode(&f)), true);
+        }
+        if !copies.is_empty() {
+            self.rules_copy(copies, after);
         }
         (quiet, matched)
     }
@@ -635,8 +739,13 @@ impl Session {
         // The one asked for runs even when it's turned off; the rules kept stay as they are.
         let rules = match only {
             Some(i) => vec![self.rules.get(i).cloned().map(|r| Rule { enabled: true, ..r }).ok_or_else(|| CmdError::Params(format!("no rule {i}")))?],
-            None => self.rules.clone(),
+            // An AI agent's runs those it sees (found in the ninth review: every rule ran, those
+            // of accounts kept from it, and moving mail to one, too).
+            None => self.rules.iter().filter(|r| self.agent_sees_rule(r)).cloned().collect(),
         };
+        if only.is_some() && rules.iter().any(|r| !self.agent_sees_rule(r)) {
+            return Err(CmdError::Params("that rule is for an account kept from AI agents, or moves mail to one".into()));
+        }
         let msgs: Vec<SharedSummary> = if inbox {
             let only_account = only.and(rules.first()).and_then(|r| r.account.clone());
             let roles: Vec<FolderRole> = [(FolderRole::Inbox, false), (FolderRole::Sent, true)]
@@ -644,11 +753,15 @@ impl Session {
                 .filter(|(_, sent)| rules.iter().any(|r| r.sent == *sent))
                 .map(|(role, _)| role)
                 .collect();
+            // The feeds' own rules: on what every feed has.
+            let feeds = self.feeds_account().filter(|f| self.reaches(f) && rules.iter().any(|r| r.account.as_deref() == Some(*f)));
+            let of_feeds = feeds.into_iter().flat_map(|a| self.feeds().iter().map(move |f| (a.to_string(), f.folder.clone())));
             let inboxes: Vec<(String, String)> = self
                 .accounts
                 .iter()
-                .filter(|a| only_account.as_ref().is_none_or(|o| *o == a.config.id))
+                .filter(|a| only_account.as_ref().is_none_or(|o| *o == a.config.id) && self.reaches(&a.config.id))
                 .flat_map(|a| roles.iter().filter_map(|r| a.folder(*r).map(|f| (a.config.id.clone(), f.path.clone()))))
+                .chain(of_feeds)
                 .collect();
             self.folders_ready(&inboxes)?;
             inboxes
@@ -656,7 +769,7 @@ impl Session {
                 .flat_map(|(a, f)| self.folder_state(a, f).messages.iter().filter(|m| !m.flags.deleted).cloned().collect::<Vec<_>>())
                 .collect()
         } else {
-            self.list.clone()
+            self.list.iter().filter(|m| self.reaches(&m.key.account)).cloned().collect()
         };
         let (_, n) = self.apply_rules(&rules, &msgs);
         let what = if n == 1 { "1 message".to_string() } else { format!("{n} messages") };
@@ -693,7 +806,11 @@ impl Session {
                 self.prefs.focus_overrides.insert(sender, focused);
             }
         }
-        self.reading = None;
+        // Another message being read stays open (an AI agent's command on mail the user hasn't
+        // open: found in GHSA-j6hp's twenty-ninth review).
+        if self.reading.as_ref().is_some_and(|r| sel.iter().any(|m| m.key == r.key)) {
+            self.reading = None;
+        }
         self.selection.clear();
         // Which pane its mail is in changed: a list kept from before a search is built again.
         self.mail_changed();
@@ -718,7 +835,7 @@ impl Session {
         self.folders_ready(folders)?;
         for (a, f) in folders {
             // Deleted Items and Junk aren't cleaned up into Deleted Items.
-            if self.folder(a, f).is_none_or(|x| matches!(x.role, FolderRole::Trash | FolderRole::Junk)) {
+            if self.folder(a, f).is_none_or(|x| matches!(x.look(), FolderRole::Trash | FolderRole::Junk)) {
                 continue;
             }
             let msgs: Vec<SharedSummary> = self.folder_state(a, f).messages.iter().filter(|m| !m.flags.deleted).cloned().collect();
@@ -754,9 +871,9 @@ impl Session {
             return Ok(serde_json::json!({ "moved": 0, "conversations": looked }));
         }
         // Through the selection, so it can be undone like any move.
-        let n = gone.len();
         self.selection = gone;
-        self.move_selection(MoveTarget::Role(FolderRole::Trash))?;
+        // What moved (none of what's in its Deleted Items already).
+        let n = self.move_selection(MoveTarget::Role(FolderRole::Trash))?["moved"].as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
         let what = if n == 1 { "1 message".to_string() } else { format!("{n} messages") };
         self.notice(format!("Clean Up moved {what} to Deleted Items"), false);
         Ok(serde_json::json!({ "moved": n, "conversations": looked }))

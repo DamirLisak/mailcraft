@@ -57,6 +57,9 @@ impl Session {
             return Err(CmdError::Params(format!("no account `{account}`")));
         }
         self.import_holds(account)?;
+        if self.feeds_account() == Some(account) {
+            return self.make_feed_group(parent, name);
+        }
         if let Some(p) = parent
             && self.folder(account, p).is_none()
         {
@@ -73,6 +76,12 @@ impl Session {
 
     /// Rename a folder (it stays where it is).
     pub fn rename_folder(&mut self, account: &str, path: &str, name: &str) -> CmdResult {
+        if let Some(feed) = self.feed_of(account, path).map(|f| f.id.clone()) {
+            return self.rename_feed(&feed, name);
+        }
+        if self.feeds_account() == Some(account) {
+            return self.rename_feed_group(path, name);
+        }
         let f = self.user_folder(account, path)?;
         let d = f.delimiter.or(self.delimiter(account));
         let to = mailcraft_model::child_path(Self::parent_of(path, d), d, name).map_err(CmdError::Params)?;
@@ -88,6 +97,9 @@ impl Session {
 
     /// Move a folder inside another (`None`: to the top).
     pub fn move_folder(&mut self, account: &str, path: &str, parent: Option<&str>) -> CmdResult {
+        if self.feeds_account() == Some(account) {
+            return self.move_feed(path, parent);
+        }
         let f = self.user_folder(account, path)?;
         let d = f.delimiter.or(self.delimiter(account));
         let d = d.ok_or_else(|| CmdError::Failed("this server has no subfolders".into()))?;
@@ -127,6 +139,12 @@ impl Session {
     /// Delete a folder: into Deleted Items, or for good when it is already there (or
     /// `permanent`, or there is no Deleted Items folder). Subfolders go with it.
     pub fn delete_folder(&mut self, account: &str, path: &str, permanent: bool) -> CmdResult {
+        if let Some(feed) = self.feed_of(account, path).map(|f| f.id.clone()) {
+            return self.remove_feed(&feed);
+        }
+        if self.feeds_account() == Some(account) {
+            return self.remove_feed_group(path);
+        }
         let f = self.user_folder(account, path)?;
         let d = f.delimiter.or(self.delimiter(account));
         let trash = self.account(account).and_then(|a| match f.mailbox.as_deref() {
@@ -172,9 +190,9 @@ impl Session {
     pub fn favorites(&self) -> Vec<FolderRef> {
         match &self.prefs.favorites {
             Some(list) => list.iter().filter(|r| self.folder(&r.account, &r.folder).is_some()).cloned().collect(),
-            None if self.accounts.len() == 1 => self
-                .accounts
-                .first()
+            None if self.mail_accounts().count() == 1 => self
+                .mail_accounts()
+                .next()
                 .map(|a| {
                     [FolderRole::Inbox, FolderRole::Sent, FolderRole::Drafts]
                         .iter()
@@ -215,6 +233,28 @@ impl Session {
             self.prefs.unread_folders.push(own);
         }
         Ok(serde_json::json!({ "on": on }))
+    }
+
+    /// Whether the folder pane counts all of a folder's mail rather than its unread: Drafts', as
+    /// Outlook does, unless chosen the other way in its properties (issue #527).
+    pub fn counts_all(&self, f: &Folder) -> bool {
+        let recounted = self.prefs.recounted_folders.iter().any(|r| r.account == f.account && r.folder == f.path);
+        (f.look() == FolderRole::Drafts) != recounted
+    }
+
+    /// Have the folder pane count all of a folder's mail, or its unread.
+    pub fn set_counts_all(&mut self, account: &str, folder: &str, all: bool) -> CmdResult {
+        let Some(f) = self.folder(account, folder) else {
+            return Err(CmdError::Params(format!("no folder `{folder}` in account `{account}`")));
+        };
+        if self.counts_all(f) != all {
+            let own = FolderRef { account: account.to_string(), folder: folder.to_string() };
+            match self.prefs.recounted_folders.iter().position(|r| *r == own) {
+                Some(at) => drop(self.prefs.recounted_folders.remove(at)),
+                None => self.prefs.recounted_folders.push(own),
+            }
+        }
+        Ok(serde_json::json!({ "counts": if all { "all" } else { "unread" } }))
     }
 
     /// Show All Inboxes or All Sent in Favorites, or take it off, which Undo puts back (`on: None`
@@ -411,21 +451,31 @@ impl Session {
         // account's mail was moved, and the selection left on it, when the second's was refused).
         let mut plan: Vec<(String, String, Vec<MessageKey>)> = Vec::new();
         for (a, keys) in by_account {
-            let dest = match &target {
-                MoveTarget::Folder(f) => Some(f.clone()),
-                MoveTarget::Role(r) => self.account(&a).and_then(|acc| acc.folder(*r)).map(|f| f.path.clone()),
-            };
-            let Some(dest) = dest else {
-                let what = match target {
-                    MoveTarget::Role(r) => r.label().unwrap_or("that folder"),
-                    MoveTarget::Folder(_) => "that folder",
+            // Each message's destination: by role, the one near it ([`Session::role_folder_near`]).
+            let mut dests: BTreeMap<String, Vec<MessageKey>> = BTreeMap::new();
+            for k in keys {
+                let dest = match &target {
+                    MoveTarget::Folder(f) => Some(f.clone()),
+                    MoveTarget::Role(r) => self.role_folder_near(&a, &k.folder, *r),
                 };
-                return Err(CmdError::Failed(format!("this account has no {what} folder")));
-            };
-            if self.folder(&a, &dest).is_none() {
-                return Err(CmdError::Params(format!("no folder `{dest}`")));
+                let Some(dest) = dest else {
+                    let what = match target {
+                        MoveTarget::Role(r) => r.label().unwrap_or("that folder"),
+                        MoveTarget::Folder(_) => "that folder",
+                    };
+                    return Err(CmdError::Failed(format!("this account has no {what} folder")));
+                };
+                dests.entry(dest).or_default().push(k);
             }
-            plan.push((a, dest, keys));
+            for (dest, keys) in dests {
+                if self.folder(&a, &dest).is_none() {
+                    return Err(CmdError::Params(format!("no folder `{dest}`")));
+                }
+                for k in &keys {
+                    self.feed_item_goes_to(k, &dest)?;
+                }
+                plan.push((a.clone(), dest, keys));
+            }
         }
         let mut moves: Vec<(String, String, Vec<(String, String)>)> = Vec::new();
         let done = (|| -> Result<(), CmdError> {
@@ -464,6 +514,32 @@ impl Session {
         Ok(serde_json::json!({ "moved": moved }))
     }
 
+    /// The folder of role `r` (Deleted Items, say) a message in `folder` goes to. In the account's
+    /// online archive (a mailbox of the account's own address): the archive's own Deleted Items,
+    /// as Outlook's, or none when it isn't known (what's deleted there isn't taken out of the
+    /// archive); for the roles the archive hasn't (Archive, Junk Email), the account's. Elsewhere,
+    /// a shared mailbox's folders too, the account's.
+    pub fn role_folder_near(&self, account: &str, folder: &str, r: FolderRole) -> Option<String> {
+        let acc = self.account(account)?;
+        let own = acc.config.email.as_str();
+        let archive = acc.folders.iter().find(|f| f.path == folder).and_then(|f| f.mailbox.as_deref()).filter(|m| m.eq_ignore_ascii_case(own));
+        if let Some(mb) = archive
+            && let Some(t) = acc.folders.iter().find(|t| t.mailbox_role == r && t.mailbox.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(mb)))
+        {
+            return Some(t.path.clone());
+        }
+        if archive.is_some() && r == FolderRole::Trash {
+            return None;
+        }
+        acc.folder(r).map(|f| f.path.clone())
+    }
+
+    /// Whether message `k` is in the Deleted Items it would be deleted into (the account's, or in
+    /// the online archive the archive's): deleted again, it's deleted for good.
+    pub fn in_deleted_items(&self, k: &MessageKey) -> bool {
+        self.role_folder_near(&k.account, &k.folder, FolderRole::Trash).is_some_and(|t| t == k.folder)
+    }
+
     /// Delete permanently.
     pub fn expunge_selection(&mut self) -> CmdResult {
         let sel = self.selected_shared();
@@ -485,6 +561,20 @@ impl Session {
     }
 
     pub(crate) fn after_removal(&mut self, next: Option<MessageKey>) {
+        // An AI agent's takes nothing from under the user: what they have open stays open, and
+        // nothing is opened for them (found in the twenty-eighth review). A message read under
+        // `is:unread` has left the list, and is open still.
+        let open = self.reading.as_ref().map(|r| r.key.clone());
+        if self.for_agent.get() && open.is_none_or(|k| self.listed(&k) || !self.gone_from_folder(&k)) {
+            self.selection.clear();
+            self.focus = None;
+            return;
+        }
+        // In its own window: the main window goes on as it was ([`Session::stand_back`]).
+        if self.window_acted_on().is_some() {
+            self.selection.clear();
+            return;
+        }
         self.reading = None;
         self.selection.clear();
         self.focus = None;
@@ -537,8 +627,15 @@ impl Session {
         }
     }
 
-    /// Put the last change back (Undo).
+    /// Put the last change back (Undo). An AI agent's puts back none in an account kept from
+    /// agents, and leaves it to be undone (found in the twenty-fourth review: the user's own
+    /// change there, put back by an agent's Undo).
     pub fn undo_last(&mut self) -> CmdResult {
+        if let Some(u) = self.undo.last()
+            && Self::undo_accounts(u).iter().any(|a| !self.reaches(a))
+        {
+            return Err(CmdError::Disabled("the last change is in an account kept from AI agents".into()));
+        }
         let u = self.undo.pop().ok_or_else(|| CmdError::Disabled("nothing to undo".into()))?;
         match u {
             Undo::Ops { ops } => {
@@ -583,6 +680,18 @@ impl Session {
             Undo::Folder { account, from, to } => self.folder_back(&account, &from, &to),
             Undo::Subject { key, subject } => self.subject_back(key, subject),
             Undo::Favorite(what) => self.favorite_back(what),
+        }
+    }
+
+    /// The accounts a change kept for Undo is in.
+    fn undo_accounts(u: &Undo) -> Vec<&str> {
+        match u {
+            Undo::Move { moves } => moves.iter().map(|(a, ..)| a.as_str()).collect(),
+            Undo::Ops { ops } | Undo::FollowUp { ops, .. } => ops.iter().map(|(a, _)| a.as_str()).collect(),
+            Undo::Folder { account, .. } => vec![account.as_str()],
+            Undo::Subject { key, .. } => vec![key.account.as_str()],
+            Undo::Favorite(crate::session::Favorite::Folder { folder, .. }) => vec![folder.account.as_str()],
+            Undo::Favorite(_) => Vec::new(),
         }
     }
 

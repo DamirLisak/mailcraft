@@ -91,6 +91,7 @@ pub(super) fn reading(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Actio
                 let said = |shown: bool, secs: u32| match (shown, secs) {
                     (false, _) => tl!("When I choose another message").to_string(),
                     (true, 0) => tl!("As soon as it's shown").to_string(),
+                    (true, 1) => tl!("1 second after it's shown").to_string(),
                     (true, n) => tf!("{n} seconds after it's shown", n = n),
                 };
                 let mut choices: Vec<(bool, u32)> = vec![(true, 0), (true, 5), (true, 15), (false, secs)];
@@ -107,20 +108,20 @@ pub(super) fn reading(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Actio
                     }
                 });
             });
-            ui.indent("read-when", |ui| {
-                // The folders whose mail is left unread, from their own menus (issue #203).
-                let left: Vec<String> =
-                    s.prefs.unread_folders.iter().filter_map(|r| s.folder(&r.account, &r.folder)).map(crate::i18n::folder).collect();
-                if !left.is_empty() {
+            // The folders whose mail is left unread, from their own menus (issue #203).
+            let left: Vec<String> = s.prefs.unread_folders.iter().filter_map(|r| s.folder(&r.account, &r.folder)).map(crate::i18n::folder).collect();
+            // None: nothing at all (an indent with nothing in it drew a speck and an empty line).
+            if !left.is_empty() {
+                ui.indent("read-when", |ui| {
                     let names = left.join(", ");
                     ui.label(
                         egui::RichText::new(tf!("Not in {folders}: a folder's right-click menu turns it off and on.", folders = names))
                             .color(t.faint)
                             .small(),
                     );
-                }
-            });
-            ui.add_space(8.0);
+                });
+                ui.add_space(8.0);
+            }
         }
         // Every message as plain text, as Outlook's own setting for all mail: here, out of the
         // way, and View › Plain text; one message's More actions (⋯) and Show formatted switch
@@ -151,6 +152,7 @@ fn writing(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Action>) {
         let windows = [
             (tl!("Write new messages in a window of their own"), s.prefs.new_mail_window, "view.newMailWindow"),
             (tl!("Write replies and forwards in a window of their own"), s.prefs.reply_window, "view.replyWindow"),
+            (tl!("Close a message's window when replying or forwarding from it"), s.prefs.reply_closes_window, "view.replyClosesWindow"),
         ];
         for (i, (label, on, cmd)) in windows.into_iter().enumerate() {
             switch_row(s, ui, t, i == 0, Switch { label, about: None, on, cmd }, acts);
@@ -198,6 +200,33 @@ fn writing(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Action>) {
             },
             acts,
         );
+        // Issues #575 and #572: what a reply has over and beside the original.
+        switch_row(
+            s,
+            ui,
+            t,
+            false,
+            Switch {
+                label: tl!("One line above the original in replies"),
+                about: Some(tl!("Replies say when the message was sent and who wrote it, in place of From, Sent, To and Subject.")),
+                on: s.prefs.reply_one_line,
+                cmd: "options.replyOneLine",
+            },
+            acts,
+        );
+        switch_row(
+            s,
+            ui,
+            t,
+            false,
+            Switch {
+                label: tl!("Mark the original in replies"),
+                about: Some(tl!("The original has a line at its left. Press Enter in it to write between its paragraphs.")),
+                on: s.prefs.reply_quoted,
+                cmd: "options.replyQuoted",
+            },
+            acts,
+        );
         // Issue #406: held before sending when the text says a file goes and none does.
         switch_row(
             s,
@@ -209,6 +238,35 @@ fn writing(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Action>) {
                 about: Some(tl!("A message that says something is attached, such as “see attached”, asks before it's sent with nothing attached.")),
                 on: s.prefs.attachment_reminder,
                 cmd: "options.attachmentReminder",
+            },
+            acts,
+        );
+        // Issue #497, and discussion 565.
+        switch_row(
+            s,
+            ui,
+            t,
+            false,
+            Switch {
+                label: tl!("Send a copy of every message to me"),
+                about: Some(tl!("Each message you send also goes to the address it's from, in Bcc")),
+                on: s.prefs.bcc_myself,
+                cmd: "options.bccMyself",
+            },
+            acts,
+        );
+        switch_row(
+            s,
+            ui,
+            t,
+            false,
+            Switch {
+                label: tl!("Keep replies with the message they answer"),
+                about: Some(tl!(
+                    "A reply to a message in one of your folders goes in that folder, not in Sent Items. Replies to mail in the Inbox stay in Sent Items."
+                )),
+                on: s.prefs.replies_in_folder,
+                cmd: "options.repliesInFolder",
             },
             acts,
         );
@@ -275,6 +333,25 @@ fn writing(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Action>) {
     });
 }
 
+/// The size limits offered for messages downloaded ahead, in MB, No limit (0) last; with `now`
+/// among them when it's another (set from the CLI or by an organisation), so the drop-down says
+/// it (the nearest choice was shown as chosen).
+fn size_limits(now: u32) -> Vec<u32> {
+    let mut v = vec![2, 5, 10, 20];
+    if now != 0 && !v.contains(&now) {
+        v.push(now);
+        v.sort_unstable();
+    }
+    v.push(0);
+    v
+}
+
+/// A size limit as it's written: whole megabytes ("20 MB", as the changelog and docs say; "20.0
+/// MB", as `human_size` writes a file's size, it was), or No limit.
+fn size_limit(mb: u32) -> String {
+    if mb == 0 { tl!("No limit").to_string() } else { format!("{} MB", crate::i18n::number(u64::from(mb))) }
+}
+
 /// How much mail is kept on this computer, as Outlook's "Mail to keep offline".
 pub(super) fn kept(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Action>) {
     card(
@@ -297,14 +374,40 @@ pub(super) fn kept(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Action>)
                 }
             });
             setting_by(s, "account.keepMail", ui, t, false, tl!("Messages downloaded in full to read offline"), None, |ui| {
-                let values = [40u32, 200, 1000];
+                let all = mailcraft_engine::model::OFFLINE_ALL;
+                let values = [40u32, 200, 1000, all];
                 let now = values.iter().position(|v| *v == s.prefs.keep_offline).unwrap_or(0);
-                let shown: Vec<String> = values.iter().map(|v| crate::i18n::number(u64::from(*v))).collect();
-                let labels: Vec<&str> = shown.iter().map(String::as_str).collect();
+                let shown: Vec<String> = values[..3].iter().map(|v| crate::i18n::number(u64::from(*v))).collect();
+                let labels = [shown[0].as_str(), shown[1].as_str(), shown[2].as_str(), tl!("All")];
                 if let Some(i) = widgets::segmented(ui, t, "offline", &labels, now)
-                    && let Some(n) = values.get(i)
+                    && let Some(&n) = values.get(i)
                 {
+                    let n = if n == all { json!("all") } else { json!(n) };
                     acts.push(Action::Run("account.keepMail", json!({"offline": n})));
+                }
+            });
+            // Five choices and more: a drop-down (segments are for two to four).
+            let about = tl!("Larger messages are downloaded when opened.");
+            setting_by(s, "account.offlineSizeLimit", ui, t, false, tl!("Size limit for messages downloaded ahead"), Some(about), |ui| {
+                let now = s.prefs.keep_offline_mb;
+                let choices = size_limits(now);
+                let r = egui::ComboBox::from_id_salt("offline-mb")
+                    .width(120.0)
+                    .selected_text(size_limit(now))
+                    .show_choices(ui, |ui| {
+                        for &mb in &choices {
+                            if ui.selectable_label(now == mb, size_limit(mb)).clicked() && now != mb {
+                                acts.push(Action::Run("account.offlineSizeLimit", json!({"mb": mb})));
+                            }
+                        }
+                    })
+                    .response
+                    // The setting's name is beside it in the row, which doesn't hand it on.
+                    .accessible_name(tl!("Size limit for messages downloaded ahead"));
+                let mut at = now;
+                crate::drop_down::keys(ui, &r, &mut at, &choices);
+                if at != now {
+                    acts.push(Action::Run("account.offlineSizeLimit", json!({"mb": at})));
                 }
             });
             // Issue #4: an account kept online only has none of its mail here.
@@ -337,7 +440,11 @@ pub(super) fn checking(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Acti
         for (i, c) in checked.iter().enumerate() {
             setting_by(s, "account.checkEvery", ui, t, i == 0, &c.email, None, |ui| {
                 let now = c.check_every.unwrap_or(0);
-                let word = |m: u32| if m == 0 { tl!("Automatically").to_string() } else { tf!("Every {n} minutes", n = m) };
+                let word = |m: u32| match m {
+                    0 => tl!("Automatically").to_string(),
+                    1 => tl!("Every minute").to_string(),
+                    m => tf!("Every {n} minutes", n = m),
+                };
                 // Only when asked (issue #104): Send / Receive on the account.
                 let shown = if c.check_by_hand { tl!("Only when I ask").to_string() } else { word(now) };
                 let r = egui::ComboBox::from_id_salt(("check-every", c.id.as_str()))
@@ -407,7 +514,9 @@ fn start_in(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Action>) {
     let folder_name = |account: &str, folder: &str| -> Option<String> {
         let a = s.account(account)?;
         let f = a.folders.iter().find(|f| f.path == folder)?;
+        let feeds = crate::feeds::heading(a);
         let who = if a.config.email.is_empty() { a.config.name.as_str() } else { a.config.email.as_str() };
+        let who = feeds.as_deref().unwrap_or(who);
         Some(format!("{who} › {}", crate::i18n::folder(f)))
     };
     let shown = match &s.prefs.start_in {

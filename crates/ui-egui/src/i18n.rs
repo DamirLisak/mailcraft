@@ -37,11 +37,14 @@ pub struct LangInfo {
     catalog: OnceLock<Catalog>,
 }
 
-pub static LANGUAGES: [LangInfo; 19] = [
+pub static LANGUAGES: [LangInfo; 22] = [
     LangInfo { code: "en", name: "English", source: "", cjk: false, rtl: false, catalog: OnceLock::new() },
     LangInfo { code: "es", name: "Español", source: include_str!("i18n/es.tsv"), cjk: false, rtl: false, catalog: OnceLock::new() },
     LangInfo { code: "fr", name: "Français", source: include_str!("i18n/fr.tsv"), cjk: false, rtl: false, catalog: OnceLock::new() },
     LangInfo { code: "de", name: "Deutsch", source: include_str!("i18n/de.tsv"), cjk: false, rtl: false, catalog: OnceLock::new() },
+    LangInfo { code: "da", name: "Dansk", source: include_str!("i18n/da.tsv"), cjk: false, rtl: false, catalog: OnceLock::new() },
+    LangInfo { code: "sv", name: "Svenska", source: include_str!("i18n/sv.tsv"), cjk: false, rtl: false, catalog: OnceLock::new() },
+    LangInfo { code: "hr", name: "Hrvatski", source: include_str!("i18n/hr.tsv"), cjk: false, rtl: false, catalog: OnceLock::new() },
     LangInfo { code: "hu", name: "Magyar", source: include_str!("i18n/hu.tsv"), cjk: false, rtl: false, catalog: OnceLock::new() },
     LangInfo { code: "nl", name: "Nederlands", source: include_str!("i18n/nl.tsv"), cjk: false, rtl: false, catalog: OnceLock::new() },
     LangInfo { code: "pt-br", name: "Português (Brasil)", source: include_str!("i18n/pt-br.tsv"), cjk: false, rtl: false, catalog: OnceLock::new() },
@@ -339,9 +342,9 @@ pub fn calendar(name: &str) -> &str {
 /// "1 000"): the Options' counts were in English in every language.
 pub fn number(n: u64) -> String {
     let sep = match current().code() {
-        "de" | "es" | "it" | "nl" | "pt-br" | "ro" | "tr" => ".",
+        "da" | "de" | "es" | "hr" | "it" | "nl" | "pt-br" | "ro" | "tr" => ".",
         "fr" => "\u{202f}",
-        "hu" | "pl" | "ru" | "sk" => "\u{a0}",
+        "hu" | "pl" | "ru" | "sk" | "sv" => "\u{a0}",
         _ => ",",
     };
     let digits = n.to_string();
@@ -372,14 +375,28 @@ pub fn tfmt(template: &str, args: &[(&str, &str)]) -> String {
 
 /// MailCraft's own words for a refusal, found in an error (Google asking for an app password,
 /// issue #164: after "sign-in failed: " where the server's refusal of a message passes it
-/// on; why a shared mailbox didn't open), translated; `None` for a server's own words, which
-/// aren't.
+/// on; why a shared mailbox didn't open; why a draft to be encrypted wasn't saved), translated;
+/// `None` for a server's own words, which aren't.
 pub fn fixed_reason(error: &str) -> Option<String> {
-    use mailcraft_engine::model::{GOOGLE_APP_PASSWORD_NEEDED, SHARED_MAILBOX_DENIED, SHARED_MAILBOX_EMPTY, SHARED_MAILBOX_REFUSED};
-    [GOOGLE_APP_PASSWORD_NEEDED, SHARED_MAILBOX_DENIED, SHARED_MAILBOX_EMPTY, SHARED_MAILBOX_REFUSED]
-        .into_iter()
-        .find(|r| error.contains(r))
-        .map(|r| t(r).to_string())
+    use mailcraft_engine::model::{
+        DRAFT_KEY_NOT_READY, DRAFT_NO_KEY, DRAFT_NOT_ENCRYPTED, DRAFT_NOT_KEPT, GOOGLE_APP_PASSWORD_NEEDED, MICROSOFT_ACCESS_REFUSED,
+        SHARED_MAILBOX_DENIED, SHARED_MAILBOX_EMPTY, SHARED_MAILBOX_REFUSED,
+    };
+    // A draft not kept either is matched first: it's no refusal that says it was kept.
+    [
+        GOOGLE_APP_PASSWORD_NEEDED,
+        MICROSOFT_ACCESS_REFUSED,
+        SHARED_MAILBOX_DENIED,
+        SHARED_MAILBOX_EMPTY,
+        SHARED_MAILBOX_REFUSED,
+        DRAFT_NOT_KEPT,
+        DRAFT_NOT_ENCRYPTED,
+        DRAFT_NO_KEY,
+        DRAFT_KEY_NOT_READY,
+    ]
+    .into_iter()
+    .find(|r| error.contains(r))
+    .map(|r| t(r).to_string())
 }
 
 /// An error as shown: [`fixed_reason`] alone where it holds one, else as it is.
@@ -390,7 +407,7 @@ pub fn error(e: &str) -> String {
 /// A notice as shown: translated where its text is fixed, or "Not sent: " and a
 /// [`fixed_reason`].
 pub fn notice(text: &str) -> String {
-    if let Some(shown) = account_notice(text) {
+    if let Some(shown) = account_notice(text).or_else(|| directory_notice(text)).or_else(|| drafts_held(text)) {
         return shown;
     }
     match (fixed_reason(text), text.starts_with("Not sent: ")) {
@@ -398,6 +415,15 @@ pub fn notice(text: &str) -> String {
         (Some(r), false) => r,
         (None, _) => t(text).to_string(),
     }
+}
+
+/// How many drafts an earlier version kept still wait ([`mailcraft_engine::model::DRAFTS_HELD`]),
+/// translated with its number.
+fn drafts_held(text: &str) -> Option<String> {
+    use mailcraft_engine::model::DRAFTS_HELD;
+    let (before, after) = DRAFTS_HELD.split_once("{n}")?;
+    let n: u64 = text.strip_prefix(before)?.strip_suffix(after)?.parse().ok()?;
+    Some(tfmt(DRAFTS_HELD, &[("n", &number(n))]))
 }
 
 /// A notice the engine writes as an account's address and what it needs ("{email} needs its
@@ -421,6 +447,17 @@ fn account_notice(text: &str) -> Option<String> {
         Some(why) => format!("{shown}: {why}"),
         None => shown,
     })
+}
+
+/// The notice that an account's directory can't be searched, and why: translated with the
+/// account's address kept, as its mail goes on (issue #582's words for a refusal, alone, read as
+/// if the account had none).
+fn directory_notice(text: &str) -> Option<String> {
+    let (who, why) = text.split_once(": the directory can't be searched: ")?;
+    if who.is_empty() || who.contains(char::is_whitespace) {
+        return None;
+    }
+    Some(tf!("{email}: the directory can't be searched: {error}", email = who, error = error(why)))
 }
 
 /// Separates a context from the English in catalog keys.

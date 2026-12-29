@@ -54,9 +54,11 @@ pub struct Backstage {
     export: Option<String>,
     /// The part of Options shown, and a search over all of it.
     pub section: options::Section,
-    find: String,
+    pub(crate) find: String,
     /// Info's Security part opened (S/MIME and OpenPGP, closed until it's wanted).
     security_open: bool,
+    /// What AI agents did, as opened there.
+    agents_log: options::AgentsLog,
 }
 
 impl Backstage {
@@ -70,14 +72,20 @@ impl Backstage {
             export: None,
             section: options::Section::default(),
             security_open: false,
+            agents_log: options::AgentsLog::default(),
             find: String::new(),
         }
     }
 }
 
-/// An account as the File page's pickers name it: its address and what kind it is.
+/// An account as the File page's pickers name it: its name, where it has one, its address and
+/// what kind it is.
 fn account_label(a: &AccountState) -> String {
-    format!("{}   ·   {}", a.config.email, tl!(kind(a)))
+    // Its name first, where it has one (issue #450), as the folder pane shows it.
+    match a.config.account_name.trim() {
+        "" => format!("{}   ·   {}", a.config.email, tl!(kind(a))),
+        named => format!("{named}   ·   {}   ·   {}", a.config.email, tl!(kind(a))),
+    }
 }
 
 /// Whose a certificate or key is, as its row names it: its first address, else its name.
@@ -195,7 +203,7 @@ pub fn show(s: &Session, st: &mut UiState, ui: &mut Ui, acts: &mut Vec<Action>) 
                     // the page past a narrow window's edge, where it was cut off rather than wrapped).
                     ui.set_max_width(ui.available_width().min(820.0));
                     match b.page {
-                        Page::Info => info(s, &t, (st.has_files, &st.agents), ui, &mut b, acts),
+                        Page::Info => info(s, &t, (st.has_files, &st.agents.noted), ui, &mut b, acts),
                         Page::Open => open(s, &t, ui, &mut b, acts),
                         Page::Options => options(s, st, ui, b.section, &mut b.find, acts),
                         Page::About => {
@@ -458,7 +466,7 @@ fn open(s: &Session, t: &Tokens, ui: &mut Ui, b: &mut Backstage, acts: &mut Vec<
                 "Bring in an Outlook data file (.pst, .ost) or a MailCraft one (.mailcraft). It opens as a mailbox of its own, with its folders, kept on this computer."
             )),
             |ui| {
-                let files: Vec<&str> = s.accounts.iter().filter(|a| a.is_data_file()).map(|a| a.config.email.as_str()).collect();
+                let files: Vec<&str> = s.accounts.iter().filter(|a| a.is_data_file() && !a.is_feeds()).map(|a| a.config.email.as_str()).collect();
                 let open_now = (!files.is_empty()).then(|| tf!("Open now: {files}", files = files.join(", ")));
                 // A row named for what it opens, what's open now under it (the faint status was its
                 // only label, beside a second "Open…").
@@ -511,7 +519,7 @@ fn open(s: &Session, t: &Tokens, ui: &mut Ui, b: &mut Backstage, acts: &mut Vec<
             .as_deref()
             .and_then(|id| s.account(id))
             .or_else(|| s.current_account())
-            .or_else(|| s.accounts.first())
+            .or_else(|| s.mail_accounts().next())
             .map(|a| (a.config.id.clone(), account_label(a)));
         card(
             ui,
@@ -534,7 +542,7 @@ fn open(s: &Session, t: &Tokens, ui: &mut Ui, b: &mut Backstage, acts: &mut Vec<
                             .width(300.0)
                             .selected_text(label)
                             .show_choices(ui, |ui| {
-                                for a in &s.accounts {
+                                for a in s.mail_accounts() {
                                     if ui.selectable_label(&a.config.id == id, account_label(a)).clicked() {
                                         b.export = Some(a.config.id.clone());
                                     }
@@ -542,7 +550,7 @@ fn open(s: &Session, t: &Tokens, ui: &mut Ui, b: &mut Backstage, acts: &mut Vec<
                             })
                             .response
                             .accessible_name(tl!("Account"));
-                        let ids: Vec<&String> = s.accounts.iter().map(|a| &a.config.id).collect();
+                        let ids: Vec<&String> = s.mail_accounts().map(|a| &a.config.id).collect();
                         let mut at = id;
                         crate::drop_down::keys(ui, &r, &mut at, &ids);
                         if at != id {
@@ -553,6 +561,35 @@ fn open(s: &Session, t: &Tokens, ui: &mut Ui, b: &mut Backstage, acts: &mut Vec<
             },
         );
     }
+    // News feeds (issue #543): the way to the first one that says what they are.
+    card(
+        ui,
+        t,
+        tl!("News feeds"),
+        Some(tl!("Follow the RSS and Atom feeds of websites: each new article comes into a folder beside your mail, under RSS feeds.")),
+        |ui| {
+            let n = s.feeds().len();
+            let now = if n == 0 { tl!("You follow no feed.").to_string() } else { tf!("Feeds you follow: {n}", n = crate::i18n::number(n as u64)) };
+            setting_row(ui, t, true, name(t, tl!("News feed")), Some(note(t, &now)), |ui| {
+                if ui.add_enabled(!s.prefs.work_offline, egui::Button::new(tl!("Add feed…"))).clicked() {
+                    acts.push(Action::Dialog(Dialog::add_feed(None)));
+                }
+            });
+            let about = tl!("The feeds you follow in another reader, from the file it exports (OPML).");
+            setting_row(ui, t, false, name(t, tl!("Import feeds")), Some(note(t, about)), |ui| {
+                if ui.add_enabled(!s.prefs.work_offline, egui::Button::new(tl!("Import…"))).clicked() {
+                    acts.push(Action::ImportFeeds);
+                }
+            });
+            let about = tl!("Save the list of your feeds in a file (OPML), to keep it or to follow them in another reader.");
+            let about = format!("{about} {}", tl!("An address made for you alone, as a paid podcast's, is in it too."));
+            setting_row(ui, t, false, name(t, tl!("Export feeds")), Some(note(t, &about)), |ui| {
+                if ui.add_enabled(n > 0, egui::Button::new(tl!("Export…"))).clicked() {
+                    acts.push(Action::ExportFeeds);
+                }
+            });
+        },
+    );
     // Rules to a file and back, as Outlook's Import and Export Rules.
     card(ui, t, tl!("Rules"), None, |ui| {
         setting_row(
@@ -778,4 +815,22 @@ fn addresses_read_as_written() {
     assert_eq!(readable_url("https://p.example/caf%C3%A9/"), "https://p.example/café/");
     assert_eq!(readable_url("https://p.example/%FF%"), "https://p.example/%FF%", "not UTF-8 once decoded");
     assert_eq!(readable_url("%4"), "%4");
+}
+
+/// A part of a page that opens and closes, by its name in a row of its own as wide as the page:
+/// whether it was clicked.
+fn disclosure(ui: &mut Ui, t: &Tokens, name: &str, open: bool, size: f32) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), size + 16.0), egui::Sense::click());
+    crate::widgets::named(ui, &resp, name, true, Some(open));
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, crate::sizes::CONTROL_RADIUS, t.hover_row);
+    }
+    let m = crate::bidi::Mirror::new(rect);
+    let chevron = if open { crate::icons::Icon::ChevronDown } else { m.closed() };
+    let icon = m.rect(egui::Rect::from_center_size(egui::pos2(rect.left() + 12.0, rect.center().y), egui::vec2(14.0, 14.0)));
+    crate::icons::paint(ui.painter(), icon, chevron, t.dim);
+    let name = crate::widgets::one_line(ui, name, crate::theme::semibold(size), t.text, rect.width() - 40.0);
+    let at = m.rect(egui::Rect::from_min_size(egui::pos2(rect.left() + 28.0, rect.center().y - name.size().y / 2.0), name.size()));
+    ui.painter().galley(at.min, name, t.text);
+    resp.clicked()
 }

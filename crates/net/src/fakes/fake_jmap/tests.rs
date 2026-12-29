@@ -40,6 +40,73 @@ fn a_jmap_folder_keeps_more_than_one_get() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Issue #580: past the server's `maxObjectsInGet` (100 here) it refuses to give every folder at
+/// once, and the account couldn't sync. They're asked a page at a time, a folder and those in it
+/// on different pages, and one deleted meanwhile leaves none out.
+#[test]
+fn more_folders_than_one_get_are_listed() {
+    let mut d = Data::default();
+    d.mailbox("Inbox", None, Some("inbox"));
+    let parent = d.mailbox("Projects", None, None);
+    let within: Vec<String> = (0..247).map(|n| d.mailbox(&format!("Job {n}"), Some(&parent), None)).collect();
+    d.mailbox("Deep", within.last().map(String::as_str), None);
+    d.fewer_mailboxes = 1;
+    let server = serve(d);
+    let c = crate::jmap::Client::connect(&server.base, USER, PASSWORD, false).unwrap();
+    let mut st = crate::jmap::State::default();
+    let listed = |st: &mut crate::jmap::State| {
+        let mut paths: Vec<String> = crate::jmap::list_folders(&c, st, "a1").unwrap().into_iter().map(|f| f.path).collect();
+        paths.sort();
+        paths.dedup();
+        paths
+    };
+    let paths = listed(&mut st);
+    assert_eq!(paths.len(), 249, "every one, the one deleted meanwhile (Deep) aside");
+    assert_eq!(paths.iter().filter(|p| p.starts_with("Projects/Job ")).count(), 247, "each in the folder it's in");
+    // One made is listed too, and one exactly as many as the server gives at once.
+    let make = Op::CreateFolder { path: "Projects/Job 246/New".into() };
+    crate::jmap::apply_remote(&c, &st, &make).unwrap();
+    assert!(listed(&mut st).contains(&"Projects/Job 246/New".to_string()));
+    // One deleted as another is made: as many as before, and none left out (found in review).
+    server.data.lock().unwrap().swapped_mailboxes = 1;
+    let want = |s: &Data| s.mailboxes.len();
+    let got = listed(&mut st).len();
+    assert_eq!(got, want(&server.data.lock().unwrap()));
+    server.data.lock().unwrap().mailboxes.truncate(100);
+    server.data.lock().unwrap().calls.clear();
+    assert_eq!(listed(&mut st).len(), 100);
+    assert_eq!(server.data.lock().unwrap().calls, ["Mailbox/get"], "all at once where the server gives them");
+}
+
+/// Every message downloaded ahead: their sources' blob ids are asked a page of the server's
+/// `maxObjectsInGet` (100 here) at a time; asked at once, the server refused them and the sync
+/// failed.
+#[test]
+fn more_sources_than_one_get_are_downloaded_ahead() {
+    let mut d = Data::default();
+    let inbox = d.mailbox("Inbox", None, Some("inbox"));
+    for n in 1..=250 {
+        d.deliver(
+            &inbox,
+            &mail(&format!("Message {n}"), &format!("b{n}")),
+            &[],
+            &format!("2024-05-{:02}T{:02}:{:02}:00Z", 1 + n / 60, n % 24, n % 60),
+        );
+    }
+    let server = serve(d);
+    let dir = std::env::temp_dir().join(format!("mailcraft-jmap-ahead-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = Store::open(&dir).unwrap();
+    let c = crate::jmap::Client::connect(&server.base, USER, PASSWORD, false).unwrap();
+    let mut st = crate::jmap::State::default();
+    crate::jmap::list_folders(&c, &mut st, "a1").unwrap();
+    let opts = crate::sync::SyncOptions { window: 1000, ..Default::default() }.with_offline(mailcraft_model::OFFLINE_ALL, 20);
+    let r = crate::jmap::sync_folder(&c, &mut st, &store, "a1", "INBOX", &opts).unwrap();
+    let kept = store.load_folder("a1", "INBOX").unwrap();
+    assert_eq!((r.fetched, kept.messages.iter().filter(|m| store.has_body(&m.key)).count()), (250, 250));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Issue #330: replies another program set from Friday 14:00 to Monday 08:30, formatted, keep
 /// their times and formatting when saved with only their state changed; a changed text goes as
 /// text alone, not beside a formatted copy of the old words.

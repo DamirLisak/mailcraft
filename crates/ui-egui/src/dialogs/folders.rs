@@ -2,9 +2,16 @@
 
 use super::*;
 
+/// Messages as commands name them.
+pub(crate) fn key_ids(keys: &[MessageKey]) -> Vec<String> {
+    #[cfg(test)]
+    IDS_MADE.with(|n| n.set(n.get() + keys.len()));
+    keys.iter().map(MessageKey::to_id).collect()
+}
+
 pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &mut Vec<Action>) -> bool {
     match d {
-        Dialog::ConfirmDelete { count, one } => {
+        Dialog::ConfirmDelete { count, keys, one, window } => {
             ui.set_width(crate::sizes::DIALOG_S);
             title(ui, t, "Delete permanently?");
             let what = if *count == 1 {
@@ -17,15 +24,18 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &
             if ok {
                 // A row's own Delete: its message alone, as the button does.
                 acts.push(match one {
+                    // In a message's own window: that message, listed or not.
+                    Some(k) if *window => Action::InWindow(k.clone(), Box::new(Action::Run("mail.delete", json!({"permanent": true})))),
                     Some(k) => Action::Run("list.rowAction", json!({"key": k.to_id(), "action": "delete", "permanent": true})),
-                    None => Action::Run("mail.delete", json!({"permanent": true})),
+                    None => Action::Run("mail.delete", json!({"permanent": true, "keys": key_ids(keys)})),
                 });
                 return false;
             }
             !cancel
         }
-        Dialog::MoveTo { filter, copy, chosen } => {
+        Dialog::MoveTo { keys, filter, copy, window, chosen } => {
             let copy = *copy;
+            let keys = keys.as_deref().unwrap_or_default();
             ui.set_width(crate::sizes::DIALOG_S);
             title(ui, t, if copy { "Copy to folder" } else { "Move to folder" });
             let r = ui.add(crate::widgets::line_edit(filter).hint_text(tl!("Search folders")).desired_width(f32::INFINITY));
@@ -37,10 +47,7 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &
             if before.is_none_or(|last| last.saturating_add(2) < now) {
                 r.request_focus();
             }
-            let mut accounts: Vec<String> = s.selected_iter().map(|m| m.key.account.clone()).collect();
-            accounts.sort_unstable();
-            accounts.dedup();
-            let Some(account) = accounts.first().and_then(|a| s.account(a)) else {
+            let Some(account) = keys.iter().map(|k| k.account.as_str()).min().and_then(|a| s.account(a)) else {
                 ui.label(RichText::new(tl!("Select a message first.")).color(t.dim));
                 return close_row(ui);
             };
@@ -48,10 +55,14 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &
             // The messages' own account's folders, then every other account's, each under its
             // name: mail goes into any of them (issue #82).
             let own = account.config.id.clone();
-            let others = s.accounts.iter().filter(|a| a.config.id != own);
+            // (Not the feeds' folders: nothing of the user's is kept there.)
+            let others = s.mail_accounts().filter(|a| a.config.id != own);
+            // (An item of a feed's goes back into its feed's folder, or into Deleted Items.)
+            let of_feeds = s.feed_folders_for(keys);
             let folders: Vec<&Folder> = std::iter::once(account)
                 .chain(others)
                 .flat_map(|a| a.folders.iter())
+                .filter(|f| s.feeds_account() != Some(f.account.as_str()) || of_feeds.contains(&f.path.as_str()))
                 .filter(|f| f.selectable && folder_matches(f, &needle))
                 .collect();
             // A click picks the folder and Move moves the mail there, as Move folder (issue #182):
@@ -65,7 +76,7 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &
                         of = f.account.as_str();
                         // By its address, as the folder list names it: the name on its mail
                         // is the user's own, the same for each of their accounts.
-                        let name = s.account(of).map(|a| a.mailbox_name().to_string()).unwrap_or_default();
+                        let name = s.account(of).map(|a| a.shown_name().to_string()).unwrap_or_default();
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             ui.add_space(8.0);
@@ -88,21 +99,40 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &
             }
             let (ok, cancel) = buttons(ui, t, if copy { "Copy" } else { "Move" }, chosen.is_some());
             // Enter: the folder picked, or the one the search left.
-            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let enter = super::frame::enter_pressed(ui);
             let only = (folders.len() == 1).then(|| folders.first().map(|f| (f.account.clone(), f.path.clone()))).flatten();
             let go = now.or_else(|| chosen.clone().filter(|_| ok || enter)).or_else(|| only.filter(|_| enter));
             if let Some((to, path)) = go {
-                acts.push(Action::Run(if copy { "mail.copy" } else { "mail.move" }, json!({"folder": path, "account": to})));
+                let id = if copy { "mail.copy" } else { "mail.move" };
+                acts.push(match keys {
+                    [k] if *window => Action::InWindow(k.clone(), Box::new(Action::Run(id, json!({"folder": path, "account": to})))),
+                    _ => Action::Run(id, json!({"folder": path, "account": to, "keys": key_ids(keys)})),
+                });
                 return false;
             }
             !cancel
         }
         Dialog::FolderName { account, parent, rename, name, error } => {
             ui.set_width(crate::sizes::DIALOG_S);
-            title(ui, t, if rename.is_some() { "Rename folder" } else { "New folder" });
+            let feed = rename.as_deref().is_some_and(|path| s.feed_of(account, path).is_some());
+            // (What the feeds' account has beside feeds is groups of them.)
+            let group = !feed && s.feeds_account() == Some(account.as_str());
+            title(
+                ui,
+                t,
+                if feed {
+                    "Rename feed"
+                } else if group {
+                    if rename.is_some() { "Rename group" } else { "New group" }
+                } else if rename.is_some() {
+                    "Rename folder"
+                } else {
+                    "New folder"
+                },
+            );
             if rename.is_none() {
                 let place = parent.as_deref().and_then(|p| s.folder(account, p)).map(Folder::display_name);
-                let who = s.account(account).map(|a| a.mailbox_name().to_string()).unwrap_or_default();
+                let who = s.account(account).map(|a| crate::feeds::heading(a).unwrap_or_else(|| a.shown_name().to_string())).unwrap_or_default();
                 let text = match place {
                     Some(p) => tf!("Inside {folder} ({account})", folder = p, account = who),
                     None => tf!("At the top of {account}", account = who),
@@ -110,13 +140,23 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &
                 ui.label(RichText::new(text).color(t.dim).small());
                 ui.add_space(4.0);
             }
-            label_over(ui, t, "Folder name");
-            let r = ui.add(crate::widgets::line_edit(name).desired_width(f32::INFINITY));
+            let label = label_over(
+                ui,
+                t,
+                if feed {
+                    "Feed name"
+                } else if group {
+                    "Group name"
+                } else {
+                    "Folder name"
+                },
+            );
+            let r = ui.add(crate::widgets::line_edit(name).desired_width(f32::INFINITY)).labelled_by(label);
             // As it opens: renaming, the name it has selected, so what's typed replaces it.
             let mut opening = ui.memory(|m| m.focused().is_none());
             crate::look::fields::focus_selecting_all(ui, &r, name, &mut opening);
             // One field: Enter means OK wherever the focus is.
-            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let enter = super::frame::enter_pressed(ui);
             if let Some(e) = error {
                 field_error(ui, t, e);
             }
@@ -151,13 +191,18 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &
                 // The top level, by the account's address as the folder pane names it (it was
                 // "(Top level)" in italics).
                 if needle.is_empty() {
-                    let top = folder_row(ui, t, Icon::Folder, acc.mailbox_name(), 0, *chosen == Some(None));
+                    let heading = crate::feeds::heading(acc);
+                    let top = folder_row(ui, t, Icon::Folder, heading.as_deref().unwrap_or(acc.shown_name()), 0, *chosen == Some(None));
                     if top.clicked() {
                         *chosen = Some(None);
                     }
                     now |= top.double_clicked();
                 }
-                for f in acc.folders.iter().filter(|f| !mailcraft_engine::model::is_within(&f.path, folder, d) && folder_matches(f, &needle)) {
+                // (A feed goes in a group, never in another feed.)
+                let takes = |f: &Folder| !acc.is_feeds() || !f.selectable;
+                for f in
+                    acc.folders.iter().filter(|f| takes(f) && !mailcraft_engine::model::is_within(&f.path, folder, d) && folder_matches(f, &needle))
+                {
                     let picked = chosen.as_ref().is_some_and(|c| c.as_deref() == Some(f.path.as_str()));
                     // Under the account's row.
                     let row = folder_row(ui, t, crate::panes::nav::role_icon(f.look()), &crate::i18n::folder(f), f.depth() + 1, picked);
@@ -171,29 +216,93 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &
                 field_error(ui, t, e);
             }
             let (ok, cancel) = buttons(ui, t, "Move", chosen.is_some());
-            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let enter = super::frame::enter_pressed(ui);
             if let Some(parent) = chosen.clone().filter(|_| ok || now || enter) {
                 *error = None;
                 acts.push(Action::Submit("folder.move", json!({"account": account, "folder": folder, "parent": parent})));
             }
             !cancel
         }
+        Dialog::CopyFolder { account, folder, filter, chosen, error } => {
+            ui.set_width(crate::sizes::DIALOG_S);
+            let name = match folder {
+                Some(f) => s.folder(account, f).map(crate::i18n::folder),
+                None => s.account(account).map(|a| a.shown_name().to_string()),
+            };
+            title(ui, t, &tf!("Copy “{folder}” to", folder = name.unwrap_or_default()));
+            let r = ui.add(crate::widgets::line_edit(filter).hint_text(tl!("Search folders")).desired_width(f32::INFINITY));
+            if ui.memory(|m| m.focused().is_none()) {
+                r.request_focus();
+            }
+            let needle = filter.to_lowercase();
+            let mut now = false;
+            folder_list(ui, t, |ui| {
+                for a in s.accounts_for_folders(account) {
+                    let id = &a.config.id;
+                    let mut row = |ui: &mut Ui, icon, name: &str, depth, path: Option<&str>| {
+                        let picked = chosen.as_ref().is_some_and(|(a, p)| a == id && p.as_deref() == path);
+                        let r = folder_row(ui, t, icon, name, depth, picked);
+                        if r.clicked() {
+                            *chosen = Some((id.clone(), path.map(str::to_string)));
+                        }
+                        now |= r.double_clicked();
+                    };
+                    // The account itself: its top level.
+                    if needle.is_empty() || a.shown_name().to_lowercase().contains(&needle) {
+                        row(ui, Icon::Folder, a.shown_name(), 0, None);
+                    }
+                    // (No folder goes in one where the account has none in folders, as POP's.)
+                    for f in a.folders.iter().filter(|f| f.delimiter.is_some() && folder_matches(f, &needle)) {
+                        row(ui, crate::panes::nav::role_icon(f.look()), &crate::i18n::folder(f), f.depth() + 1, Some(&f.path));
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            let about = tl!("The folders in it are copied too, and stay here. Messages already there aren't copied twice.");
+            ui.add(egui::Label::new(RichText::new(about).color(t.dim).small()).wrap());
+            // (docs/gaps.md: Microsoft Graph makes a message only as a draft.)
+            if chosen.as_ref().and_then(|(a, _)| s.account(a)).is_some_and(|a| a.config.graph.is_some()) {
+                let drafts = tl!("Microsoft 365 shows mail copied there as drafts, in Outlook too.");
+                ui.add(egui::Label::new(RichText::new(drafts).color(t.warn).small()).wrap());
+            }
+            if let Some(e) = error {
+                field_error(ui, t, e);
+            }
+            let (ok, cancel) = buttons(ui, t, "Copy", chosen.is_some());
+            let enter = super::frame::enter_pressed(ui);
+            if let Some((to, parent)) = chosen.clone().filter(|_| ok || now || enter) {
+                *error = None;
+                acts.push(Action::Submit("folder.copyTo", json!({"account": account, "folder": folder, "to": to, "parent": parent})));
+            }
+            !cancel
+        }
         Dialog::DeleteFolder { account, folder, name, error } => {
             ui.set_width(crate::sizes::DIALOG_S);
-            title(ui, t, &tf!("Delete “{folder}”?", folder = name));
-            let text = tl!("The folder, its subfolders and all the mail in them will be deleted for good. This can't be undone.");
+            let q = if s.is_feed_group(account, folder) {
+                tf!("Remove the group “{name}”?", name = name)
+            } else {
+                tf!("Delete “{folder}”?", folder = name)
+            };
+            title(ui, t, &q);
+            // A group of feeds: what's in it stays.
+            let group = s.is_feed_group(account, folder);
+            let text = if group {
+                tl!("Its feeds stay: they move out of it.")
+            } else {
+                tl!("The folder, its subfolders and all the mail in them will be deleted for good. This can't be undone.")
+            };
             ui.label(RichText::new(text).color(t.dim));
             if let Some(e) = error {
                 field_error(ui, t, e);
             }
-            let (ok, cancel) = danger_buttons(ui, t, "Delete", true);
+            let (ok, cancel) = danger_buttons(ui, t, if group { "Remove" } else { "Delete" }, true);
             if ok {
                 *error = None;
                 acts.push(Action::Submit("folder.delete", json!({"account": account, "folder": folder})));
             }
             !cancel
         }
-        Dialog::FolderProperties { name, account, location, total, unread, size, archive } => {
+        Dialog::FolderProperties { name, account, location, total, unread, size, count, archive } => {
             // One width with AutoArchive or without (it changed with what it showed).
             ui.set_width(crate::sizes::DIALOG_M);
             title(ui, t, &tf!("{folder} properties", folder = name));
@@ -212,8 +321,20 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &
                 }
             });
             ui.add_space(8.0);
+            // What its row in the folder pane counts, as Outlook's General tab (issue #527).
+            ui.separator();
+            ui.label(RichText::new(tl!("In the folder pane")).strong());
+            ui.radio_value(&mut count.all, false, tl!("Show the number of unread messages"));
+            ui.radio_value(&mut count.all, true, tl!("Show the number of all messages"));
+            ui.add_space(8.0);
             // Its AutoArchive setting (issue #180), as Outlook's AutoArchive tab.
-            let Some(a) = archive else { return close_row(ui) };
+            let Some(a) = archive else {
+                let (ok, cancel) = buttons(ui, t, "Save", true);
+                if ok {
+                    acts.push(Action::Submit("folder.count", count.params()));
+                }
+                return !cancel;
+            };
             ui.separator();
             ui.label(RichText::new(tl!("AutoArchive")).strong());
             ui.radio_value(&mut a.mode, super::FolderMode::Off, tl!("Don't archive this folder"));
@@ -230,6 +351,7 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &
             }
             let (ok, cancel) = buttons(ui, t, "Save", ready);
             if ok {
+                acts.push(Action::Run("folder.count", count.params()));
                 acts.push(Action::Submit("autoArchive.folder", a.params()));
             }
             !cancel
@@ -258,7 +380,7 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &
 
 /// The folders to pick from, as the folder pane has them, in a framed list that scrolls (they were
 /// a bare list of names, indented with spaces).
-fn folder_list(ui: &mut Ui, t: &Tokens, rows: impl FnOnce(&mut Ui)) {
+pub(super) fn folder_list(ui: &mut Ui, t: &Tokens, rows: impl FnOnce(&mut Ui)) {
     egui::Frame::new().stroke(egui::Stroke::new(1.0, t.border)).corner_radius(crate::sizes::CONTROL_RADIUS).inner_margin(Margin::same(4)).show(
         ui,
         |ui| {
@@ -272,7 +394,7 @@ fn folder_list(ui: &mut Ui, t: &Tokens, rows: impl FnOnce(&mut Ui)) {
 
 /// A folder's row to pick: its icon `depth` in, its name; `picked` lit as the folder pane lights
 /// the folder open.
-fn folder_row(ui: &mut Ui, t: &Tokens, icon: Icon, name: &str, depth: usize, picked: bool) -> egui::Response {
+pub(super) fn folder_row(ui: &mut Ui, t: &Tokens, icon: Icon, name: &str, depth: usize, picked: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
     widgets::named(ui, &resp, name, true, Some(picked));
     if picked {
@@ -297,4 +419,30 @@ fn folder_matches(f: &Folder, needle: &str) -> bool {
     needle.is_empty()
         || crate::i18n::folder(f).to_lowercase().contains(needle)
         || mailcraft_engine::model::utf7::decode(&f.path).to_lowercase().contains(needle)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many messages' ids [`key_ids`] made (a folder's can be 100,000: never each frame).
+    pub(crate) static IDS_MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// What the folder pane counts of a folder, being chosen in its Properties (issue #527).
+#[derive(Clone, Debug, Default)]
+pub struct FolderCount {
+    pub account: String,
+    pub folder: String,
+    /// All its messages, not only the unread.
+    pub all: bool,
+}
+
+impl FolderCount {
+    pub fn of(s: &Session, f: &mailcraft_engine::model::Folder) -> FolderCount {
+        FolderCount { account: f.account.clone(), folder: f.path.clone(), all: s.counts_all(f) }
+    }
+
+    /// As `folder.count` takes it.
+    fn params(&self) -> serde_json::Value {
+        json!({"account": self.account, "folder": self.folder, "counts": if self.all { "all" } else { "unread" }})
+    }
 }

@@ -72,7 +72,10 @@ fn block(data: &mut &[u8], depth: usize) -> print::Block {
                     valign: [print::VAlign::Top, print::VAlign::Middle, print::VAlign::Bottom][usize::from(byte(data) % 3)],
                     height: (byte(data) % 3 == 0).then(|| length(data)),
                     radius: length(data),
+                    beside: [length(data), length(data)],
                     borders: [line(data), line(data), line(data), line(data)],
+                    // Past the table's last row too.
+                    rows: [0, 1, 2, 3, 4, u16::MAX][usize::from(byte(data) % 6)],
                 })
                 .collect()
         })
@@ -86,6 +89,7 @@ fn block(data: &mut &[u8], depth: usize) -> print::Block {
         spacing: length(data),
         padding: length(data),
         radius: length(data),
+        beside: [length(data), length(data)],
         border: line(data),
     })
 }

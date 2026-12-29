@@ -5,9 +5,8 @@
 //! the card's PIN), and signing and decrypting happen there ([`mailcraft_keys`]).
 
 use mailcraft_keys::KeyRef;
-use mailcraft_model::{Private, Revocation};
+use mailcraft_model::{CertificateKey, Private, Revocation};
 use mailcraft_smime as smime;
-use serde::{Deserialize, Serialize};
 use smime::revocation::{self as rev, Status};
 
 use super::*;
@@ -86,6 +85,28 @@ impl Me {
     }
 }
 
+/// The identity `kept` for signing in to a server (issue #536: an LDAP directory), its key asked
+/// wherever it is. A kept PIN its card refuses is tried once, and `refused` told, to forget it.
+pub(crate) fn signs_in(kept: &CertificateKey, refused: impl Fn() + Send + Sync + 'static) -> std::result::Result<crate::ldap::Identity, String> {
+    let me = kept::opened(kept).ok_or("the certificate's key can't be read: choose the certificate again")?;
+    let chain = me.chain.clone();
+    let wrong = std::sync::atomic::AtomicBool::new(false);
+    let sign = move |how, digest: &[u8]| {
+        if wrong.load(Ordering::Relaxed) {
+            return Err(SIGN_IN_PIN_WRONG.to_string());
+        }
+        me.with_key(|k| k.sign(how, digest)).map_err(|e| match e {
+            KeyError::WrongKeptPin => {
+                wrong.store(true, Ordering::Relaxed);
+                refused();
+                SIGN_IN_PIN_WRONG.to_string()
+            }
+            KeyError::Other(e) => e,
+        })
+    };
+    Ok(crate::ldap::Identity { chain, sign: Arc::new(sign) })
+}
+
 fn with_held<T>(
     at: &KeyRef,
     pin: Option<&str>,
@@ -140,17 +161,25 @@ fn open_card(
 /// at once, so it's never tried again: a card locks after a few wrong ones.
 const PIN_WRONG: &str = "the card refused its PIN, so MailCraft forgot it: the card would lock if it were tried again (give it again in File › Info › Security › Use a smart card…)";
 
+/// The same, of a certificate that signs in to a directory.
+const SIGN_IN_PIN_WRONG: &str =
+    "the card refused its PIN, so MailCraft forgot it: the card would lock if it were tried again. Choose the certificate again, with its PIN";
+
 /// The certificates whose keys are held elsewhere: on the cards `module` sees, or in the
 /// system's own store (the macOS Keychain, the Windows certificate store).
-fn find_held(module: Option<&str>, pin: Option<&str>) -> std::result::Result<Vec<mailcraft_model::HeldKey>, String> {
+fn find_held(module: Option<&str>, pin: Option<&str>, used: mailcraft_keys::Use) -> std::result::Result<Vec<mailcraft_model::HeldKey>, String> {
     let found = match module {
         Some(m) => mailcraft_keys::pkcs11::certificates(m, pin).map_err(|e| e.to_string())?,
         #[cfg(target_os = "macos")]
-        None => mailcraft_keys::macos::certificates().map_err(|e| e.to_string())?,
+        None => mailcraft_keys::macos::certificates(used).map_err(|e| e.to_string())?,
         #[cfg(windows)]
-        None => mailcraft_keys::windows::certificates().map_err(|e| e.to_string())?,
+        None => mailcraft_keys::windows::certificates(used).map_err(|e| e.to_string())?,
         #[cfg(not(any(target_os = "macos", windows)))]
-        None => return Err("this system's keychain can't sign for MailCraft: use a smart card's module, or import a .p12 file".into()),
+        None => {
+            // Only a system's own store is looked through for a use.
+            let _ = used;
+            return Err("this system's keychain can't sign for MailCraft: use a smart card's module, or import a .p12 file".into());
+        }
     };
     Ok(found
         .into_iter()
@@ -196,21 +225,20 @@ fn identity(account: String, done: std::result::Result<kept::Has, String>) -> Ev
 
 impl Pool {
     /// A draft encrypted to the account's own certificate, at once (it may be the last thing
-    /// before MailCraft closes). Without the key it stays as it is, and the user is told.
-    pub(crate) fn seal(&self, account: &AccountConfig, raw: Vec<u8>) -> Vec<u8> {
+    /// before MailCraft closes). Without the key it's `None`: not saved, and said so as the
+    /// draft's save, or its keep (`keep`; [`unsealed`]), never filed as it is (it went to the
+    /// server in plain text).
+    pub(crate) fn seal(&self, account: &AccountConfig, raw: Vec<u8>, keep: bool) -> Option<Vec<u8>> {
         let sealed = kept(self.creds.as_ref(), account).map_err(KeyError::Other).and_then(|me| {
             let own = me.chain.first().cloned().ok_or_else(|| other("the certificate is missing"))?;
             protect(&raw, &me, false, &[own], true, false)
         });
         forget_wrong_pin(self.creds.as_ref(), account, None, &sealed);
         match sealed {
-            Ok(s) => s,
+            Ok(s) => Some(s),
             Err(e) => {
-                self.sink.emit(Event::Notice {
-                    account: account.id.clone(),
-                    message: format!("the draft couldn't be encrypted, so it's saved as it is: {e}"),
-                });
-                raw
+                self.sink.emit(unsealed(&account.id, &raw, &e.to_string(), keep));
+                None
             }
         }
     }
@@ -218,12 +246,16 @@ impl Pool {
     pub(crate) fn smime(&mut self, job: Job) {
         let (creds, sink) = (self.creds.clone(), self.sink.clone());
         let unstarted = Unstarted::of(&job);
+        let still = self.still(job.account());
         let spawned = crate::worker::routing::spawn("mail-smime", move || match job {
             Job::ImportIdentity { account, data, password } => {
-                let done = smime::read_p12(&data, &password.0)
-                    .map_err(|e| e.to_string())
-                    .and_then(|id| kept::take(creds.as_ref(), &account, &Me::from(id), now()));
-                sink.emit(identity(account.id, done));
+                let done = match smime::read_p12(&data, &password.0) {
+                    Ok(id) => kept::take(creds.as_ref(), &account, &Me::from(id), now(), &still),
+                    Err(e) => Some(Err(e.to_string())),
+                };
+                if let Some(done) = done {
+                    sink.emit(identity(account.id, done));
+                }
             }
             Job::ForgetIdentity { account } => kept::forget_current(creds.as_ref(), &account),
             Job::ForgetOlderIdentity { account, fingerprint } => kept::forget_older(creds.as_ref(), &account, &fingerprint),
@@ -248,15 +280,16 @@ impl Pool {
                 };
                 sink.emit(event);
             }
-            Job::FindHeldKeys { module, pin } => {
-                let (keys, error) = match find_held(module.as_deref(), pin.as_ref().map(|p| p.0.as_str())) {
+            Job::FindHeldKeys { module, pin, sign_in } => {
+                let used = if sign_in { mailcraft_keys::Use::SignIn } else { mailcraft_keys::Use::Mail };
+                let (keys, error) = match find_held(module.as_deref(), pin.as_ref().map(|p| p.0.as_str()), used) {
                     Ok(k) => (k, None),
                     Err(e) => (Vec::new(), Some(e)),
                 };
                 sink.emit(Event::HeldKeys { keys, error });
             }
             Job::UseHeldKey { account, at, cert, pin } => {
-                let done = serde_json::from_str::<KeyRef>(&at).map_err(|_| "the key can't be found again".to_string()).and_then(|at| {
+                let found = serde_json::from_str::<KeyRef>(&at).map_err(|_| "the key can't be found again".to_string()).and_then(|at| {
                     // The issuers Windows knows go with it, as a .p12's do, so readers can check it.
                     #[cfg(windows)]
                     let chain = [vec![cert], mailcraft_keys::windows::issuers(&at)].concat();
@@ -267,9 +300,15 @@ impl Pool {
                     let typed = pin.as_ref().map(|p| p.0.as_str());
                     with_held(&at, typed, mailcraft_keys::pkcs11::PinFrom::Typed, |k| smime::sign_with(b"MailCraft", &chain, k, now()))
                         .map_err(|e| e.to_string())?;
-                    kept::take(creds.as_ref(), &account, &Me { chain, key: MyKey::Held { at, pin } }, now())
+                    Ok(Me { chain, key: MyKey::Held { at, pin } })
                 });
-                sink.emit(identity(account.id, done));
+                let done = match found {
+                    Ok(me) => kept::take(creds.as_ref(), &account, &me, now(), &still),
+                    Err(e) => Some(Err(e)),
+                };
+                if let Some(done) = done {
+                    sink.emit(identity(account.id, done));
+                }
             }
             Job::CheckRevocation { chain } => {
                 let status = revocation(&chain, now(), &|r| crate::http::send_public(r).ok().filter(|a| a.ok()).map(|a| a.body));
@@ -483,7 +522,7 @@ X-Mailer: MailCraft 0.26.0\r\nUser-Agent: MailCraft\r\nMIME-Version: 1.0\r\nCont
     #[test]
     #[ignore = "needs the test identities imported into Current User › Personal"]
     fn a_windows_store_certificate_signs_encrypts_and_decrypts() {
-        let found = find_held(None, None).unwrap();
+        let found = find_held(None, None, mailcraft_keys::Use::Mail).unwrap();
         let account = AccountConfig { id: "store".into(), ..Default::default() };
         for who in ["riley@studio.example", "zoe@posteo.example"] {
             let held = found.iter().find(|h| h.label.contains(who)).unwrap_or_else(|| panic!("{who}: {found:?}"));

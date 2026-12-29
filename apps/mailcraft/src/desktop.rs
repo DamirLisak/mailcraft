@@ -13,6 +13,8 @@ pub(crate) mod notified;
 pub(crate) mod organisation;
 pub(crate) mod start;
 pub(crate) mod state_writer;
+#[cfg(target_os = "windows")]
+pub(crate) mod title_bars;
 pub(crate) mod tray;
 pub(crate) mod ui_font;
 pub(super) mod video;
@@ -60,6 +62,9 @@ pub(crate) struct Desktop {
     /// The window draws its own title bar (Windows, issue #22), and what keeps it borderless.
     pub(crate) own_title_bar: bool,
     pub(crate) frame_guard: Option<window_frame::FrameGuard>,
+    /// The title bars Windows draws on the windows of their own (issue #561).
+    #[cfg(target_os = "windows")]
+    pub(crate) title_bars: title_bars::TitleBars,
     /// The window opened on X11 (Linux and the BSDs, `window/display.rs`): through XWayland on a
     /// Wayland desktop too, where attachments drag out as on X11 itself.
     pub(crate) x11: bool,
@@ -122,6 +127,11 @@ impl Services for Desktop {
         if let Some(guard) = &self.frame_guard {
             guard.before_zoom();
         }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn title_bars(&mut self, dark: bool) {
+        self.title_bars.follow(dark);
     }
 
     /// The system's cursor, in physical pixels (winit makes MailCraft per-monitor DPI aware).
@@ -265,6 +275,8 @@ impl Services for Desktop {
             c.arg(file);
             c
         };
+        #[cfg(all(unix, not(target_os = "macos")))]
+        start_again::without_ours(&mut cmd);
         cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
     }
     fn cjk_font(&mut self, lang: &str) -> Option<(Vec<u8>, u32)> {
@@ -346,7 +358,7 @@ impl Services for Desktop {
     fn pick_certificate(&mut self) -> Option<PathBuf> {
         let file = Self::modal(|| {
             self.dialog(&words("Import certificate"))
-                .add_filter(words("Certificate with its key"), &["p12", "pfx"])
+                .add_filter(words("Certificate with its key"), &endings(&["p12", "pfx"]))
                 .add_filter(words("All files"), &["*"])
                 .pick_file()
         });
@@ -355,7 +367,7 @@ impl Services for Desktop {
     fn pick_server_certificate(&mut self) -> Option<PathBuf> {
         let file = Self::modal(|| {
             self.dialog(&words("Trust a certificate file"))
-                .add_filter(words("Certificate"), &["pem", "crt", "cer", "der"])
+                .add_filter(words("Certificate"), &endings(&["pem", "crt", "cer", "der"]))
                 .add_filter(words("All files"), &["*"])
                 .pick_file()
         });
@@ -364,7 +376,7 @@ impl Services for Desktop {
     fn pick_pgp_key(&mut self) -> Option<PathBuf> {
         let file = Self::modal(|| {
             self.dialog(&words("Import OpenPGP key"))
-                .add_filter(words("OpenPGP key"), &["asc", "gpg", "key", "pgp"])
+                .add_filter(words("OpenPGP key"), &endings(&["asc", "gpg", "key", "pgp"]))
                 .add_filter(words("All files"), &["*"])
                 .pick_file()
         });
@@ -372,14 +384,26 @@ impl Services for Desktop {
     }
     fn pick_rules_file(&mut self) -> Option<PathBuf> {
         let file = Self::modal(|| {
-            self.dialog(&words("Import rules")).add_filter(words("MailCraft rules"), &["json"]).add_filter(words("All files"), &["*"]).pick_file()
+            self.dialog(&words("Import rules"))
+                .add_filter(words("MailCraft rules"), &endings(&["json"]))
+                .add_filter(words("All files"), &["*"])
+                .pick_file()
+        });
+        self.used(file, false)
+    }
+    fn pick_feeds_file(&mut self) -> Option<PathBuf> {
+        let file = Self::modal(|| {
+            self.dialog(&words("Import feeds"))
+                .add_filter(words("List of feeds (OPML)"), &endings(&["opml", "xml"]))
+                .add_filter(words("All files"), &["*"])
+                .pick_file()
         });
         self.used(file, false)
     }
     fn pick_categories_file(&mut self) -> Option<PathBuf> {
         let file = Self::modal(|| {
             self.dialog(&words("Import categories"))
-                .add_filter(words("MailCraft categories"), &["json"])
+                .add_filter(words("MailCraft categories"), &endings(&["json"]))
                 .add_filter(words("All files"), &["*"])
                 .pick_file()
         });
@@ -393,29 +417,32 @@ impl Services for Desktop {
         }
         Self::modal(|| {
             d.set_title(words("Open data file"))
-                .add_filter(words("Data files"), &["pst", "ost", "mailcraft"])
-                .add_filter(words("Outlook data files"), &["pst", "ost"])
-                .add_filter(words("MailCraft data files"), &["mailcraft"])
+                .add_filter(words("Data files"), &endings(&["pst", "ost", "mailcraft"]))
+                .add_filter(words("Outlook data files"), &endings(&["pst", "ost"]))
+                .add_filter(words("MailCraft data files"), &endings(&["mailcraft"]))
                 .pick_file()
         })
     }
     fn pick_mail_file(&mut self) -> Option<PathBuf> {
         let file = Self::modal(|| {
-            self.dialog(&words("Open mail file")).add_filter(words("Mail files"), &["eml", "msg"]).add_filter(words("All files"), &["*"]).pick_file()
+            self.dialog(&words("Open mail file"))
+                .add_filter(words("Mail files"), &endings(&["eml", "msg"]))
+                .add_filter(words("All files"), &["*"])
+                .pick_file()
         });
         self.used(file.as_ref(), false);
         file
     }
     fn pick_pictures(&mut self) -> Vec<PathBuf> {
         let files = Self::modal(|| {
-            self.dialog(&words("Insert pictures")).add_filter(words("Pictures"), &["png", "jpg", "jpeg", "gif", "webp", "bmp"]).pick_files()
+            self.dialog(&words("Insert pictures")).add_filter(words("Pictures"), &endings(&["png", "jpg", "jpeg", "gif", "webp", "bmp"])).pick_files()
         })
         .unwrap_or_default();
         self.used(files.first(), false);
         files
     }
     fn clipboard_picture(&mut self) -> Option<Vec<u8>> {
-        let img = read_clipboard(|c| c.get_image().ok())?;
+        let img = read_clipboard(arboard::Clipboard::get_image)?;
         let (w, h) = (u32::try_from(img.width).ok()?, u32::try_from(img.height).ok()?);
         let rgba = image::RgbaImage::from_raw(w, h, img.bytes.into_owned())?;
         let mut png = Vec::new();
@@ -524,11 +551,7 @@ pub(crate) fn shell_open(target: &std::ffi::OsStr) -> Result<(), String> {
         // A folder opens in Explorer: ShellExec_RunDLL quietly does nothing with one (Options ›
         // Data files › Open folder never opened).
         if std::path::Path::new(target).is_dir() {
-            return std::process::Command::new(crate::windows_programs::path("explorer.exe"))
-                .arg(target)
-                .spawn()
-                .map(drop)
-                .map_err(|e| e.to_string());
+            return explorer(target).spawn().map(drop).map_err(|e| e.to_string());
         }
         std::process::Command::new(crate::windows_programs::path("rundll32.exe"))
             .arg("shell32.dll,ShellExec_RunDLL")
@@ -537,10 +560,60 @@ pub(crate) fn shell_open(target: &std::ffi::OsStr) -> Result<(), String> {
             .map(drop)
             .map_err(|e| e.to_string())
     }
+    // Started again on the software renderer, MailCraft's own settings for that aren't the opened
+    // program's (`that_detached` passes the environment on as it is).
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if start_again::has_ours() {
+        let mut why = "nothing here opens it".to_string();
+        for mut cmd in open::commands(target) {
+            start_again::without_ours(&mut cmd);
+            cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+            match cmd.spawn() {
+                Ok(mut child) => {
+                    // Waited for where it holds nothing up, so it isn't left a zombie.
+                    off_thread(std::thread::Builder::new().name("opened".into()), "opening", move || drop(child.wait()));
+                    return Ok(());
+                }
+                Err(e) => why = e.to_string(),
+            }
+        }
+        return Err(why);
+    }
     #[cfg(not(windows))]
     {
         open::that_detached(target).map_err(|e| e.to_string())
     }
+}
+
+/// Explorer, to show the folder `target`: in quotes where a comma is in it and Rust adds none (it
+/// quotes for a space alone), as Explorer takes what follows a comma for another argument, and
+/// opened another folder.
+#[cfg(windows)]
+fn explorer(target: &std::ffi::OsStr) -> std::process::Command {
+    use std::os::windows::process::CommandExt as _;
+    let mut cmd = std::process::Command::new(crate::windows_programs::path("explorer.exe"));
+    let text = target.to_string_lossy();
+    if text.contains(',') && !text.contains([' ', '\t', '"']) {
+        let mut quoted = std::ffi::OsString::from("\"");
+        quoted.push(target);
+        quoted.push("\"");
+        cmd.raw_arg(quoted);
+    } else {
+        cmd.arg(target);
+    }
+    cmd
+}
+
+/// The endings of a kind of file as a file dialog is asked for them: on Linux and the BSDs, where
+/// the dialogs match them letter for letter, in capitals too (a camera's `DSC_0001.JPG` wasn't
+/// listed, with no "All files" to find it by).
+fn endings(of: &[&str]) -> Vec<String> {
+    endings_for(of, cfg!(all(unix, not(target_os = "macos"))))
+}
+
+fn endings_for(of: &[&str], by_letter: bool) -> Vec<String> {
+    let capitals = of.iter().filter(|_| by_letter).map(|e| e.to_ascii_uppercase()).filter(|e| !of.contains(&e.as_str()));
+    of.iter().map(|e| e.to_string()).chain(capitals).collect()
 }
 
 /// Most bytes a picture taken from Office's clipboard folder may have.
@@ -582,6 +655,23 @@ fn office_file(src: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder with a comma in its name goes to Explorer in quotes.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_with_a_comma_is_quoted_for_explorer() {
+        let line = |folder: &str| format!("{:?}", explorer(std::ffi::OsStr::new(folder)));
+        assert!(line(r"D:\Mail,old").ends_with(r#" "D:\Mail,old""#), "{}", line(r"D:\Mail,old"));
+        assert!(!line(r"D:\Mail").contains("\"\""), "{}", line(r"D:\Mail"));
+    }
+
+    /// Linux's file dialogs match a file's ending letter for letter: capitals are asked for too.
+    #[test]
+    fn file_dialogs_list_endings_in_capitals() {
+        assert_eq!(endings_for(&["png", "jpg"], true), ["png", "jpg", "PNG", "JPG"]);
+        assert_eq!(endings_for(&["*"], true), ["*"]);
+        assert_eq!(endings_for(&["png"], false), ["png"]);
+    }
 
     /// Chinese on macOS 26, which has no `PingFang.ttc`, comes in another Chinese font, never in a
     /// Japanese or Korean one first, nor in the PingFang egui can't draw (issue #411). Each font

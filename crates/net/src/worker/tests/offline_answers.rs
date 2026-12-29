@@ -87,7 +87,10 @@ fn an_account_offline_is_answered_by_the_pool() {
     assert_eq!(said(&mut pool, Job::GetVacation { account: "a1".into() }), std::slice::from_ref(&away));
     assert_eq!(said(&mut pool, Job::SetVacation { account: "a1".into(), vacation: Vacation::default() }), [away]);
     assert_eq!(
-        said(&mut pool, Job::FileCopies { account: "a1".into(), folder: "Archive".into(), mail: vec![(key.clone(), Flags::default())], moved: true }),
+        said(
+            &mut pool,
+            Job::FileCopies { account: "a1".into(), folder: "Archive".into(), mail: vec![(key.clone(), Flags::default())], moved: true, unless: 0 }
+        ),
         [Event::CopiesFiled { account: "a1".into(), folder: "Archive".into(), done: Vec::new(), failed: vec![(key, offline.into())], moved: true }]
     );
     let path = "mail/note.eml";
@@ -148,4 +151,29 @@ fn an_account_offline_is_answered_by_the_pool() {
     assert!(pool.configs.is_empty() && pool.workers.is_empty());
     pool.submit(Job::WorkOffline { on: false });
     assert!(pool.workers.is_empty(), "nothing left to start");
+}
+
+/// Issue #549: an account whose sign-in isn't kept asks for it by its state; looking at its mail
+/// says nothing beside it ("the account is not connected", at each start).
+#[test]
+fn an_account_waiting_for_its_sign_in_says_so_once() {
+    let store = crate::fake::store("unsigned");
+    let mut pool = Pool::new(store, Arc::new(MemoryCredentials::default()));
+    pool.submit(Job::Start { account: crate::worker::tests::imap_account("a1", 1), password: None });
+    let mut seen = Vec::new();
+    eventually("asked for", || {
+        seen.extend(pool.poll());
+        seen.iter().any(|e| matches!(e, Event::Status { status: SyncStatus::NeedsPassword { .. }, .. }))
+    });
+    eventually("its thread ended", || {
+        seen.extend(pool.poll());
+        !pool.workers.contains_key("a1")
+    });
+    for job in [
+        Job::SyncAll { account: "a1".into() },
+        Job::SyncFolder { account: "a1".into(), folder: "INBOX".into() },
+        Job::MoreMail { account: "a1".into(), folder: "INBOX".into(), more: 5 },
+    ] {
+        assert_eq!(said(&mut pool, job.clone()), [], "{job:?}");
+    }
 }

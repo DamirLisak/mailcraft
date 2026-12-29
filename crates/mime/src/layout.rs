@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::RichText;
 
 mod blocks;
+mod box_row;
 mod collapse;
 mod flat;
 mod node;
@@ -30,6 +31,7 @@ pub(crate) use parse::void;
 use parse::{parse, parse_as};
 use ready::{How, write_as};
 pub(crate) use ready::{Ready, ready, sized_html};
+pub use row_spans::{places, spans_rows};
 pub use write::to_html;
 
 /// Tables nested deeper than this are flattened into text.
@@ -131,6 +133,16 @@ pub struct Table {
     /// The line around it (`border`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub border: Option<Line>,
+    /// Room kept beside it, outside its line, `[right, left]` in pixels (a box's `margin-right`
+    /// and `margin-left`): what's next to it stands that far off, as in a browser (#445). Kept on
+    /// the table rather than in another table around it, which made a box two tables deep, and
+    /// a box set a share of its room wide took that share of what the room left.
+    #[serde(default, skip_serializing_if = "no_room_beside")]
+    pub beside: [u16; 2],
+}
+
+fn no_room_beside(beside: &[u16; 2]) -> bool {
+    *beside == [0, 0]
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -142,6 +154,10 @@ pub struct Cell {
     pub align: Align,
     /// Columns it spans.
     pub span: u16,
+    /// Rows it spans (`rowspan`; none is one): the rows under its own have no cell for the columns
+    /// it's in ([`places`]).
+    #[serde(default, skip_serializing_if = "one_row")]
+    pub rows: u16,
     /// A picture behind its content, covering the cell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background_image: Option<String>,
@@ -166,6 +182,14 @@ pub struct Cell {
     /// The lines along its sides: top, right, bottom, left.
     #[serde(default, skip_serializing_if = "no_lines")]
     pub borders: [Option<Line>; 4],
+    /// Room kept beside it in its column, outside its line and colour, `[right, left]` in pixels
+    /// (a box's side margins, in a line of boxes, #445): its column that much wider than it.
+    #[serde(default, skip_serializing_if = "no_room_beside")]
+    pub beside: [u16; 2],
+}
+
+fn one_row(rows: &u16) -> bool {
+    *rows <= 1
 }
 
 fn is_top(v: &VAlign) -> bool {
@@ -458,6 +482,11 @@ fn apply_css(n: &mut Node, sheet: &crate::css::Sheet, chain: &mut Vec<crate::css
     }
     for k in &mut n.kids {
         let Kid::El(kid) = k else { continue };
+        // A row written right in its table is in a `<tbody>` to a selector, as in a browser.
+        let grouped = kid.tag == "tr" && n.tag == "table";
+        if grouped {
+            chain.push(crate::css::El { tag: "tbody".into(), ..Default::default() });
+        }
         chain.push(crate::css::El {
             tag: kid.tag.clone(),
             id: kid.attr("id").map(str::to_string),
@@ -490,6 +519,9 @@ fn apply_css(n: &mut Node, sheet: &crate::css::Sheet, chain: &mut Vec<crate::css
         }
         apply_css(kid, sheet, chain, depth + 1);
         chain.pop();
+        if grouped {
+            chain.pop();
+        }
     }
 }
 
@@ -628,6 +660,7 @@ pub(crate) fn html_layout_within(html: &str, max: usize) -> Vec<Block> {
             size: 0,
             bold: false,
             italic: false,
+            lines_up: Align::Left,
             face: None,
             faces: Default::default(),
         };

@@ -969,6 +969,7 @@ month	May	maio
 	Remove shared mailbox	Remover caixa de correio compartilhada
 	Opened by the server for your access to it	Aberta pelo servidor porque você tem acesso a ela
 	Shared mailbox {address}, opened by {email}	Caixa de correio compartilhada {address}, aberta por {email}
+	Online archive of {email}	Arquivo online de {email}
 	The outgoing server has its own user name and password	O servidor de saída tem nome de usuário e senha próprios
 	Sign in with	Entrar com
 	NTLM (Secure Password Authentication)	NTLM (autenticação de senha segura)
@@ -993,7 +994,7 @@ month	May	maio
 	Close anyway	Fechar mesmo assim
 	Edit notes	Editar anotações
 	Getting them from the server…	Obtendo do servidor…
-	Messages download when you open them and are held in memory only: nothing is written to this computer. Changes made while offline, mail still waiting to be sent, and calendars, contacts and notes kept only in MailCraft are lost when it closes (you're asked first).	As mensagens são baixadas quando você as abre e ficam só na memória: nada é gravado neste computador. Alterações feitas offline, emails ainda esperando envio e calendários, contatos e notas que estão só no MailCraft se perdem quando ele fecha (você é perguntado antes).
+	Messages download when you open them and are held in memory only: nothing is written to this computer. Changes made while offline, mail still waiting to be sent, and calendars, contacts, notes and tasks kept only in MailCraft are lost when it closes (you're asked first).	As mensagens são baixadas quando você as abre e ficam só na memória: nada é gravado neste computador. Alterações feitas offline, emails ainda esperando envio e calendários, contatos, notas e tarefas que estão só no MailCraft se perdem quando ele fecha (você é perguntado antes).
 	Mail older than what's kept here is only on the server.	Emails mais antigos que os mantidos aqui estão só no servidor.
 	Search the server	Pesquisar no servidor
 	Searching the server…	Pesquisando no servidor…
@@ -1106,6 +1107,7 @@ month	May	maio
 	Clear	Limpar
 	No results. Try fewer words.	Nenhum resultado. Tente menos palavras.
 	This update wasn't sent by the meeting's organizer, so it can't change your calendar.	Esta atualização não foi enviada pelo organizador da reunião, então não pode alterar seu calendário.
+	You don't organize this meeting, so this message can't change your calendar.	Você não organiza esta reunião, então esta mensagem não pode alterar seu calendário.
 	This answer wasn't sent by the guest it's from, so it can't be recorded.	Esta resposta não foi enviada pelo convidado a quem pertence, então não pode ser registrada.
 	This invitation is out of date: your calendar has a newer version.	Este convite está desatualizado: seu calendário tem uma versão mais recente.
 	Left out because they couldn't be read: {n}	Deixados de fora porque não puderam ser lidos: {n}
@@ -1396,8 +1398,8 @@ month	May	maio
 	Another signature has that name.	Outra assinatura já tem esse nome.
 	Add to the list	Adicionar à lista
 	All categories…	Todas as categorias…
-	Categories imported: {n} new, {changed} changed	Categorias importadas: {n} novas, {changed} alteradas
-	Categories imported: {n} new, {changed} changed, {skipped} left out (their keyword is another category's here)	Categorias importadas: {n} novas, {changed} alteradas, {skipped} deixadas de fora (a palavra-chave delas é de outra categoria aqui)
+	Categories imported: {n} new, {changed} changed	Categorias importadas. Novas: {n}, alteradas: {changed}
+	Categories imported: {n} new, {changed} changed, {skipped} left out (their keyword is another category's here)	Categorias importadas. Novas: {n}, alteradas: {changed}, deixadas de fora: {skipped} (a palavra-chave delas é de outra categoria aqui)
 	Categories saved in {file}: {n}	Categorias salvas em {file}: {n}
 	Each category is kept with the mail on the server as a keyword, which other mail programs see too.	Cada categoria fica com o e-mail no servidor como uma palavra-chave, que outros programas de e-mail também veem.
 	Edit category	Editar categoria
@@ -1779,6 +1781,11 @@ count	occurrences	ocorrências
 	Downloading: {n} of {total} ({done} of {all})	Baixando: {n} de {total} ({done} de {all})
 	Downloading: {n} of {total}	Baixando: {n} de {total}
 	Updating {folder} ({n} of {total})	Atualizando {folder} ({n} de {total})
+	Updating {folder}: {listed} of {total} listed, {done} of {all} downloaded	Atualizando {folder}: {listed} de {total} listadas, {done} de {all} baixadas
+	Updating {folder}: {listed} of {total} listed	Atualizando {folder}: {listed} de {total} listadas
+	Updating {folder}: {done} of {all} downloaded	Atualizando {folder}: {done} de {all} baixadas
+	Waiting: {folders}	Aguardando: {folders}
+	Waiting: {folders} and {n} more	Aguardando: {folders} e mais {n}
 	Checking for new mail…	Procurando emails novos…
 	{account}: sending	{account}: envio
 	{account}: receiving	{account}: recebimento
@@ -2039,13 +2046,9 @@ count	occurrences	ocorrências
 	What AI agents did	O que os agentes de IA fizeram
 	{n} more waiting	Mais {n} aguardando
 	Looked, changed nothing	Consultou, sem alterar nada
-	Ran	Executado
 	You didn't allow it	Você não permitiu
 	Didn't run: {why}	Não executado: {why}
 	Let AI agents ask to run commands	Permitir que agentes de IA peçam para executar comandos
-	Sending, moving, answering an invitation… each asked about here first, unless you always allow it. Off, agents only read.	Enviar, mover, responder a um convite… cada um é perguntado aqui antes, a menos que você o permita sempre. Desligado, os agentes apenas leem.
-	Always allow every command	Sempre permitir todos os comandos
-	Still asked about first: sending to other people, accounts and security, the web, saving files, and deleting for good.	Ainda é perguntado antes: enviar para outras pessoas, contas e segurança, a web, salvar arquivos e excluir definitivamente.
 	Accounts AI agents read	Contas que os agentes de IA leem
 	One turned off is left out of all they read, and they can't take pictures of the window	Uma conta desligada fica fora de tudo o que eles leem, e eles não podem fazer imagens da janela
 	… and {n} more characters	… e mais {n} caracteres
@@ -2240,6 +2243,9 @@ count	occurrences	ocorrências
 	{n} seconds after it's shown	{n} segundos depois de exibida
 	Messages kept from each folder	Mensagens mantidas de cada pasta
 	Messages downloaded in full to read offline	Mensagens baixadas por inteiro para ler offline
+	Size limit for messages downloaded ahead	Limite de tamanho das mensagens baixadas com antecedência
+	Larger messages are downloaded when opened.	Mensagens maiores são baixadas quando abertas.
+	No limit	Sem limite
 	Keep messages light in the dark theme	Manter as mensagens claras no tema escuro
 	Top bar in the panes' colours	Barra superior nas cores dos painéis
 	Use a certificate on this computer	Usar um certificado deste computador
@@ -2710,3 +2716,480 @@ count	occurrences	ocorrências
 	Work time	Horário de trabalho
 	Write to a mailto: link	Escrever para um link mailto:
 	Your details for your organisation's signature	Seus dados para a assinatura da sua organização
+	It's kept on this computer if you save it, and in Drafts only encrypted.	Se você salvar, ela fica neste computador, e em Rascunhos somente criptografada.
+	{n} messages are being written. They're kept in Drafts if you save them; those to be encrypted on this computer, and in Drafts only encrypted.	{n} mensagens estão sendo escritas. Se você salvá-las, ficam em Rascunhos; as que serão criptografadas, neste computador, e em Rascunhos somente criptografadas.
+	The message is kept in Drafts, encrypted, if you save it.	Se você salvar, a mensagem fica criptografada em Rascunhos.
+	The draft couldn't be encrypted, so it isn't saved on the server: it's kept on this computer, and the message stays open until its certificate or key can be used. A copy saved there before, or on its way, stays as it was.	Não foi possível criptografar o rascunho, então ele não é salvo no servidor: fica neste computador, e a mensagem continua aberta até que o certificado ou a chave dela possa ser usado. Uma cópia salva lá antes, ou a caminho, fica como estava.
+	This account has no certificate or OpenPGP key to encrypt the draft with, so it isn't saved on the server: it's kept on this computer. Set one up in File › Info › Security, or turn encryption off for this message. A copy saved there before, or on its way, stays as it was.	Esta conta não tem certificado nem chave OpenPGP para criptografar o rascunho, então ele não é salvo no servidor: fica neste computador. Configure um em Arquivo › Informações › Segurança, ou desative a criptografia desta mensagem. Uma cópia salva lá antes, ou a caminho, fica como estava.
+	With no certificate or key to encrypt it with, it isn't saved in Drafts: it's kept on this computer if you save it.	Sem certificado ou chave para criptografá-la, ela não é salva em Rascunhos: se você salvá-la, fica guardada neste computador.
+	The draft couldn't be encrypted, so it isn't saved on the server, and this computer couldn't keep it either. The message stays open: don't close it until it's saved or sent, or encryption is turned off for it.	Não foi possível criptografar o rascunho, então ele não é salvo no servidor, e este computador também não conseguiu guardá-lo. A mensagem continua aberta: não a feche até que seja salva ou enviada, ou que a criptografia dela seja desativada.
+	Drafts an earlier version kept unencrypted, still held on this computer and not saved on the server: {n}. MailCraft opens as many as there's room for each time it starts, once those already open are saved, sent or thrown away. One that can't be read stays held.	Rascunhos que uma versão anterior guardou sem criptografia, ainda retidos neste computador e não salvos no servidor: {n}. O MailCraft abre quantos couberem cada vez que é iniciado, depois que os já abertos forem salvos, enviados ou descartados. Um rascunho que não pode ser lido continua retido.
+	This account's certificate or OpenPGP key is still being set up, so the draft isn't saved on the server yet: it's kept on this computer. Save it again once it's ready. A copy saved there before, or on its way, stays as it was.	O certificado ou a chave OpenPGP desta conta ainda está sendo configurado, então o rascunho ainda não é salvo no servidor: ele fica neste computador. Salve-o de novo quando estiver pronto. Uma cópia salva lá antes, ou a caminho, fica como estava.
+	From: {who}	De: {who}
+	Bcc: {names}	Cco: {names}
+	Subject: “{subject}”	Assunto: “{subject}”
+	Files: {names}	Anexos: {names}
+	{server}, not encrypted	{server}, sem criptografia
+	Incoming server: {server}	Servidor de entrada: {server}
+	Outgoing server: {server}	Servidor de saída: {server}
+	Signs in as: {user}	Entra como: {user}
+	Replies go to: {who}	As respostas vão para: {who}
+	Sent no sooner than {when}	Enviada não antes de {when}
+	The message changed after you were asked. This is what Send sends now:	A mensagem mudou depois que você foi perguntado. Isto é o que Enviar envia agora:
+	Forwards each message to: {who}	Encaminha cada mensagem para: {who}
+	Trusts certificate {fingerprint}	Confia no certificado {fingerprint}
+	Outgoing server signs in as: {user}	O servidor de saída entra como: {user}
+	Sign-in: {method}	Entrada: {method}
+	Outgoing server's sign-in: {method}	Entrada do servidor de saída: {method}
+	Account's address: {email}	Endereço da conta: {email}
+	What it acts on changed after you were asked. This is what it does now:	Aquilo em que ele atua mudou depois que você foi consultado. Isto é o que ele faz agora:
+	Encrypted and signed	Criptografada e assinada
+	Encrypted, not signed	Criptografada, não assinada
+	Not encrypted, signed	Não criptografada, assinada
+	Not encrypted or signed	Nem criptografada nem assinada
+	every account	todas as contas
+	Rule “{name}”, for {whose}: {what}	Regra “{name}”, para {whose}: {what}
+	{rule} (turned off)	{rule} (desativada)
+	In place of every rule here:	No lugar de todas as regras daqui:
+	Rules from {path}	Regras de {path}
+	On the mail in the Inbox, and in Sent for rules for mail you send	Nos e-mails da Caixa de Entrada e, nas regras para e-mails que você envia, em Itens Enviados
+	On the messages in the list	Nas mensagens da lista
+	Rule “{name}”	Regra “{name}”
+	Turned on	Ativada
+	Turned off	Desativada
+	Moved up	Movida para cima
+	Moved down	Movida para baixo
+	Deleted	Excluída
+	Encryption no longer follows who can receive it	A criptografia não segue mais quem pode recebê-la
+	Changed: {rule}	Alterada: {rule}
+	New: {rule}	Nova: {rule}
+	Removed: {rule}	Removida: {rule}
+	Rules as they are: {n}	Regras sem alteração: {n}
+	Invitation: “{name}”, {when}, from {organizer}	Convite: “{name}”, {when}, de {organizer}
+	Attachment: {name}	Anexo: {name}
+	Every attachment	Todos os anexos
+	File: {path}	Arquivo: {path}
+	Folder on this computer: {dir}	Pasta neste computador: {dir}
+	Folder: {folder}	Pasta: {folder}
+	For good, not to Deleted Items	Para sempre, não para Itens excluídos
+	Was: {rule}	Antes: {rule}
+	Outlook's own copy of these rules is removed, with its rules that are turned off or run only on its computer	A cópia própria do Outlook destas regras é removida, com as regras dele desativadas ou executadas só no computador dele
+	The order of the rules changes	A ordem das regras muda
+	OpenPGP key for {addresses}	Chave OpenPGP para {addresses}
+	And {count} more	E mais {count}
+	Whole conversations, every message in each	Conversas inteiras, cada mensagem de cada uma
+	Actions: {actions}	Ações: {actions}
+	Name: {name}	Nome: {name}
+	Calendar server: {url}	Servidor de calendários: {url}
+	Contacts server: {url}	Servidor de contatos: {url}
+	The account's mail password goes to them	A senha de e-mail da conta vai para eles
+	Address: {address}	Endereço: {address}
+	Signature: {name}	Assinatura: {name}
+	Text: {text}	Texto: {text}
+	HTML: {code}	HTML: {code}
+	{name}: {value}	{name}: {value}
+	Mail is deleted from the POP server once it's downloaded	Os e-mails são excluídos do servidor POP depois de baixados
+	Mail is deleted from the POP server {days} days after it's downloaded	Os e-mails são excluídos do servidor POP {days} dias depois de baixados
+	A copy of mail stays on the POP server	Uma cópia dos e-mails fica no servidor POP
+	Mail deleted here for good is deleted from the POP server	Os e-mails excluídos aqui para sempre são excluídos do servidor POP
+	Root folder: {folder}	Pasta raiz: {folder}
+	Keeps none of its mail on this computer	Não guarda nenhum e-mail neste computador
+	Keeps its mail on this computer	Guarda os e-mails neste computador
+	The password it has goes to {server}	A senha que ela tem vai para {server}
+	The outgoing server's password it has goes to {server}	A senha do servidor de saída que ela tem vai para {server}
+	New mail is written from it	Os novos e-mails são escritos a partir deste endereço
+	Automatic replies turned on	As respostas automáticas são ativadas
+	Automatic replies turned off	As respostas automáticas são desativadas
+	Reply: {text}	Resposta: {text}
+	Reply to people outside the organization: {text}	Resposta a pessoas de fora da organização: {text}
+	Everyone outside the organization gets one	Todas as pessoas de fora da organização recebem uma
+	Only your contacts outside the organization get one	Somente seus contatos de fora da organização recebem uma
+	No one outside the organization gets one	Ninguém de fora da organização recebe
+	Action: {action}	Ação: {action}
+	{rule}; then stop processing more rules	{rule}; depois parar de processar mais regras
+	Added to each forward's subject: {words}	Adicionado ao assunto de cada encaminhamento: {words}
+	Makes {sender} a safe sender: web pictures in their mail load, and their mail stays out of Junk	Torna {sender} um remetente confiável: as imagens da web nos e-mails dele são carregadas e os e-mails dele ficam fora do Lixo eletrônico
+	Meeting room link: {link}	Link da sala de reunião: {link}
+	Default meeting room link: {link}	Link da sala de reunião padrão: {link}
+	Every new meeting with guests gets the default room's link: {link}	Toda nova reunião com convidados recebe o link da sala padrão: {link}
+	Online meeting in the invitations: {link}	Reunião online nos convites: {link}
+	Online meeting in the invitations: {room}, {link}	Reunião online nos convites: {room}, {link}
+	New messages, replies and forwards from {account} ask for a read receipt	Novas mensagens, respostas e encaminhamentos de {account} pedem confirmação de leitura
+	Photos you attach are sent with where they were taken	As fotos que você anexa são enviadas com o local onde foram tiradas
+	Links you open reach their tracking first	Os links que você abre passam primeiro pelo rastreamento
+	Loads a picture from the web: {link}	Carrega uma imagem da web: {link}
+	Signature on new messages: {name}	Assinatura em novas mensagens: {name}
+	Signature on replies and forwards: {name}	Assinatura em respostas e encaminhamentos: {name}
+	Saves {email} on the contact “{name}”: it's then treated as someone you write to	Salva {email} no contato “{name}”: a partir daí é tratado como alguém para quem você escreve
+	Asks {domain} and the web for its mail server settings, sending {email}	Pergunta a {domain} e à web as configurações do servidor de e-mail, enviando {email}
+	Replaces the template “{title}”	Substitui o modelo “{title}”
+	Before: {text}	Antes: {text}
+	After: {text}	Depois: {text}
+	Contact: “{name}”	Contato: “{name}”
+	Contact: “{name}”, {emails}	Contato: “{name}”, {emails}
+	Note: “{text}”	Anotação: “{text}”
+	Template: “{title}”	Modelo: “{title}”
+	Deleted for good: it can't be undone	Excluído para sempre: não pode ser desfeito
+	Tracking pictures, links that report clicks and hidden text are no longer pointed out	Imagens de rastreamento, links que informam cliques e texto oculto deixam de ser apontados
+	Sender addresses are never shown in the message list, not even a stranger's	Os endereços dos remetentes nunca aparecem na lista de mensagens, nem mesmo os de desconhecidos
+	Mail from outside the organisation is no longer tagged	E-mails de fora da organização deixam de ser marcados
+	Mail from {domains} is no longer tagged as from outside the organisation	E-mails de {domains} deixam de ser marcados como de fora da organização
+	Messages you're writing are no longer saved in Drafts as you write	As mensagens que você escreve não são mais salvas em Rascunhos enquanto você escreve
+	Thrown away with what you wrote in it: it can't be undone	Descartada com o que você escreveu nela: não pode ser desfeito
+	Replaces what you wrote: {text}	Substitui o que você escreveu: {text}
+	With: {text}	Por: {text}
+	Nothing goes in its place	Nada fica no lugar
+	File taken out: {name}	Arquivo removido: {name}
+	Not sent: it comes back to be written	Não é enviada: volta para ser escrita
+	Links to {host} in invitations are shown as ways to join the meeting	Links para {host} nos convites são mostrados como formas de entrar na reunião
+	Notes, tasks, events and contacts kept only in MailCraft, held in memory as their accounts are online only: {n}. They're lost if MailCraft closes now: turn off Online only in the account's settings to keep them.	Notas, tarefas, eventos e contatos mantidos só no MailCraft, guardados na memória porque as contas são somente online: {n}. Eles se perdem se o MailCraft fechar agora: desative Somente online nas configurações da conta para mantê-los.
+	The whole series, every occurrence	A série inteira, cada ocorrência
+	Quick Step: “{name}”	Etapa rápida: “{name}”
+	Search Folder: “{name}”	Pasta de pesquisa: “{name}”
+	Category: “{name}”	Categoria: “{name}”
+	Meeting host: {host}	Host de reuniões: {host}
+	Shared mailbox: {address}	Caixa de correio compartilhada: {address}
+	Certificate trusted: {fingerprint}	Certificado confiável: {fingerprint}
+	Messages being written from it go from {address} instead	Mensagens sendo escritas a partir dele saem de {address}
+	Was: {text}	Antes: {text}
+	Now: {text}	Agora: {text}
+	Sent at once	Enviada na hora
+	A read receipt is asked for	Pede confirmação de leitura
+	No read receipt is asked for	Não pede confirmação de leitura
+	Mail is deleted for good with nothing asked first	O email é excluído para sempre sem perguntar antes
+	Microsoft's sign-in is asked for permission to read and send other people's mail	O login da Microsoft pede permissão para ler e enviar emails de outras pessoas
+	Goes into your message: {text}	Entra na sua mensagem: {text}
+	Messages attached: {names}	Mensagens anexadas: {names}
+	Blocks {sender}: mail from it goes to Junk in every account	Bloqueia {sender}: os emails dele vão para Lixo eletrônico em todas as contas
+	Events moved to the server's calendar “{name}”: {n}	Eventos movidos para o calendário “{name}” do servidor: {n}
+	The server may mail its guests an invitation: {who}	O servidor pode enviar um convite aos convidados: {who}
+	Everything in this account now is deleted: its mail, contacts, calendar, notes and tasks, with what was changed since they came in	Tudo o que está nesta conta agora é excluído: emails, contatos, calendário, notas e tarefas, com o que mudou desde que chegaram
+	Read again from: {path}	Lido de novo em: {path}
+	Link: {link}	Link: {link}
+	Calendar group: “{name}”, {who}	Grupo de calendários: “{name}”, {who}
+	Run safe commands without asking	Executar comandos seguros sem perguntar
+	Each command is asked about here first, but the safe ones you let run without asking. Off, agents only read.	Cada comando é perguntado aqui primeiro, exceto os seguros que você deixar executar sem perguntar. Desativado, os agentes apenas leem.
+	Reading, searching, moving around, how the window looks, and writing in messages they began. Everything else is always asked about first.	Ler, pesquisar, navegar, a aparência da janela e escrever em mensagens que eles começaram. Todo o resto é sempre perguntado primeiro.
+	Closed, and kept in Drafts	Fechada e mantida em Rascunhos
+	On or off, the other way from how it is now	Ativado ou desativado, o contrário de como está agora
+	Reminder: {name}	Lembrete: {name}
+	Messages moved back to where they were: {count}	Mensagens devolvidas para onde estavam: {count}
+	Flags, categories and read marks put back as they were	Sinalizadores, categorias e marcas de leitura voltam a ser como eram
+	Folder put back: {folder}	Pasta devolvida ao lugar: {folder}
+	Put back in Favorites: {name}	De volta aos Favoritos: {name}
+	The message changed after you were asked. Look it over, then try again.	A mensagem mudou depois da pergunta. Revise-a e tente novamente.
+	An AI agent wrote it, and you haven't changed it.	Um agente de IA a escreveu, e você não a alterou.
+	Asks the directory of {emails} for the names typed	Consulta os nomes digitados no diretório de {emails}
+	Its guests are told by mail: {who}	Os convidados são avisados por e-mail: {who}
+	The organizer is told by mail: {who}	O organizador é avisado por e-mail: {who}
+	The messages you chose aren't in the list any more.	As mensagens escolhidas não estão mais na lista.
+	This rule changed after you opened it: open it again	Esta regra mudou depois de aberta: abra-a novamente
+	This occurrence: “{name}”, {when}	Esta ocorrência: “{name}”, {when}
+	It was to wait until {when}	Deveria esperar até {when}
+	Not encrypted any more: there's no certificate or OpenPGP key for {names}	Não mais criptografada: não há certificado nem chave OpenPGP para {names}
+	Not encrypted any more	Não mais criptografada
+	An AI agent has seen an encrypted message, and this one isn't encrypted	Um agente de IA viu uma mensagem criptografada, e esta não está criptografada
+	This message is about more than one meeting, so it can't be answered or change your calendar.	Esta mensagem trata de mais de uma reunião, por isso não pode ser respondida nem alterar seu calendário.
+	its key came with mail and isn't confirmed	a chave dela veio com um e-mail e não está confirmada
+	Its key's fingerprint is {fingerprint}: confirm it once you've compared it with the one its owner gives you.	A impressão digital da chave é {fingerprint}: confirme-a depois de compará-la com a que o dono dela lhe passar.
+	Confirm key	Confirmar chave
+	Their mail brought another key than the one you confirmed, {fingerprint}: it's used only once you confirm it.	O e-mail trouxe outra chave que não a que você confirmou, {fingerprint}: ela só é usada depois que você a confirmar.
+	Confirm this as {address}'s key	Confirmar como a chave de {address}
+	Their mail brought another key than the one you imported, {fingerprint}: it's used only once you confirm it.	O e-mail trouxe outra chave que não a que você importou, {fingerprint}: ela só é usada depois que você a confirmar.
+	Checking OpenPGP keys	Verificando chaves OpenPGP
+	Importing your OpenPGP key	Importando sua chave OpenPGP
+	Saved. Make or change another, or close.	Salva. Crie ou altere outra, ou feche.
+	Every message	Todas as mensagens
+	Every message: {action}	Todas as mensagens: {action}
+	Every message you send: {action}	Todas as mensagens que você envia: {action}
+	copy to {folder}	copiar para {folder}
+	Add to calendar	Adicionar ao calendário
+	In this calendar already, changed to what the file says: {n}	Já neste calendário, alterados conforme o arquivo: {n}
+	In another calendar of this account, moved to this one: {n}	Em outro calendário desta conta, movidos para este: {n}
+	Also in {calendar}, where they stay: {n}	Também em {calendar}, onde ficam: {n}
+	Tasks in it, added to the account's: {n}	Tarefas nele, adicionadas às da conta: {n}
+	Changed where they were, as they couldn't be moved: {n}	Alterados onde estavam, pois não podiam ser movidos: {n}
+	Choose calendars	Escolher calendários
+	Choose calendars…	Escolher calendários…
+	Calendars shown	Calendários mostrados
+	The calendars ticked are listed in Calendar. The others stay as they are on the server, and aren't shown.	Os calendários marcados aparecem em Calendário. Os outros ficam como estão no servidor e não são mostrados.
+	Left as they are, as the calendar has a later version: {n}	Mantidos como estão, pois o calendário tem uma versão mais recente: {n}
+	Ask where an opened calendar file goes	Perguntar para onde vai um arquivo de calendário aberto
+	Off, its events go to the default calendar of the account you're in.	Desativado, os eventos vão para o calendário padrão da conta aberta.
+	As many months as fit	Tantos meses quantos couberem
+	The meeting changed before your answer could be given: answer its latest invitation	A reunião mudou antes que sua resposta pudesse ser dada: responda ao convite mais recente
+	Rename account…	Renomear conta…
+	Rename account	Renomear conta
+	The folder pane shows {email} by this name. Left empty, it shows the address.	O painel de pastas mostra {email} com este nome. Se ficar vazio, mostra o endereço.
+	Account name	Nome da conta
+	Rename…	Renomear…
+	The folder pane shows its address.	O painel de pastas mostra o endereço.
+	The folder pane shows it as {name}.	O painel de pastas a mostra como {name}.
+	Help from your mail service	Ajuda do seu serviço de e-mail
+	Your settings were damaged and have been reset. The damaged file is kept as {file}	Suas configurações estavam danificadas e foram redefinidas. O arquivo danificado foi mantido como {file}
+	Your settings couldn't be read, so the defaults are used and changes to them won't be saved: {error}	Não foi possível ler suas configurações, então as padrão são usadas e as alterações nelas não serão salvas: {error}
+	Changes to your settings can't be saved: {error}	Não é possível salvar as alterações nas suas configurações: {error}
+	MailCraft's Flatpak can't open {file} where it is. Use Attach file in a message instead.	O Flatpak do MailCraft não consegue abrir {file} onde está. Use Anexar arquivo em uma mensagem.
+	{file} is larger than {n} MB, the most that can be opened here	{file} tem mais de {n} MB, o máximo que pode ser aberto aqui
+	Close a message's window when replying or forwarding from it	Fechar a janela de uma mensagem ao responder ou encaminhar a partir dela
+	In the folder pane	No painel de pastas
+	Show the number of unread messages	Mostrar o número de mensagens não lidas
+	Show the number of all messages	Mostrar o número de todas as mensagens
+	What the folder pane counts	O que o painel de pastas conta
+	Looking through the Inbox…	Procurando na Caixa de Entrada…
+	Your browser opens to sign in as {email}.	O navegador será aberto para entrar como {email}.
+	Copy to new event	Copiar para um novo evento
+	Add a directory	Adicionar um diretório
+	Add directory…	Adicionar diretório…
+	An LDAP directory, asked as you search	Um diretório LDAP, consultado enquanto você pesquisa
+	Asks the directory {name} at {server} for the names typed	Consulta os nomes digitados no diretório {name} em {server}
+	Change a directory	Alterar um diretório
+	Check a directory	Verificar um diretório
+	Directories	Diretórios
+	Directory server: {server}	Servidor do diretório: {server}
+	Directory settings	Configurações do diretório
+	Directory: {name}	Diretório: {name}
+	LDAP directories, such as your organisation's, where people are looked up as you address mail	Diretórios LDAP, como o da sua organização, onde as pessoas são procuradas quando você endereça uma mensagem
+	People in it are found as you address mail, beside your contacts. MailCraft only reads it.	As pessoas dele aparecem quando você endereça uma mensagem, junto dos seus contatos. O MailCraft só o lê.
+	Remove a directory	Remover um diretório
+	Remove directory?	Remover o diretório?
+	People in “{name}” are no longer found from MailCraft. Nothing changes in the directory itself.	O MailCraft não encontrará mais as pessoas de “{name}”. Nada muda no próprio diretório.
+	Search base (optional)	Base de pesquisa (opcional)
+	Search base: {base}	Base de pesquisa: {base}
+	Left empty: where the server says people are	Em branco: onde o servidor indicar que as pessoas estão
+	Directory server (LDAP)	Servidor do diretório (LDAP)
+	Without encryption, others on the network can see whom you look up and change what the directory answers.	Sem criptografia, outras pessoas na rede podem ver quem você procura e alterar o que o diretório responde.
+	The directory answered, and people were found in it.	O diretório respondeu, e pessoas foram encontradas nele.
+	The directory answered, but no one with an email address was found in it.	O diretório respondeu, mas ninguém com endereço de e-mail foi encontrado nele.
+	Searching the directory…	Pesquisando o diretório…
+	Type a name to search the directory.	Digite um nome para pesquisar o diretório.
+	Test	Testar
+	Shows the agent your directories: their servers, and whom each is signed in to as	Mostra ao agente seus diretórios: os servidores e com qual usuário se entra em cada um
+	Removes the directory, and forgets its password	Remove o diretório e esquece a senha dele
+	not encrypted	não criptografado
+	not searched: your organisation requires encryption	não consultado: sua organização exige criptografia
+	The directory doesn't say where its people are: fill in the search base	O diretório não informa onde estão as pessoas: preencha a base de pesquisa
+	give the server's name alone, such as ldap.example.org	Informe apenas o nome do servidor, por exemplo ldap.example.org
+	type the directory's password	digite a senha do diretório
+	Type the user name the directory asks for	Digite o nome de usuário que o diretório pede
+	Give a port from 1 to 65535	Informe uma porta de 1 a 65535
+	your organisation requires encrypted connections: choose SSL/TLS or STARTTLS	sua organização exige conexões criptografadas: escolha SSL/TLS ou STARTTLS
+	there are ten directories already, the most there can be: remove one first	já há dez diretórios, o máximo possível: remova um primeiro
+	its password isn't kept on this computer: type it again in File › Options › Mail	a senha dele não está guardada neste computador: digite-a de novo em Arquivo › Opções › Email
+	A new password goes to {server}	Uma nova senha vai para {server}
+	the user name is too long for its password to be kept	o nome de usuário é longo demais para que a senha seja guardada
+	Remove directory…	Remover diretório…
+	Port	Porta
+	Add feed	Adicionar feed
+	News feeds	Feeds de notícias
+	Open web page	Abrir página da web
+	Refresh feeds	Atualizar feeds
+	Remove feed	Remover feed
+	Rename feed	Renomear feed
+	Add feed…	Adicionar feed…
+	Remove all feeds…	Remover todos os feeds…
+	Remove all feeds?	Remover todos os feeds?
+	Remove feed…	Remover feed…
+	Remove feed?	Remover o feed?
+	Rename feed…	Renomear feed…
+	Open website	Abrir site
+	Copy feed address	Copiar endereço do feed
+	The last refresh failed: {error}	A última atualização falhou: {error}
+	Reading the feed…	Lendo o feed…
+	New items come into a folder of their own, kept on this computer. The feed is read again every hour, or less often if it asks for that.	Os novos itens chegam a uma pasta própria, mantida neste computador. O feed é lido de novo a cada hora, ou com menos frequência se ele pedir.
+	“{name}” and its items will be removed from MailCraft. This can't be undone.	“{name}” e seus itens serão removidos do MailCraft. Isso não pode ser desfeito.
+	Every feed and its items will be removed from MailCraft. This can't be undone.	Todos os feeds e seus itens serão removidos do MailCraft. Isso não pode ser desfeito.
+	News feed…	Feed de notícias…
+	News feed	Feed de notícias
+	You follow no feed.	Você não segue nenhum feed.
+	Feeds you follow: {n}	Feeds que você segue: {n}
+	you follow that feed already	você já segue esse feed
+	the feed is damaged: it can't be read	o feed está danificado: não pode ser lido
+	the feed is damaged: only the items before that were read	o feed está danificado: só os itens anteriores ao dano foram lidos
+	there's no feed at that address	não há feed nesse endereço
+	the feed's server is busy: MailCraft tries again later	o servidor do feed está ocupado: o MailCraft tentará mais tarde
+	RSS feeds	Feeds RSS
+	Follow the RSS and Atom feeds of websites: each new article comes into a folder beside your mail, under RSS feeds.	Siga os feeds RSS e Atom de sites: cada novo artigo chega a uma pasta ao lado do seu e-mail, em Feeds RSS.
+	Feed name	Nome do feed
+	Search filter (optional)	Filtro de pesquisa (opcional)
+	Only the people it fits are found	Só são encontradas as pessoas que se encaixam nele
+	Sign-in	Entrada
+	Signed in with Kerberos, or NTLM where there's none: your password itself is never sent.	A entrada usa Kerberos ou, onde não houver, NTLM: a sua senha em si nunca é enviada.
+	User name and password	Nome de usuário e senha
+	Windows account	Conta do Windows
+	Enter the password for {file}.	Digite a senha de {file}.
+	File password	Senha do arquivo
+	Other servers	Outros servidores
+	The directory is kept on these too. MailCraft asks only those you tick, and signs in to them as it does here.	O diretório também está nestes servidores. O MailCraft consulta só os que você marcar, e entra neles como faz aqui.
+	part of it is on other servers, not searched	uma parte está em outros servidores, não consultados
+	not searched until you sign in	não consultado até você entrar
+	searched	consultado
+	Sign out	Sair
+	Sign in…	Entrar…
+	The directory has more people for this.	O diretório tem mais pessoas para esta pesquisa.
+	The directory has more people than can be shown: type more of the name.	O diretório tem mais pessoas do que é possível mostrar: digite mais do nome.
+	Search filter: {filter}	Filtro de pesquisa: {filter}
+	Other servers it asks and signs in to: {servers}	Outros servidores que ele consulta e em que entra: {servers}
+	Reads the certificate and its key in {file}, to sign in to a directory with	Lê o certificado e a chave dele em {file}, para entrar em um diretório
+	Certificate: {name}	Certificado: {name}
+	No certificate for signing in was found on this computer.	Nenhum certificado para entrar foi encontrado neste computador.
+	Install the one your organisation or certificate authority gave you, or choose its file.	Instale o que sua organização ou autoridade certificadora forneceu, ou escolha o arquivo dele.
+	Choose a certificate to sign in with	Escolher um certificado para entrar
+	choose the certificate the directory is signed in to with	escolha o certificado usado para entrar no diretório
+	a certificate signs in only over an encrypted connection: choose SSL/TLS or STARTTLS	um certificado só serve para entrar por uma conexão criptografada: escolha SSL/TLS ou STARTTLS
+	type the user name of your Windows account	digite o nome de usuário da sua conta do Windows
+	that certificate isn't one for signing in to servers	esse certificado não serve para entrar em servidores
+	the search filter is too long	o filtro de pesquisa é longo demais
+	the search filter has too many brackets inside one another	o filtro de pesquisa tem parênteses demais uns dentro dos outros
+	the search filter's brackets don't match	os parênteses do filtro de pesquisa não combinam
+	the search filter can't be read: each part of it is like (department=Sales)	não é possível ler o filtro de pesquisa: cada parte é como (department=Sales)
+	The directory has no one there: it names another server to ask. Allow that one in the directory's settings, or give it as the server	O diretório não tem ninguém ali: ele indica outro servidor. Permita-o nas configurações do diretório, ou informe-o como servidor
+	The certificate {name} is shown to {server}	O certificado {name} é mostrado a {server}
+	Signs out of the directory, and forgets its password	Sai do diretório e esquece a senha dele
+	its certificate's key isn't kept on this computer: choose it again in File › Options › Mail	a chave do certificado dele não está guardada neste computador: escolha-o de novo em Arquivo › Opções › Email
+	Address of a feed or a website	Endereço de um feed ou de um site
+	Choose a feed	Escolher um feed
+	Choose a feed…	Escolher um feed…
+	Download file	Baixar arquivo
+	Downloaded {name}	{name} foi baixado
+	Downloading… {done}	Baixando… {done}
+	Downloading… {done} of {total}	Baixando… {done} de {total}
+	Export feeds	Exportar feeds
+	Export feeds…	Exportar feeds…
+	Feeds added: {n}	Feeds adicionados: {n}
+	Feeds saved in {file}: {n}	Feeds salvos em {file}: {n}
+	Follow	Seguir
+	Followed already: {n}	Já seguidos: {n}
+	Group	Grupo
+	Import feeds	Importar feeds
+	Import feeds…	Importar feeds…
+	Items of {feed}	Itens de {feed}
+	Its feeds stay: they move out of it.	Os feeds continuam: eles saem do grupo.
+	Left out: {n}	Deixados de fora: {n}
+	Move to group…	Mover para um grupo…
+	New group…	Novo grupo…
+	Remove group…	Remover grupo…
+	Remove the group “{name}”?	Remover o grupo “{name}”?
+	Rename group…	Renomear grupo…
+	Run it now on the items already here	Executá-la agora nos itens que já estão aqui
+	Save the list of your feeds in a file (OPML), to keep it or to follow them in another reader.	Salve a lista dos seus feeds em um arquivo (OPML), para guardá-la ou para segui-los em outro leitor.
+	Sign in to a feed	Entrar em um feed
+	Stop download	Parar download
+	The feeds you follow in another reader, from the file it exports (OPML).	Os feeds que você segue em outro leitor, a partir do arquivo que ele exporta (OPML).
+	This feed's address isn't encrypted (http): anyone on the way can read your password.	O endereço deste feed não é criptografado (http): qualquer um no caminho pode ler sua senha.
+	This feed's server asks for a user name and a password.	O servidor deste feed pede um nome de usuário e uma senha.
+	This website has several feeds: choose the one to follow.	Este site tem vários feeds: escolha qual seguir.
+	{site} asks for a user name and a password. They're sent to that server alone.	{site} pede um nome de usuário e uma senha. Eles são enviados somente a esse servidor.
+	{site} has several feeds. Which one do you want to follow?	{site} tem vários feeds. Qual você quer seguir?
+	New group	Novo grupo
+	Rename group	Renomear grupo
+	that address gives a web page that names no feed: look on it for a link called RSS, Atom or feed	esse endereço leva a uma página da Web que não indica nenhum feed: procure nela um link chamado RSS, Atom ou feed
+	that address doesn't give a feed	esse endereço não fornece um feed
+	the feed's server wants a sign-in of a kind MailCraft doesn't have	o servidor do feed pede um tipo de entrada que o MailCraft não oferece
+	the feed's address gives a web page now	o endereço do feed agora leva a uma página da Web
+	the feed's server doesn't let MailCraft read it	o servidor do feed não deixa o MailCraft lê-lo
+	the feed couldn't be read	não foi possível ler o feed
+	that file isn't a list of feeds (OPML)	esse arquivo não é uma lista de feeds (OPML)
+	that file lists no feeds	esse arquivo não contém nenhum feed
+	the file isn't there any more	o arquivo não está mais lá
+	the file's server wants a sign-in	o servidor do arquivo pede que você entre
+	that can't be a user name for a feed: it's empty, too long, or has a colon in it	esse nome de usuário não serve para um feed: está vazio, é longo demais ou contém dois-pontos
+	a password is needed	é necessária uma senha
+	choose which of the site's feeds it is first	escolha primeiro qual dos feeds do site seguir
+	a file is being downloaded there already	um arquivo já está sendo baixado nesse local
+	a group can't be moved into itself	um grupo não pode ser movido para dentro de si mesmo
+	the feed's server didn't take the user name and password	o servidor do feed não aceitou o nome de usuário e a senha
+	you follow the feeds of that site already	você já segue os feeds desse site
+	groups can't go any deeper	os grupos não podem ficar mais aninhados
+	no more groups can be made	não é possível criar mais grupos
+	no more feeds can be followed	não é possível seguir mais feeds
+	too many files are being downloaded: wait for one, or stop it	há arquivos demais sendo baixados: espere um terminar ou interrompa-o
+	the feed's address leads to another server that wants a sign-in: follow the feed by its address there	o endereço do feed leva a outro servidor que exige entrada: siga o feed pelo endereço dele nesse servidor
+	news feeds' items can only be marked read, flagged, pinned, categorized or deleted, and no mail goes among them	os itens dos feeds só podem ser marcados como lidos, sinalizados, fixados, categorizados ou excluídos, e nenhum e-mail vai para o meio deles
+	Is from the feed	É do feed
+	is from the feed “{feed}”	for do feed “{feed}”
+	A feed you no longer follow	Um feed que você não segue mais
+	An address made for you alone, as a paid podcast's, is in it too.	Endereços criados só para você, como o de um podcast pago, também ficam nela.
+	Its sign-in from the browser goes to {server}	O login feito no navegador vai para {server}
+	Ran, you allowed it	Executado, você permitiu
+	Ran without asking you	Executado sem perguntar a você
+	Kept for 30 days on this computer, without the text they wrote or read	Guardado por 30 dias neste computador, sem o texto que escreveram ou leram
+	Since MailCraft started, {when}	Desde que o MailCraft foi iniciado, {when}
+	{when}, with MailCraft closed	{when}, com o MailCraft fechado
+	Your organisation set this account up for you.	Sua organização configurou esta conta para você.
+	Move to another heading	Mover para outro cabeçalho
+	Redo (Ctrl+Y)	Refazer (Ctrl+Y)
+	Ctrl+Z	Ctrl+Z
+	Ctrl+Y	Ctrl+Y
+	On {date}, {name} wrote:	Em {date}, {name} escreveu:
+	One line above the original in replies	Uma linha acima do original nas respostas
+	Replies say when the message was sent and who wrote it, in place of From, Sent, To and Subject.	As respostas dizem quando a mensagem foi enviada e quem a escreveu, em vez de De, Enviado, Para e Assunto.
+	Mark the original in replies	Marcar o original nas respostas
+	The original has a line at its left. Press Enter in it to write between its paragraphs.	O original tem uma linha à esquerda. Pressione Enter nele para escrever entre os parágrafos.
+	Turn off reminders	Desativar lembretes
+	Turn on reminders	Ativar lembretes
+	Send a copy of every message to me	Enviar para mim uma cópia de cada mensagem
+	Each message you send also goes to the address it's from, in Bcc	Cada mensagem que você envia também vai para o endereço de onde ela sai, em Cco
+	Keep replies with the message they answer	Manter as respostas com a mensagem que respondem
+	A reply to a message in one of your folders goes in that folder, not in Sent Items. Replies to mail in the Inbox stay in Sent Items.	A resposta a uma mensagem em uma das suas pastas vai para essa pasta, não para Itens enviados. Respostas a mensagens da Caixa de entrada ficam em Itens enviados.
+	Save draft as PDF	Salvar rascunho como PDF
+	Hide empty calendars and contacts on this computer	Ocultar calendários e contatos vazios neste computador
+	An account whose server keeps no calendar or contacts lists its own once something is in them, or if no account keeps them on a server.	Uma conta cujo servidor não guarda calendário nem contatos mostra os seus quando há algo neles, ou se nenhuma conta os guarda em um servidor.
+	Add an address book…	Adicionar um catálogo de endereços…
+	Copy to another account…	Copiar para outra conta…
+	Copy folder to another account	Copiar a pasta para outra conta
+	Stop copying a folder	Parar de copiar uma pasta
+	Copy “{folder}” to	Copiar “{folder}” para
+	Copying {folder} to {account}	Copiando {folder} para {account}
+	Microsoft 365 shows mail copied there as drafts, in Outlook too.	O Microsoft 365 mostra os e-mails copiados para lá como rascunhos, também no Outlook.
+	The folders in it are copied too, and stay here. Messages already there aren't copied twice.	As pastas dentro dela também são copiadas, e tudo continua aqui. As mensagens que já estão lá não são copiadas duas vezes.
+	Calendar, People, Tasks or Notes in a window	Calendário, Pessoas, Tarefas ou Notas em uma janela
+	“{agent}”, an AI agent, wants to: {command}	O agente de IA “{agent}” quer: {command}
+	Microsoft didn't give MailCraft access. If its page said Need admin approval, your organisation's administrator has to approve MailCraft first.	A Microsoft não deu acesso ao MailCraft. Se a página dizia que é necessária a aprovação do administrador, o administrador da sua organização precisa aprovar o MailCraft primeiro.
+	Sign-in needed	É necessário entrar
+	{email}: the directory can't be searched: {error}	{email}: não é possível pesquisar no diretório: {error}
+	1 task	1 tarefa
+	1 note	1 anotação
+	Saved 1 attachment in {folder}	1 anexo salvo em {folder}
+	Kept for 1 day	Mantida por 1 dia
+	Kept for 1 day, or until deleted from Deleted Items	Mantida por 1 dia, ou até ser excluída de Itens Excluídos
+	1 item in 1 folder	1 item em 1 pasta
+	{items} items in 1 folder	{items} itens em 1 pasta
+	1 item in {folders} folders	1 item em {folders} pastas
+	1 message in 1 folder ({time})	1 mensagem em 1 pasta ({time})
+	{messages} messages in 1 folder ({time})	{messages} mensagens em 1 pasta ({time})
+	1 message in {folders} folders ({time})	1 mensagem em {folders} pastas ({time})
+	1 message couldn't be read	Não foi possível ler 1 mensagem
+	1 message couldn't be put back together	Não foi possível reconstruir 1 mensagem
+	1 message couldn't be saved	Não foi possível salvar 1 mensagem
+	1 folder's list couldn't be saved (its mail is kept, unlisted)	Não foi possível salvar a lista de 1 pasta (as mensagens dela são mantidas, sem lista)
+	1 attachment couldn't be read	Não foi possível ler 1 anexo
+	1 attachment was too big to bring in	1 anexo era grande demais para importar
+	1 attachment was only a link to a file elsewhere	1 anexo era apenas um link para um arquivo em outro lugar
+	1 attached message couldn't be read	Não foi possível ler 1 mensagem anexada
+	1 attached message lost some of its files	1 mensagem anexada perdeu alguns de seus arquivos
+	1 message was attached too deep inside others	1 mensagem estava anexada fundo demais dentro de outras
+	1 recipient had no address	1 destinatário não tinha endereço
+	1 message text couldn't be converted	Não foi possível converter o texto de 1 mensagem
+	1 message text was in a character set MailCraft can't read	O texto de 1 mensagem estava em um conjunto de caracteres que o MailCraft não lê
+	1 folder couldn't be read	Não foi possível ler 1 pasta
+	1 folder was nested too deep	1 pasta estava aninhada fundo demais
+	1 folder of a kind MailCraft has no place for	1 pasta de um tipo que não tem lugar no MailCraft
+	1 item in such a folder	1 item em uma pasta desse tipo
+	1 contact, calendar item, task or note couldn't be read	Não foi possível ler 1 contato, item de calendário, tarefa ou nota
+	1 item couldn't be used (such as an empty note)	Não foi possível usar 1 item (como uma nota vazia)
+	1 item for another reason	1 item por outro motivo
+	Every minute	A cada minuto
+	Every day, old mail is archived by each folder's settings.	Todos os dias, os e-mails antigos são arquivados conforme as configurações de cada pasta.
+	Still reading 1 message…	Ainda lendo 1 mensagem…
+	1 message so far	1 mensagem até agora
+	1 second after it's shown	1 segundo depois de exibida
+	Mail is deleted from the POP server 1 day after it's downloaded	Os e-mails são excluídos do servidor POP 1 dia depois de baixados
+	Files and links come from the mail on this computer: 1 of these messages isn't downloaded.	Anexos e links vêm do email neste computador: 1 destas mensagens não foi baixada.
+	Group of 1 person	Grupo de 1 pessoa
+	… and 1 more character	… e mais 1 caractere
+	{done} of 1 subtask done	{done} de 1 subtarefa concluída
+	1 unread	1 não lido
+	1 overdue	1 atrasada
+	Rules imported: {n} (1 turned off, as its account isn't on this computer)	Regras importadas: {n}; 1 desativada, pois a conta dela não está neste computador
+	Categories imported: {n} new, {changed} changed, 1 left out (its keyword is another category's here)	Categorias importadas. Novas: {n}, alteradas: {changed}, deixadas de fora: 1 (a palavra-chave dela é de outra categoria aqui)

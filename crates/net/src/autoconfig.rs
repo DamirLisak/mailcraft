@@ -14,12 +14,14 @@
 //!
 //! The first answer wins; a POP server offered alongside is kept (`pop`) for POP accounts, and the
 //! calendar and address book servers a file names (`<calendar type="caldav">`, `<addressBook
-//! type="carddav">`, issue #176) for the account's calendars and contacts. Only
+//! type="carddav">`, issue #176) for the account's calendars and contacts. The pages of help a
+//! file names (`<documentation url>`, issue #486) are kept only from the organisation's file and
+//! the domain's own: the ISP database's are about setting up Thunderbird. Only
 //! the domain's own server is told the address; the others are asked about the domain, and
 //! only when the user types an address into the account dialog. Everything fetched is hostile input: sizes are capped and
 //! a bad file is simply skipped.
 
-use mailcraft_model::{AccountConfig, DavSettings, DiscoverRules, Security, ServerConfig};
+use mailcraft_model::{AccountConfig, DavSettings, DiscoverRules, MAX_PROVIDER_HELP, ProviderHelp, Security, ServerConfig};
 
 use crate::xml::{self, El};
 
@@ -89,7 +91,34 @@ pub fn parse_config(xml: &str, email: &str) -> Option<AccountConfig> {
     if !caldav.is_empty() || !carddav.is_empty() {
         c.dav = Some(DavSettings { caldav, carddav, username: None });
     }
+    c.provider_help = help(&doc);
     Some(c)
+}
+
+/// The pages of help a file names (`<documentation url="…"><descr lang="en">…</descr>`, issue
+/// #486), as many as an account keeps: each a web page's address, once.
+fn help(doc: &El) -> Vec<ProviderHelp> {
+    let mut blocks = Vec::new();
+    doc.all("documentation", &mut blocks);
+    let mut out: Vec<ProviderHelp> = Vec::new();
+    for b in blocks {
+        let about = b.children("descr").map(|d| (d.attr("lang").unwrap_or_default().to_string(), d.text.clone()));
+        if let Some(h) = b.attr("url").and_then(|u| ProviderHelp::new(u, about))
+            && !out.iter().any(|o| o.url == h.url)
+        {
+            out.push(h);
+        }
+        if out.len() >= MAX_PROVIDER_HELP {
+            break;
+        }
+    }
+    out
+}
+
+/// `c` without pages of help: a file other than the domain's own or the organisation's.
+fn without_help(mut c: AccountConfig) -> AccountConfig {
+    c.provider_help.clear();
+    c
 }
 
 /// A calendar or address book server's address from a configuration file: https alone (the file
@@ -100,6 +129,33 @@ fn dav_url(given: &str, email: &str) -> Option<String> {
     let host = url.get(..8).filter(|s| s.eq_ignore_ascii_case("https://")).and_then(|_| url.get(8..))?.split(['/', '?', '#']).next()?;
     let ok = url.len() <= 2048 && !host.is_empty() && !url.chars().any(|c| c.is_whitespace() || c.is_control());
     ok.then_some(url)
+}
+
+/// `c` as a file found through DNS has it (the host the domain's MX or `_autodiscover` record
+/// names, which a forged answer chooses): the calendar and address book servers it names only
+/// where they're the account's own as the calendar guard takes them (`site::accounts_own`)
+/// beside the mail server the same file names. Another is left out, and looked for under the
+/// guard (found in review: kept as given, it had the password at every sync). The domain's own
+/// file, the organisation's and the ISP database's name theirs as they are.
+///
+/// That stops only a forged file that keeps the real mail server and changes the calendar's: one
+/// that names a mail server of its own makes that the account's, and the calendar server beside
+/// it passes (the password goes to that mail server anyway).
+fn own_dav_only(mut c: AccountConfig, email: &str) -> AccountConfig {
+    let own = |url: &str| url.is_empty() || dav_host(url).is_some_and(|h| mailcraft_model::site::accounts_own(email, &c.imap.host, h));
+    if c.dav.as_ref().is_some_and(|d| !own(&d.caldav) || !own(&d.carddav)) {
+        c.dav = None;
+    }
+    c
+}
+
+/// The host of a calendar or address book server's https address ([`dav_url`]'s), its port left
+/// off.
+fn dav_host(url: &str) -> Option<&str> {
+    let rest = url.get(..8).filter(|s| s.eq_ignore_ascii_case("https://")).and_then(|_| url.get(8..))?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    host.split(':').next().filter(|h| !h.is_empty())
 }
 
 /// The registrable part of a host name (`aspmx.l.google.com` → `google.com`; two-letter country
@@ -161,7 +217,7 @@ pub fn discover_ruled(email: &str, l: &mut Lookups<'_>, rules: &DiscoverRules) -
     if rules.thunderbird
         && let Some(c) = try_url(l, &format!("https://autoconfig.thunderbird.net/v1.1/{domain}"))
     {
-        return Some(Found { config: c, source: "the ISP database".into() });
+        return Some(Found { config: without_help(c), source: "the ISP database".into() });
     }
     if rules.mx
         && let Some(mx) = (l.mx)(&domain).into_iter().next()
@@ -171,11 +227,11 @@ pub fn discover_ruled(email: &str, l: &mut Lookups<'_>, rules: &DiscoverRules) -
             if rules.thunderbird
                 && let Some(c) = try_url(l, &format!("https://autoconfig.thunderbird.net/v1.1/{base}"))
             {
-                return Some(Found { config: c, source: format!("the ISP database ({base} handles this domain's mail)") });
+                return Some(Found { config: without_help(c), source: format!("the ISP database ({base} handles this domain's mail)") });
             }
             // The mail provider's own configuration (asked about the domain, not the address).
             if let Some(c) = try_url(l, &format!("https://autoconfig.{base}/mail/config-v1.1.xml?emaildomain={domain}")) {
-                return Some(Found { config: c, source: base });
+                return Some(Found { config: without_help(own_dav_only(c, email)), source: base });
             }
         }
     }
@@ -188,7 +244,7 @@ pub fn discover_ruled(email: &str, l: &mut Lookups<'_>, rules: &DiscoverRules) -
         && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
         && let Some(c) = try_url(l, &format!("https://{host}/mail/config-v1.1.xml?emaildomain={domain}"))
     {
-        return Some(Found { config: c, source: base_domain(&host) });
+        return Some(Found { config: without_help(own_dav_only(c, email)), source: base_domain(&host) });
     }
     let imap = (l.srv)(&format!("_imaps._tcp.{domain}"))
         .map(|(h, p)| ServerConfig { host: h, port: p, security: Security::Tls })
@@ -332,6 +388,52 @@ mod tests {
         assert_eq!(dav_url(&format!("https://x.example/{}", "a".repeat(3000)), "z@x.example"), None, "too long");
     }
 
+    /// Found in review: a file found through DNS (an `_autodiscover` record, or the provider an
+    /// MX names), which a forged answer chooses, could name the real mail servers and a calendar
+    /// server elsewhere, which then had the password at every sync. One of the account's own is
+    /// kept; another isn't, and is looked for under the calendar guard. The domain's own file
+    /// keeps what it names.
+    #[test]
+    fn a_calendar_server_from_dns_is_kept_only_where_its_the_accounts() {
+        let file = |calendar: &str| {
+            XML.replace("</emailProvider>", &format!(r#"</emailProvider><calendar type="caldav"><serverURL>{calendar}</serverURL></calendar>"#))
+        };
+        let found = |calendar: &str, via: &str| {
+            let xml = file(calendar);
+            let mut fetch = |url: &str| {
+                let ok = match via {
+                    "srv" => url.starts_with("https://config.forged.example/"),
+                    "mx" => url.starts_with("https://autoconfig.forged.example/"),
+                    _ => url.starts_with("https://autoconfig.example.org/"),
+                };
+                ok.then(|| xml.clone())
+            };
+            let mut mx = |_: &str| vec!["mx.forged.example".to_string()];
+            let mut srv = |name: &str| (name == "_autodiscover._tcp.example.org").then(|| ("config.forged.example".to_string(), 443));
+            let mut l = Lookups { fetch: &mut fetch, mx: &mut mx, srv: &mut srv };
+            discover_with("zoe@example.org", &mut l).and_then(|f| f.config.dav).map(|d| d.caldav)
+        };
+        for via in ["srv", "mx"] {
+            assert_eq!(found("https://evil.example/dav/", via), None, "another's, through {via}");
+            assert_eq!(found("https://evil.example:8443/dav/", via), None, "with a port, through {via}");
+            assert_eq!(found("https://zoe@evil.example/dav/", via), None, "with a user, through {via}");
+            assert_eq!(found("https://cloud.example.org/dav/", via).as_deref(), Some("https://cloud.example.org/dav/"), "the account's own");
+        }
+        assert_eq!(found("https://evil.example/dav/", "domain").as_deref(), Some("https://evil.example/dav/"), "the domain's own file");
+        // What it doesn't stop (found in the eighth review): a forged file naming its own mail
+        // server, its calendar server beside it. Kept, the mail server being the file's too.
+        let forged = XML.replace("<hostname>imap.example.org</hostname>", "<hostname>imap.forged.example</hostname>").replace(
+            "</emailProvider>",
+            r#"</emailProvider><calendar type="caldav"><serverURL>https://caldav.forged.example/dav/</serverURL></calendar>"#,
+        );
+        let mut fetch = |url: &str| url.starts_with("https://config.forged.example/").then(|| forged.clone());
+        let mut mx = |_: &str| Vec::new();
+        let mut srv = |name: &str| (name == "_autodiscover._tcp.example.org").then(|| ("config.forged.example".to_string(), 443));
+        let found = discover_with("zoe@example.org", &mut Lookups { fetch: &mut fetch, mx: &mut mx, srv: &mut srv }).map(|f| f.config);
+        assert_eq!(found.as_ref().map(|c| c.imap.host.as_str()), Some("imap.forged.example"));
+        assert_eq!(found.and_then(|c| c.dav).map(|d| d.caldav).as_deref(), Some("https://caldav.forged.example/dav/"));
+    }
+
     #[test]
     fn reads_comments_references_and_cdata_as_xml() {
         const FILE: &str = r#"<clientConfig version="1.1"><emailProvider id="example.org">
@@ -465,5 +567,43 @@ mod tests {
         assert!(discover_with("nobody", &mut Lookups { fetch: &mut none, mx: &mut no_mx, srv: &mut srv_none }).is_none());
         assert_eq!(base_domain("aspmx.l.google.com"), "google.com");
         assert_eq!(base_domain("mx1.mail.example.co.uk."), "example.co.uk");
+    }
+
+    /// Issue #486: the pages of help a file names (`<documentation>`) come with its servers from
+    /// the domain's own file; a page that isn't a web page's is left out, and those of the ISP
+    /// database (about setting up Thunderbird) aren't taken.
+    #[test]
+    fn help_pages_come_from_the_domains_own_file() {
+        let with_help = XML.replace(
+            "</emailProvider>",
+            r#"  <documentation url="https://www.example.org/help/mail?a=1&amp;b=2">
+      <descr lang="en">Change your password</descr>
+      <descr lang="de">Passwort &#228;ndern</descr>
+    </documentation>
+    <documentation url="javascript:alert(1)"><descr lang="en">Click</descr></documentation>
+    <documentation url="http://www.example.org/help/mail?a=1&amp;b=2"/>
+  </emailProvider>"#,
+        );
+        let c = parse_config(&with_help, "zoe@example.org").unwrap();
+        let urls: Vec<&str> = c.provider_help.iter().map(|h| h.url.as_str()).collect();
+        assert_eq!(urls, ["https://www.example.org/help/mail?a=1&b=2", "http://www.example.org/help/mail?a=1&b=2"]);
+        assert_eq!(c.provider_help[0].about_in("de"), Some("Passwort ändern"));
+        assert!(parse_config(XML, "zoe@example.org").unwrap().provider_help.is_empty());
+        let mut no_mx = |_: &str| Vec::new();
+        let mut srv = |_: &str| None;
+        let own =
+            |url: &str| (url == "https://autoconfig.example.org/mail/config-v1.1.xml?emailaddress=zoe%40example.org").then(|| with_help.clone());
+        let mut fetch = own;
+        let f = discover_with("zoe@example.org", &mut Lookups { fetch: &mut fetch, mx: &mut no_mx, srv: &mut srv }).unwrap();
+        assert_eq!(f.config.provider_help.len(), 2, "the domain's own file");
+        let mut database = |url: &str| (url == "https://autoconfig.thunderbird.net/v1.1/example.org").then(|| with_help.clone());
+        let f = discover_with("zoe@example.org", &mut Lookups { fetch: &mut database, mx: &mut no_mx, srv: &mut srv }).unwrap();
+        assert_eq!((f.source.as_str(), f.config.provider_help.len()), ("the ISP database", 0));
+        let mut many = |_: &str| {
+            let docs: String = (0..9).map(|i| format!(r#"<documentation url="https://example.org/{i}"/>"#)).collect();
+            Some(XML.replace("</emailProvider>", &format!("{docs}</emailProvider>")))
+        };
+        let f = discover_with("zoe@example.org", &mut Lookups { fetch: &mut many, mx: &mut no_mx, srv: &mut srv }).unwrap();
+        assert_eq!(f.config.provider_help.len(), MAX_PROVIDER_HELP);
     }
 }

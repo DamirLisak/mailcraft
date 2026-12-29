@@ -15,6 +15,7 @@
 mod clipboard;
 pub use clipboard::windows_clipboard_html;
 mod css;
+pub mod feed;
 mod header;
 pub use header::{field_span, header_end, header_field, header_fields, report_type, without_line_end, written_message_id};
 pub mod layout;
@@ -33,7 +34,6 @@ use serde::{Deserialize, Serialize};
 
 mod attachments;
 use attachments::{files, photos, tnef};
-mod hidden;
 mod html;
 mod outgoing;
 mod parts;
@@ -56,14 +56,15 @@ pub use attachments::{IndexStats, index_doc_stats};
 pub use attachments::{REACTIONS, is_reaction_text, reaction};
 use attachments::{attached, fields, files_of, has_real_attachments, header_raw, reaction_of};
 use files::attachment_name;
-pub use files::{harmless_to_open, mime_from_name, runs_code, sanitize_filename, title_filename};
-use hidden::hidden_text_where;
-pub use hidden::{HIDDEN_WORDS_MIN, hidden_text};
+pub use files::disguises;
+pub use files::{harmless_to_open, mime_from_name, runs_code, sanitize_filename, title_filename, title_filename_as, video_extension};
+use html::hidden::hidden_text_where;
+pub use html::hidden::{HIDDEN_WORDS_MIN, hidden_text};
 use html::*;
 pub use html::*;
 pub use outgoing::{
-    COPY_HEADER, Draft, InlinePicture, OutAttachment, OutCalendar, REPORT_STATUS, SOURCE_HEADER, SUBJECT_MAX, build, clean_subject, new_message_id,
-    same_source, sending_options, with_date, with_subject,
+    COPY_HEADER, Draft, InlinePicture, OutAttachment, OutCalendar, REPORT_STATUS, SOURCE_HEADER, SUBJECT_MAX, build, clean_subject,
+    follows_recipients, new_message_id, same_source, sending_options, with_date, with_subject,
 };
 use outgoing::{b_addr, b_list, fnv, forward_of};
 pub use photos::without_location;
@@ -240,6 +241,47 @@ pub fn decode_base64(text: &str) -> Option<Vec<u8>> {
 /// a document that can't hold bytes (JSON) holds these instead.
 pub fn encode_base64(bytes: &[u8]) -> String {
     encodify::base64::STANDARD.encode(bytes)
+}
+
+/// The largest picture a card's `PHOTO` is read as.
+const CARD_PHOTO_MAX: usize = 512 * 1024;
+
+/// A card's own picture, from the lines it keeps besides its fields (`extra`), when its `PHOTO`
+/// is in it (vCard 3's `ENCODING=b`, 2.1's bare `BASE64`, vCard 4's `data:` URI); `None` for one
+/// at a web address, or none.
+pub fn vcard_photo(extra: &[String]) -> Option<Vec<u8>> {
+    for line in extra {
+        let Some((head, value)) = line.split_once(':') else { continue };
+        let mut parts = head.split(';');
+        let name = parts.next().unwrap_or_default();
+        // A group before the name (`item1.PHOTO`).
+        let name = name.rsplit('.').next().unwrap_or(name);
+        if !name.eq_ignore_ascii_case("PHOTO") || value.len() > CARD_PHOTO_MAX * 2 {
+            continue;
+        }
+        let base64 = parts.any(|p| {
+            let p = p.trim().to_ascii_lowercase().replace('"', "");
+            matches!(p.as_str(), "encoding=b" | "encoding=base64" | "base64")
+        });
+        let data = if base64 {
+            value.to_string()
+        } else {
+            // A 4.0 value's escapes undone (`base64\,`, as RFC 6350 erratum 3845 writes it, and
+            // `\;`, as Radicale writes it back).
+            let value = value.trim().replace("\\,", ",").replace("\\;", ";");
+            match value.split_once(',') {
+                Some((kind, data)) if kind.to_ascii_lowercase().starts_with("data:image/") && kind.to_ascii_lowercase().ends_with(";base64") => {
+                    data.to_string()
+                }
+                _ => continue,
+            }
+        };
+        if let Some(bytes) = decode_base64(&data).filter(|b| !b.is_empty() && b.len() <= CARD_PHOTO_MAX) {
+            return Some(bytes);
+        }
+    }
+    None
+
 }
 
 /// How important the sender marked a message: 1 high, -1 low, 0 normal. `Importance` (RFC 2156),

@@ -6,6 +6,8 @@
 //! longest word and wants to be as wide as its longest line; widths a message sets are kept,
 //! and what's left is shared by how much each column wants.
 
+use mailcraft_model::grid;
+
 use super::Faces;
 use super::rich::{self, Run};
 use super::sheet::Op;
@@ -82,6 +84,8 @@ pub struct Table {
     pub padding: f32,
     pub radius: f32,
     pub border: Option<Line>,
+    /// Room kept beside it, outside its line, `[right, left]` (a box's side margins).
+    pub beside: [f32; 2],
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -92,6 +96,8 @@ pub struct Cell {
     pub align: Align,
     /// Columns it spans (0 is 1).
     pub span: u16,
+    /// Rows it spans (0 is 1): the rows under its own have no cell for the columns it's in.
+    pub rows: u16,
     /// Room inside it (top, right, bottom, left); none: its table's.
     pub padding: Option<[f32; 4]>,
     pub valign: VAlign,
@@ -100,6 +106,8 @@ pub struct Cell {
     pub radius: f32,
     /// The lines along its sides: top, right, bottom, left.
     pub borders: [Option<Line>; 4],
+    /// Room kept beside it in its column, outside its line and colour, `[right, left]`.
+    pub beside: [f32; 2],
 }
 
 /// What something needs across: at least `min` (its longest word), and `max` to be on one line.
@@ -208,7 +216,9 @@ impl Lay<'_, '_> {
                 }
                 Block::Table(t) if depth < MAX_DEPTH => {
                     let m = self.measure(t, depth);
-                    let f = m.fit;
+                    // With the room it keeps beside it.
+                    let beside = t.beside[0].max(0.0) + t.beside[1].max(0.0);
+                    let f = Fit { min: m.fit.min + beside, max: m.fit.max + beside };
                     tables.push(m);
                     f
                 }
@@ -238,18 +248,19 @@ impl Lay<'_, '_> {
 
     /// Each column's needs and what a cell of it asks to be; and each cell's tables, measured.
     fn columns_fit(&self, t: &Table, depth: usize) -> (Vec<Column>, Vec<Vec<Measure>>) {
-        let n = columns_in(t);
+        let (places, n) = places(t);
         let mut cols = vec![Column::default(); n];
         let mut cells = Vec::new();
         let mut spanning: Vec<(usize, usize, Fit)> = Vec::new();
-        for row in &t.rows {
-            let mut at = 0usize;
-            for cell in row {
+        for (row, starts) in t.rows.iter().zip(places) {
+            for (cell, at) in row.iter().zip(starts) {
                 let span = usize::from(cell.span.max(1)).min(n.saturating_sub(at));
                 if span == 0 {
                     break;
                 }
-                let pad = cell.padding.map_or(t.padding * 2.0, |p| p[1] + p[3]);
+                // Its room inside, and the room it keeps beside it.
+                let beside = cell.beside[0].max(0.0) + cell.beside[1].max(0.0);
+                let pad = cell.padding.map_or(t.padding * 2.0, |p| p[1] + p[3]) + beside;
                 let mut tables = Vec::new();
                 let inner = self.fit(&cell.blocks, depth + 1, &mut tables);
                 cells.push(tables);
@@ -259,15 +270,17 @@ impl Lay<'_, '_> {
                         c.fit.min = c.fit.min.max(fit.min);
                         c.fit.max = c.fit.max.max(fit.max);
                         match cell.width {
-                            Some(Width::Pt(w)) if c.fixed.is_none() && c.percent.is_none() => c.fixed = Some(w),
-                            Some(Width::Percent(p)) if c.fixed.is_none() && c.percent.is_none() => c.percent = Some(p.clamp(0.0, 100.0)),
+                            Some(Width::Pt(w)) if c.fixed.is_none() && c.percent.is_none() => c.fixed = Some(w + beside),
+                            Some(Width::Percent(p)) if c.fixed.is_none() && c.percent.is_none() => {
+                                c.percent = Some(p.clamp(0.0, 100.0));
+                                c.beside = beside;
+                            }
                             _ => {}
                         }
                     }
                 } else {
                     spanning.push((at, span, fit));
                 }
-                at += span;
             }
         }
         // A cell over several columns: what it needs more than they have is shared among them.
@@ -290,8 +303,10 @@ impl Lay<'_, '_> {
     /// between its cells); `stretch`: the table sets its width, so what's left over is shared too.
     fn columns(cols: &[Column], inner: f32, stretch: bool) -> Vec<f32> {
         let inner = inner.max(NARROWEST);
-        let mut w: Vec<f32> =
-            cols.iter().map(|c| c.fixed.map(|f| f.max(c.fit.min).min(inner)).or(c.percent.map(|p| inner * p / 100.0)).unwrap_or(-1.0)).collect();
+        let mut w: Vec<f32> = cols
+            .iter()
+            .map(|c| c.fixed.map(|f| f.max(c.fit.min).min(inner)).or(c.percent.map(|p| inner * p / 100.0 + c.beside)).unwrap_or(-1.0))
+            .collect();
         let taken: f32 = w.iter().filter(|x| **x >= 0.0).sum();
         let rest = (inner - taken).max(0.0);
         let auto: Vec<usize> = (0..cols.len()).filter(|i| w.get(*i).is_some_and(|x| *x < 0.0)).collect();
@@ -356,11 +371,15 @@ impl Lay<'_, '_> {
     /// nothing of its own place goes too, as browsers and the reading pane put it (issue #291: a
     /// button in a cell centred with `text-align`, centred on screen, printed at the left).
     fn table(&self, t: &Table, m: &Measure, x: f32, room: f32, content: Align, y: &mut f32, ops: &mut Vec<Op>, depth: usize) {
-        let n = columns_in(t);
+        let (places, n) = places(t);
         let between = t.spacing * (n as f32 + 1.0);
+        // The room it keeps beside it comes out of its room; a share it asks for is of the whole.
+        let [right, left] = t.beside.map(|b| b.max(0.0));
+        let whole = room;
+        let (x, room) = (x + left, (room - right - left).max(NARROWEST));
         let wanted = match t.width {
             Some(Width::Pt(w)) => w.min(room),
-            Some(Width::Percent(p)) => room * p.clamp(0.0, 100.0) / 100.0,
+            Some(Width::Percent(p)) => (whole * p.clamp(0.0, 100.0) / 100.0).min(room),
             None if t.fit => m.fit.max.min(room),
             None => room,
         };
@@ -379,55 +398,57 @@ impl Lay<'_, '_> {
         let top = *y;
         let under = ops.len();
         let mut row_top = top + t.spacing;
-        for row in &t.rows {
-            if ops.len() >= MAX_OPS {
+        // Cells spanning rows: every row is laid out before any is drawn, as what's beside such a
+        // cell says how tall it is.
+        let spanning = t.rows.iter().flatten().any(|c| c.rows > 1);
+        let mut waiting: Vec<Vec<Laid>> = Vec::new();
+        let mut held = 0usize;
+        for (row, starts) in t.rows.iter().zip(places) {
+            if ops.len().saturating_add(held) >= MAX_OPS {
                 break;
             }
             // Each cell's content, laid out from 0 down; then the row as tall as its tallest.
-            let mut cells: Vec<(f32, f32, &Cell, Vec<Op>, f32, [f32; 4])> = Vec::new();
-            let mut at = 0usize;
-            for cell in row {
+            let mut cells: Vec<Laid> = Vec::new();
+            for (cell, at) in row.iter().zip(starts) {
                 let span = usize::from(cell.span.max(1)).min(n.saturating_sub(at));
                 if span == 0 {
                     break;
                 }
                 let cx = left + t.spacing + widths.iter().take(at).sum::<f32>() + t.spacing * at as f32;
                 let cw = widths.iter().skip(at).take(span).sum::<f32>() + t.spacing * (span as f32 - 1.0);
+                // Drawn inside the room it keeps beside it.
+                let [right, left] = cell.beside.map(|b| b.max(0.0));
+                let left = left.min((cw - NARROWEST).max(0.0));
+                let (cx, cw) = (cx + left, (cw - left - right).max(NARROWEST));
                 let pad = cell.padding.unwrap_or([t.padding; 4]);
                 let mut content = Vec::new();
                 let mut h = 0.0f32;
                 let tables = measured.next().map_or(&[][..], Vec::as_slice);
                 self.measured(&cell.blocks, tables, cx + pad[3], (cw - pad[1] - pad[3]).max(NARROWEST), cell.align, &mut h, &mut content, depth + 1);
-                cells.push((cx, cw, cell, content, h, pad));
-                at += span;
+                cells.push(Laid { x: cx, width: cw, cell, content, height: h, pad });
             }
-            let row_h = cells.iter().map(|(_, _, c, _, h, pad)| (h + pad[0] + pad[2]).max(c.height.unwrap_or(0.0))).fold(0.0f32, f32::max);
-            for (cx, cw, cell, content, h, pad) in cells {
-                if let Some(color) = cell.background {
-                    ops.push(Op::Fill { x: cx, y: row_top, w: cw, h: row_h, color, radius: cell.radius });
-                }
-                let free = (row_h - pad[0] - pad[2] - h).max(0.0);
-                let down = row_top
-                    + pad[0]
-                    + match cell.valign {
-                        VAlign::Top => 0.0,
-                        VAlign::Middle => free / 2.0,
-                        VAlign::Bottom => free,
-                    };
-                ops.extend(content.into_iter().map(|op| op.moved(down)));
-                // Its lines, over its background: top, right, bottom, left.
-                for (side, line) in cell.borders.iter().enumerate() {
-                    let Some(l) = line else { continue };
-                    let (lx, ly, lw, lh) = match side {
-                        0 => (cx, row_top, cw, l.width),
-                        1 => (cx + cw - l.width, row_top, l.width, row_h),
-                        2 => (cx, row_top + row_h - l.width, cw, l.width),
-                        _ => (cx, row_top, l.width, row_h),
-                    };
-                    ops.push(Op::Fill { x: lx, y: ly, w: lw, h: lh, color: l.color, radius: 0.0 });
-                }
+            if spanning {
+                held = held.saturating_add(cells.iter().map(|c| c.content.len()).sum());
+                waiting.push(cells);
+                continue;
+            }
+            let row_h = cells.iter().map(Laid::tall).fold(0.0f32, f32::max);
+            for cell in cells {
+                cell.draw(row_top, row_h, ops);
             }
             row_top += row_h + t.spacing;
+        }
+        if spanning {
+            let needs: Vec<Vec<(f32, usize)>> =
+                waiting.iter().map(|row| row.iter().map(|c| (c.tall(), usize::from(c.cell.rows.max(1)))).collect()).collect();
+            let heights = grid::heights(&needs, t.spacing);
+            for (r, row) in waiting.into_iter().enumerate() {
+                for cell in row {
+                    let tall = grid::height(&heights, r, usize::from(cell.cell.rows.max(1)), t.spacing);
+                    cell.draw(row_top, tall, ops);
+                }
+                row_top += heights.get(r).copied().unwrap_or(0.0) + t.spacing;
+            }
         }
         let height = row_top - top;
         // Behind its rows: its background; around them, its line.
@@ -448,9 +469,58 @@ impl Lay<'_, '_> {
     }
 }
 
-/// How many columns `t` is laid out in.
-fn columns_in(t: &Table) -> usize {
-    t.rows.iter().map(|r| r.iter().map(|c| usize::from(c.span.max(1))).sum::<usize>()).max().unwrap_or(0).clamp(1, MAX_COLUMNS)
+/// A cell laid out: where it is across and how wide, its content from 0 down and how tall that
+/// is, and the room inside it.
+struct Laid<'a> {
+    x: f32,
+    width: f32,
+    cell: &'a Cell,
+    content: Vec<Op>,
+    height: f32,
+    pad: [f32; 4],
+}
+
+impl Laid<'_> {
+    /// How tall it is: its content with its room, or as it asks.
+    fn tall(&self) -> f32 {
+        (self.height + self.pad[0] + self.pad[2]).max(self.cell.height.unwrap_or(0.0))
+    }
+
+    /// Put it on the sheet, its top at `top` and `tall` high.
+    fn draw(self, top: f32, tall: f32, ops: &mut Vec<Op>) {
+        let Laid { x, width, cell, content, height, pad } = self;
+        if let Some(color) = cell.background {
+            ops.push(Op::Fill { x, y: top, w: width, h: tall, color, radius: cell.radius });
+        }
+        let free = (tall - pad[0] - pad[2] - height).max(0.0);
+        let down = top
+            + pad[0]
+            + match cell.valign {
+                VAlign::Top => 0.0,
+                VAlign::Middle => free / 2.0,
+                VAlign::Bottom => free,
+            };
+        ops.extend(content.into_iter().map(|op| op.moved(down)));
+        // Its lines, over its background: top, right, bottom, left.
+        for (side, line) in cell.borders.iter().enumerate() {
+            let Some(l) = line else { continue };
+            let (lx, ly, lw, lh) = match side {
+                0 => (x, top, width, l.width),
+                1 => (x + width - l.width, top, l.width, tall),
+                2 => (x, top + tall - l.width, width, l.width),
+                _ => (x, top, l.width, tall),
+            };
+            ops.push(Op::Fill { x: lx, y: ly, w: lw, h: lh, color: l.color, radius: 0.0 });
+        }
+    }
+}
+
+/// The column each cell of `t` starts in, and how many columns it's laid out in.
+fn places(t: &Table) -> (Vec<Vec<usize>>, usize) {
+    let places = grid::places(&t.rows, |c| usize::from(c.span), |c| usize::from(c.rows));
+    let ends = t.rows.iter().zip(&places).flat_map(|(row, starts)| row.iter().zip(starts).map(|(c, at)| at + usize::from(c.span.max(1))));
+    let columns = ends.max().unwrap_or(0).clamp(1, MAX_COLUMNS);
+    (places, columns)
 }
 
 /// A column of a table being measured.
@@ -459,6 +529,8 @@ struct Column {
     fit: Fit,
     fixed: Option<f32>,
     percent: Option<f32>,
+    /// The room beside the cell whose share `percent` is: its column is that much wider.
+    beside: f32,
 }
 
 /// A table measured: what each of its columns needs, what it needs across, and the tables in

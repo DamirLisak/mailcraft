@@ -27,6 +27,87 @@ impl Dialog {
         Dialog::SelectNames(Box::new(NamesForm { purpose, to: what.trim().to_string(), stale: true, ..Default::default() }))
     }
 
+    /// Tie it to what's at hand as it opens, where it's about that: the messages selected, the
+    /// account on screen. Its answer is done to those, whatever is selected or shown by then
+    /// (GHSA-j6hp-9m89-5m2c, found in the twenty-eighth review: an AI agent's command selected
+    /// other messages behind Delete permanently, and those were deleted).
+    pub(crate) fn opened_on(&mut self, s: &Session) {
+        match self {
+            Dialog::MoveTo { keys: keys @ None, window, .. } => {
+                *window = s.window_acted_on().is_some();
+                *keys = Some(if *window { s.window_acted_on().cloned().into_iter().collect() } else { s.still_listed(&s.selection) });
+            }
+            Dialog::NewTaskList { account: account @ None, .. } => *account = s.new_task_list_account(),
+            Dialog::SubscribeCalendar { account: account @ None, .. } => *account = s.current_account().map(|a| a.config.id.clone()),
+            Dialog::AddAccount(f) => f.take_preset(s),
+            _ => {}
+        }
+    }
+
+    /// The messages it was opened on, for a dialog about some in the list.
+    fn messages(&mut self) -> Option<&mut Vec<MessageKey>> {
+        match self {
+            Dialog::ConfirmDelete { keys, one: None, .. } | Dialog::MoveTo { keys: Some(keys), .. } => Some(keys),
+            Dialog::Snooze(f) => Some(&mut f.keys),
+            Dialog::FollowUp(f) => f.target.messages(),
+            _ => None,
+        }
+        .filter(|keys| !keys.is_empty())
+    }
+
+    /// The messages it's about by the keys they have now, where those changed (found in
+    /// GHSA-j6hp-9m89-5m2c's twenty-ninth review: the dialog closed, or left that one out).
+    /// Whether some are still there, or it isn't about any.
+    pub(crate) fn follows(&mut self, moved: &std::collections::HashMap<MessageKey, Option<MessageKey>>) -> bool {
+        let now = |k: &MessageKey| moved.get(k).cloned().unwrap_or_else(|| Some(k.clone()));
+        match self {
+            Dialog::ConfirmDelete { one: Some(key), .. } => return now(key).map(|k| *key = k).is_some(),
+            // The invitation it was opened on: gone, the meeting is the calendar's.
+            Dialog::PassMeeting(f) => f.message = f.message.as_ref().and_then(now),
+            Dialog::Propose(f) => f.message = f.message.as_ref().and_then(now),
+            Dialog::FollowUp(f) => {
+                if let crate::pim_dialogs::follow_up::FollowUpTarget::Todo(key) = &mut f.target {
+                    return MessageKey::from_id(key).is_none_or(|k| now(&k).map(|k| *key = k.to_id()).is_some());
+                }
+            }
+            _ => {}
+        }
+        let Some(keys) = self.messages() else { return true };
+        *keys = keys.iter().filter_map(now).collect();
+        !keys.is_empty()
+    }
+
+    /// Whether it was opened on the message of a window of its own, wherever the list is.
+    pub(crate) fn on_a_window(&self) -> bool {
+        matches!(self, Dialog::ConfirmDelete { window: true, .. } | Dialog::MoveTo { window: true, .. })
+    }
+
+    /// Drop the messages it was opened on that aren't in the list any more. Whether some still
+    /// are, or it isn't about any.
+    pub(crate) fn keeps_to_listed(&mut self, s: &mut Session) -> bool {
+        // A message's own window's: there while its folder has it, listed or not, and in memory
+        // or not (found in GHSA-j6hp-9m89-5m2c's thirtieth review: let go of, its dialog closed).
+        match self {
+            Dialog::ConfirmDelete { window: true, one: Some(key), .. } => return !s.gone_from_folder(key),
+            Dialog::MoveTo { window: true, keys: Some(keys), .. } => return keys.iter().any(|k| !s.gone_from_folder(k)),
+            _ => {}
+        }
+        let Some(keys) = self.messages() else { return true };
+        let still = s.still_listed(keys);
+        if still.is_empty() {
+            return false;
+        }
+        *keys = still;
+        // What it says of them, of those still there.
+        match self {
+            Dialog::ConfirmDelete { count, keys, .. } => *count = s.with_conversations(keys).len(),
+            Dialog::Snooze(f) => f.subject = crate::pim_dialogs::subject_of(s, &f.keys),
+            Dialog::FollowUp(f) => f.name_messages(s),
+            _ => {}
+        }
+        true
+    }
+
     /// A question that must be answered before going on, or a warning: read as an alert.
     pub fn is_alert(&self) -> bool {
         self.about_closing()
@@ -37,6 +118,7 @@ impl Dialog {
                     | Dialog::ConfirmEmpty { .. }
                     | Dialog::DeleteFolder { .. }
                     | Dialog::RemoveAccount { .. }
+                    | Dialog::RemoveFeeds { .. }
                     | Dialog::StopImport { .. }
                     | Dialog::MailboxClosed { .. }
                     | Dialog::TrustCertificate { .. }
@@ -69,8 +151,9 @@ impl Dialog {
     /// Dialogs that belong to the message being written (shown in its window when it has one).
     pub fn for_compose(&self) -> bool {
         // The address book for a meeting's guests (issue #253) is the meeting form's, which isn't
-        // a message's: it shows, and gives the form back, where the form was.
-        matches!(self, Dialog::SelectNames(f) if f.purpose != NamesFor::Guests)
+        // a message's: it shows, and gives the form back, where the form was. One for calendars
+        // is no message's either.
+        matches!(self, Dialog::SelectNames(f) if f.purpose == NamesFor::Message)
             || matches!(
                 self,
                 Dialog::CheckNames(_)
@@ -82,6 +165,13 @@ impl Dialog {
             )
             || matches!(self, Dialog::Signature(f) if f.insert)
             || matches!(self, Dialog::Templates(_))
+            || matches!(self, Dialog::FollowUp(f) if f.target == crate::pim_dialogs::follow_up::FollowUpTarget::Compose)
+    }
+
+    /// A question whether to send or close the message being written, as it is: answered, it's
+    /// done to what's in it.
+    pub fn asks_about_the_message(&self) -> bool {
+        matches!(self, Dialog::SaveChanges | Dialog::EmptySubject | Dialog::CtrlEnter { .. } | Dialog::SendCheck(_))
     }
 
     /// The add-account dialog with the address filled in (servers guessed from it).
@@ -91,6 +181,14 @@ impl Dialog {
             f.guess();
         }
         Dialog::AddAccount(Box::new(f))
+    }
+
+    /// A CalDAV and CardDAV server beside the accounts there are (issue #558), the user's address
+    /// and name filled in.
+    pub fn add_address_book(s: &Session) -> Dialog {
+        let me = s.current_account().map(|a| &a.config);
+        let (email, name) = me.map(|c| (c.email.clone(), c.name.clone())).unwrap_or_default();
+        Dialog::AddAccount(Box::new(AccountForm { email, name, calendar_only: true, ..Default::default() }))
     }
 
     /// An item opened (an event, a task, a contact, a person) rather than a question: shown in a
@@ -142,11 +240,11 @@ impl Dialog {
     }
 
     pub fn move_to() -> Dialog {
-        Dialog::MoveTo { filter: String::new(), copy: false, chosen: None }
+        Dialog::MoveTo { keys: None, filter: String::new(), copy: false, window: false, chosen: None }
     }
 
     pub fn copy_to() -> Dialog {
-        Dialog::MoveTo { filter: String::new(), copy: true, chosen: None }
+        Dialog::MoveTo { keys: None, filter: String::new(), copy: true, window: false, chosen: None }
     }
 
     /// A new event (at a time, or the next hour).
@@ -200,7 +298,7 @@ impl Dialog {
         let kept = s.store.as_ref().and_then(|st| st.load_folder(&f.account, &f.path).ok()).unwrap_or_default();
         let total = if kept.messages.is_empty() { f.total as usize } else { kept.messages.len() };
         let unread = if kept.messages.is_empty() { f.unread as usize } else { kept.messages.iter().filter(|m| !m.flags.seen).count() };
-        let email = s.account(&f.account).map(|a| a.config.email.clone()).unwrap_or_default();
+        let email = s.account(&f.account).map(|a| crate::feeds::heading(a).unwrap_or_else(|| a.config.email.clone())).unwrap_or_default();
         Dialog::FolderProperties {
             name: crate::i18n::folder(f),
             location: {
@@ -214,6 +312,7 @@ impl Dialog {
             total,
             unread,
             size: kept.messages.iter().map(|m| u64::from(m.size)).sum(),
+            count: super::FolderCount::of(s, f),
             archive: FolderArchiveForm::new(s, &f.account, &f.path, &s.prefs.auto_archive.rule.path).map(Box::new),
         }
     }
@@ -242,6 +341,15 @@ impl Dialog {
         Dialog::open_event_in(s, Some(account), uid, occurrence)
     }
 
+    /// [`Dialog::open_item`] for the copy shown in `calendar`, one of those it's in (issue #569).
+    pub(crate) fn open_shown(s: &Session, account: &str, calendar: &str, uid: &str, occurrence: i64) -> Option<Action> {
+        if s.is_other_copy(account, calendar, uid) {
+            let [account, calendar, uid] = [account, calendar, uid].map(str::to_string);
+            return Some(Action::OpenCopy { account, calendar, uid, occurrence });
+        }
+        Dialog::open_item(s, account, uid, occurrence).map(Action::Dialog)
+    }
+
     /// One occurrence of a repeating event, opened on its own (issue #241), `account`'s copy.
     pub fn open_occurrence(s: &Session, account: Option<&str>, uid: &str, occurrence: i64) -> Option<Dialog> {
         crate::pim_dialogs::EventForm::open_occurrence(s, account, uid, occurrence).map(|f| Dialog::Event(Box::new(f)))
@@ -249,7 +357,7 @@ impl Dialog {
 
     /// The signature editor for the first account (`--cmd ui.signature`).
     pub fn signature(s: &Session) -> Option<Dialog> {
-        let account = s.accounts.first()?.config.id.clone();
+        let account = s.mail_accounts().next()?.config.id.clone();
         Some(Dialog::Signature(Box::new(SignatureForm::new(s, &account, false))))
     }
 
@@ -365,7 +473,7 @@ impl Dialog {
         } else {
             a.username.trim().to_string()
         };
-        Dialog::Password { account: a.id.clone(), email: a.email.clone(), user, password: String::new(), remember }
+        Dialog::Password { account: a.id.clone(), email: a.email.clone(), user, password: String::new(), remember, browser: false }
     }
 
     /// Show a refused submit's error on the dialog's own error line. False when it has none
@@ -378,7 +486,9 @@ impl Dialog {
                 f.check.refused();
             }
             Dialog::FolderName { error, .. }
+            | Dialog::RenameAccount { error, .. }
             | Dialog::MoveFolder { error, .. }
+            | Dialog::CopyFolder { error, .. }
             | Dialog::DeleteFolder { error, .. }
             | Dialog::NewCategory { error, .. }
             | Dialog::NewTaskList { error, .. } => *error = Some(e),
@@ -397,14 +507,30 @@ impl Dialog {
             Dialog::AutoArchive(f) => f.error = Some(e),
             Dialog::Dav(f) => f.error = Some(e),
             Dialog::Address(f) => f.error = Some(e),
+            Dialog::Directory(f) => f.refused(e),
             Dialog::SelectNames(f) if f.purpose != NamesFor::Message => f.error = Some(e),
             Dialog::OpenSharedCalendar { error, .. }
             | Dialog::SubscribeCalendar { error, .. }
             | Dialog::AddRoom { error, .. }
+            | Dialog::AddFeed { error, .. }
+            | Dialog::ChooseFeed { error, .. }
+            | Dialog::SignInFeed { error, .. }
             | Dialog::AddSharedMailbox { error, .. } => *error = Some(e),
             _ => return false,
         }
         true
+    }
+
+    /// A new rule for the items of the feed `feed`, called `name`: what a rule can do with one,
+    /// marking it read to begin with.
+    pub fn rule_for_feed(feed: &str, name: &str, feeds: &str) -> Dialog {
+        let mut d = Dialog::rule_from(name, Some(feeds));
+        if let Dialog::EditRule(f) = &mut d {
+            f.name = tf!("Items of {feed}", feed = name);
+            (f.test, f.text) = (RuleTest::Feed, feed.to_string());
+            f.action = RuleDo::MarkRead;
+        }
+        d
     }
 
     /// A new rule for mail like this (from its sender, into Archive), for `account`'s mail (the
@@ -467,12 +593,21 @@ impl Dialog {
         Dialog::FolderName { account: account.into(), parent: parent.map(str::to_string), rename: None, name: String::new(), error: None }
     }
 
+    pub fn rename_account(c: &mailcraft_engine::model::AccountConfig) -> Dialog {
+        Dialog::RenameAccount { account: c.id.clone(), name: c.account_name.clone(), error: None }
+    }
+
     pub fn rename_folder(f: &Folder) -> Dialog {
         Dialog::FolderName { account: f.account.clone(), parent: None, rename: Some(f.path.clone()), name: f.display_name(), error: None }
     }
 
     pub fn move_folder(f: &Folder) -> Dialog {
         Dialog::MoveFolder { account: f.account.clone(), folder: f.path.clone(), filter: String::new(), chosen: None, error: None }
+    }
+
+    /// A folder, or (`None`) all of an account's, to copy into another account.
+    pub fn copy_folder(account: &str, folder: Option<&str>) -> Dialog {
+        Dialog::CopyFolder { account: account.into(), folder: folder.map(Into::into), filter: String::new(), chosen: None, error: None }
     }
 
     /// Delete a folder for good, asked first ([`folder_goes_for_good`]).

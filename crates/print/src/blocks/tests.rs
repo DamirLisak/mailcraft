@@ -85,6 +85,44 @@ fn columns_share_the_room_by_what_they_hold() {
     assert!((w.iter().sum::<f32>() - 400.0).abs() < 1.0 && w[0] > w[1], "{w:?}");
 }
 
+/// A box's side margins (#445): the room it keeps beside it, outside its line, moves it and
+/// comes out of its room; a share it asks for is of the whole room, as in a browser.
+#[test]
+fn a_box_keeps_its_room_beside_it() {
+    let boxed = |width: Option<Width>, beside: [f32; 2]| {
+        let t = Table { rows: vec![vec![cell("Note")]], width, background: Some([7, 7, 7]), beside, ..Default::default() };
+        let (ops, _) = laid(&[Block::Table(t)], 400.0);
+        let f = fills(&ops);
+        let first = f.iter().find(|x| x.4 == [7, 7, 7]).copied().unwrap_or_else(|| panic!("{ops:?}"));
+        (first.0, first.2)
+    };
+    // 30 to its left, 50 to its right: drawn from 30, 320 wide.
+    assert_eq!(boxed(None, [50.0, 30.0]), (30.0, 320.0));
+    // Half the room: 200, past its 30 to the left; at most what the room less the margins leaves.
+    assert_eq!(boxed(Some(Width::Percent(50.0)), [50.0, 30.0]), (30.0, 200.0));
+    assert_eq!(boxed(Some(Width::Percent(100.0)), [50.0, 30.0]), (30.0, 320.0));
+    // None: as before.
+    assert_eq!(boxed(None, [0.0, 0.0]), (0.0, 400.0));
+}
+
+/// A cell's room beside it (a box's side margins in a line of boxes): its column that much wider,
+/// its colour inside it, and the next cell past it.
+#[test]
+fn a_cells_room_beside_it_is_outside_its_colour() {
+    let mut first = cell("Note");
+    first.background = Some([1, 2, 3]);
+    first.width = Some(Width::Pt(100.0));
+    first.beside = [20.0, 10.0];
+    let mut second = cell("Next");
+    second.background = Some([4, 5, 6]);
+    let t = Table { rows: vec![vec![first, second]], ..Default::default() };
+    let (ops, _) = laid(&[Block::Table(t)], 400.0);
+    let f = fills(&ops);
+    let (a, b) = (f.iter().find(|x| x.4 == [1, 2, 3]).unwrap(), f.iter().find(|x| x.4 == [4, 5, 6]).unwrap());
+    assert_eq!((a.0, a.2), (10.0, 100.0), "10 in, as wide as it says");
+    assert_eq!(b.0, 130.0, "past its 20 beside it");
+}
+
 #[test]
 fn cells_sit_side_by_side_with_their_backgrounds() {
     let mut left = cell("Left");
@@ -275,4 +313,56 @@ fn a_table_that_says_no_place_goes_where_its_cells_content_goes() {
     assert!(centred > 150.0 && centred < 250.0, "centred: {centred}");
     let own = in_centred_cell(button(Align::Right));
     assert!(own > 300.0, "where it says: {own}");
+}
+
+/// A cell that asks for a share of the row (`width: 50%; margin-right: 20px`) is that wide, the
+/// room beside it outside its colour: it was narrower by that room.
+#[test]
+fn a_cells_share_is_its_own_width_without_the_room_beside_it() {
+    let mut first = cell("Note");
+    first.background = Some([1, 2, 3]);
+    first.width = Some(Width::Percent(50.0));
+    first.beside = [20.0, 0.0];
+    let mut second = cell("Next");
+    second.background = Some([4, 5, 6]);
+    let t = Table { rows: vec![vec![first, second]], ..Default::default() };
+    let (ops, _) = laid(&[Block::Table(t)], 400.0);
+    let f = fills(&ops);
+    let (a, b) = (f.iter().find(|x| x.4 == [1, 2, 3]).unwrap(), f.iter().find(|x| x.4 == [4, 5, 6]).unwrap());
+    assert!((a.2 - 200.0).abs() < 0.01 && (b.0 - 220.0).abs() < 0.01, "{a:?} {b:?}");
+}
+
+/// #544: a cell spanning rows stands beside them, and each number under its heading.
+#[test]
+fn a_cell_spanning_rows_prints_beside_them() {
+    let mut month = cell("December");
+    month.rows = 2;
+    month.valign = VAlign::Middle;
+    let t = Table {
+        rows: vec![vec![cell("Month"), cell("Week"), cell("101")], vec![month, cell("W51"), cell("827")], vec![cell("W52"), cell("1116")]],
+        fit: true,
+        spacing: 3.0,
+        ..Default::default()
+    };
+    let (ops, _) = laid(&[Block::Table(t)], 500.0);
+    let at = |word: &str| texts(&ops).iter().find(|(_, p, _)| p.text == word).map(|(_, p, _)| (p.x, p.y)).unwrap_or_else(|| panic!("{word}"));
+    assert_eq!(at("W51").0, at("Week").0);
+    assert_eq!(at("W52").0, at("Week").0);
+    assert_eq!((at("827").0, at("1116").0), (at("101").0, at("101").0));
+    assert!(at("W51").1 < at("December").1 && at("December").1 < at("W52").1, "in the middle of its rows");
+}
+
+/// Rows with no cells under a cell that spans them keep the room between rows, as that cell is
+/// tall by: the row after them doesn't start in it.
+#[test]
+fn a_row_after_empty_ones_starts_under_the_cell_spanning_them() {
+    let mut a = cell("A");
+    (a.rows, a.background, a.height) = (3, Some([1, 2, 3]), Some(90.0));
+    let mut under = cell("under");
+    under.background = Some([4, 5, 6]);
+    let t = Table { rows: vec![vec![a, cell("B")], vec![], vec![], vec![under]], fit: true, spacing: 10.0, ..Default::default() };
+    let (ops, _) = laid(&[Block::Table(t)], 500.0);
+    let f = fills(&ops);
+    let (a, under) = (f.iter().find(|x| x.4 == [1, 2, 3]).unwrap(), f.iter().find(|x| x.4 == [4, 5, 6]).unwrap());
+    assert!((under.1 - (a.1 + a.3 + 10.0)).abs() < 0.01, "{a:?} {under:?}");
 }

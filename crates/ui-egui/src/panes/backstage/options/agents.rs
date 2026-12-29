@@ -2,7 +2,10 @@
 //! how they connect, and the commands they run without asking. What they asked lately is in File
 //! › Info ([`log`]).
 
+use mailcraft_engine::agents::record::Line;
+
 use super::*;
+use crate::app::agents::noted::{Noted, outcome_text};
 
 pub(super) fn agents(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Action>) {
     card(ui, t, tl!("AI agents"), None, |ui| {
@@ -26,8 +29,7 @@ pub(super) fn agents(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Action
                 Some(tl!("Add MailCraft's MCP server to it: the command mailcraft-cli with the argument mcp")),
                 |_| {},
             );
-            let about =
-                tl!("Sending, moving, answering an invitation… each asked about here first, unless you always allow it. Off, agents only read.");
+            let about = tl!("Each command is asked about here first, but the safe ones you let run without asking. Off, agents only read.");
             switch_row(
                 s,
                 ui,
@@ -37,15 +39,16 @@ pub(super) fn agents(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Action
                 acts,
             );
             if s.prefs.agents_run {
-                let about =
-                    tl!("Still asked about first: sending to other people, accounts and security, the web, saving files, and deleting for good.");
+                let about = tl!(
+                    "Reading, searching, moving around, how the window looks, and writing in messages they began. Everything else is always asked about first."
+                );
                 switch_row(
                     s,
                     ui,
                     t,
                     false,
                     Switch {
-                        label: tl!("Always allow every command"),
+                        label: tl!("Run safe commands without asking"),
                         about: Some(about),
                         on: s.prefs.agents_always_all,
                         cmd: "options.agentsAlwaysAll",
@@ -65,7 +68,9 @@ pub(super) fn agents(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Action
                 );
                 for a in &s.accounts {
                     let id = a.config.id.as_str();
+                    let feeds = crate::feeds::heading(a);
                     let name = if a.config.email.is_empty() { a.config.name.as_str() } else { a.config.email.as_str() };
+                    let name = feeds.as_deref().unwrap_or(name);
                     setting_by(s, "options.agentsAccount", ui, t, false, name, None, |ui| {
                         let mut on = s.agent_sees(id);
                         if widgets::switch(ui, t, &mut on, name).changed() {
@@ -75,10 +80,14 @@ pub(super) fn agents(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Action
                 }
             }
         }
-        if !s.prefs.agents_always.is_empty() {
+        // Those asked about every time never run without asking, however allowed: one kept from
+        // before that was so counts for nothing, and isn't listed.
+        let unasked: Vec<&String> =
+            s.prefs.agents_always.iter().filter(|id| s.registry().get(id).is_some_and(|c| c.agents_free_why().is_some())).collect();
+        if !unasked.is_empty() {
             setting(ui, t, false, tl!("Run without asking"), Some(tl!("Commands agents run without asking first")), |_| {});
             // Each one by its name, its id below it, as the commands are listed to agents.
-            for id in &s.prefs.agents_always {
+            for id in unasked {
                 let label = s.registry().get(id).map(|c| tl!(c.label).to_string()).unwrap_or_else(|| id.clone());
                 setting_by(s, "options.agentsAlways", ui, t, false, &label, Some(id), |ui| {
                     if ui.button(tl!("Forget")).clicked() {
@@ -90,22 +99,78 @@ pub(super) fn agents(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Action
     });
 }
 
-/// What agents asked lately, and what came of it (File › Info): the newest first.
-pub(in crate::panes::backstage) fn log(s: &Session, t: &Tokens, agents: &crate::app::Agents, ui: &mut Ui) {
-    let lines: Vec<&crate::AgentLogLine> = agents.log.iter().rev().collect();
-    if lines.is_empty() && !s.prefs.agents {
+/// The most actions a section lists, until Show more: as many again each time.
+const LISTED: usize = 50;
+
+/// How the list of what agents did is opened: each section by when it started (and whether that
+/// was with MailCraft closed), clicked open or closed, and how many of its actions are listed.
+#[derive(Clone, Debug, Default)]
+pub(in crate::panes::backstage) struct LogView {
+    clicked: std::collections::HashMap<(i64, bool), bool>,
+    listed: std::collections::HashMap<(i64, bool), usize>,
+}
+
+/// What agents asked and what came of it (File › Info, issue #553): a section for each time
+/// MailCraft was open, the newest first, this one open. One no agent did anything in isn't there.
+pub(in crate::panes::backstage) fn log(s: &Session, t: &Tokens, noted: &Noted, view: &mut LogView, ui: &mut Ui) {
+    let sections = &noted.record.sections;
+    if sections.is_empty() && !s.prefs.agents {
         return;
     }
-    card(ui, t, tl!("What AI agents did"), None, |ui| {
-        if lines.is_empty() {
+    let about = tl!("Kept for 30 days on this computer, without the text they wrote or read");
+    card(ui, t, tl!("What AI agents did"), Some(about), |ui| {
+        if sections.is_empty() {
             ui.label(RichText::new(tl!("Nothing yet")).color(t.dim));
         }
-        for l in lines {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(crate::calendar::hm(l.at, s)).color(t.dim));
-                ui.label(RichText::new(l.what.as_str()).monospace());
-                ui.label(RichText::new(l.outcome.text()).color(t.dim));
+        for section in sections.iter().rev() {
+            let key = (section.started, section.closed);
+            let now = !section.closed && section.started == noted.started;
+            let when = crate::i18n::date(&mailcraft_engine::model::dates::when_text(section.started, &s.clock));
+            let name = match (now, section.closed) {
+                (true, _) => tf!("Since MailCraft started, {when}", when = when),
+                (_, true) => tf!("{when}, with MailCraft closed", when = when),
+                _ => when.to_string(),
+            };
+            let mut open = view.clicked.get(&key).copied().unwrap_or(now);
+            ui.push_id(key, |ui| {
+                if super::super::disclosure(ui, t, &name, open, crate::sizes::BODY) {
+                    open = !open;
+                    view.clicked.insert(key, open);
+                }
+                if !open {
+                    return;
+                }
+                let listed = view.listed.entry(key).or_insert(LISTED);
+                for l in section.lines.iter().rev().take(*listed) {
+                    action(s, t, section.started, l, ui);
+                }
+                if section.lines.len() > *listed && ui.button(tl!("Show more")).clicked() {
+                    *listed = listed.saturating_add(LISTED);
+                }
+                ui.add_space(crate::sizes::GAP_S);
             });
         }
     });
+}
+
+/// One action: when (its day too, on another than its section's), what, and what came of it; its
+/// params on a line under it, whole when pointed at.
+fn action(s: &Session, t: &Tokens, started: i64, l: &Line, ui: &mut Ui) {
+    let clock = &s.clock;
+    let when = if clock.local_day(l.at) == clock.local_day(started) {
+        crate::calendar::hm(l.at, s)
+    } else {
+        crate::i18n::date(&mailcraft_engine::model::dates::when_text(l.at, clock)).to_string()
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(when).color(t.dim));
+        if !l.agent.is_empty() {
+            ui.label(l.agent.as_str());
+        }
+        ui.label(RichText::new(l.what.as_str()).monospace());
+        ui.label(RichText::new(outcome_text(&l.outcome)).color(t.dim));
+    });
+    if !l.params.is_empty() {
+        ui.add(egui::Label::new(RichText::new(l.params.as_str()).monospace().color(t.dim)).truncate());
+    }
 }

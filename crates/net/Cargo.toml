@@ -39,7 +39,7 @@ blake2 = "0.11"
 serde = { workspace = true }
 serde_json = { workspace = true }
 # WebDAV answers (CalDAV, CardDAV).
-quick-xml = "0.42"
+quick-xml = "0.43"
 # Outlook data files (.pst), read for importing and written for exporting: MailCraft's own crate.
 mailcraft-pst = { workspace = true }
 # Outlook message files (.msg) are compound files (MS-CFB), read with cfb (MIT), as WordCraft
@@ -53,7 +53,12 @@ md-5 = "0.11"
 hmac = "0.13"
 # Kerberos sign-in for on-premises Exchange (Negotiate, RFC 4559), pure Rust (Devolutions, MIT /
 # Apache-2.0). Without its network client: MailCraft talks to the KDC itself.
-sspi = { version = "0.23.1", default-features = false }
+sspi = { version = "0.24.0", default-features = false }
+# The messages sspi makes, for one it writes wrong (`exchange/kerberos/binding.rs`): the versions
+# it's on, not newer ones beside them.
+picky-asn1-der = "0.5"
+picky-krb = "0.13.3"
+secrecy = "0.10"
 log = { workspace = true }
 thiserror = { workspace = true }
 
@@ -64,6 +69,9 @@ ipconfig = "0.3"
 schannel = "0.1"
 
 [dev-dependencies]
+# A Kerberos request to try `exchange/kerberos/binding.rs` on.
+picky-asn1 = "0.10"
+picky-asn1-x509 = "0.16"
 # The data file tests read Outlook's RTF bodies from the one copy the MIME tests keep.
 mailcraft-mime = { workspace = true, features = ["test-support"] }
 # The import bench counts how the data file's cache is used (`pst_bench.rs`); the import's
@@ -72,6 +80,8 @@ mailcraft-store = { workspace = true, features = ["cache-metrics", "test-drive"]
 # Data files are read back through flate2 with the backend the app's build turns on (another
 # crate of the app's asks for zlib-rs), so the benches take apart what the app does as fast.
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+# A key whose owner's withdrawal comes after false ones, checked on the worker's thread.
+mailcraft-pgp = { workspace = true, features = ["test-support"] }
 # The S/MIME round trip reads the test certificates (PEM).
 der = { version = "0.8", features = ["pem"] }
 proptest = "1"

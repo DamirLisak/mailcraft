@@ -20,6 +20,15 @@ pub fn forwarding_allowed(e: &CalEvent) -> bool {
     })
 }
 
+/// The occurrence `at` of `series` with no changes of its own, as its part.
+pub(super) fn occurrence_made(series: &CalEvent, at: i64) -> Option<CalEvent> {
+    ical::is_occurrence(series, at).then(|| {
+        let len = series.end.saturating_sub(series.start);
+        let one = CalEvent { rrule: None, rdates: Vec::new(), exdates: Vec::new(), ..series.clone() };
+        CalEvent { recurrence_id: Some(at), start: at, end: at.saturating_add(len), ..one }
+    })
+}
+
 /// A meeting's forward as it's sent: from which account and address, to whom, what.
 pub(crate) struct ForwardPlan {
     account: String,
@@ -58,33 +67,22 @@ impl Session {
         let (account, master, _) = self.newest_meeting_in(account, uid).ok_or_else(|| CmdError::Params(format!("no meeting `{uid}`")))?;
         // This account's addresses: another of the user's may organize it, or be forwarded it.
         let mine = self.addresses_in(&account);
-        if master.organizer.as_ref().is_none_or(|o| is_mine(&o.email, &mine)) {
-            return Err(CmdError::Disabled("one's own meeting takes more guests in its form, not forwarded".into()));
+        // The user's own meeting goes to someone more too, as Outlook's does (issue #518): its
+        // guests hear nothing, and the list stays as it is. One with no guests is an appointment:
+        // it has no one's invitation to send.
+        let own = match &master.organizer {
+            Some(o) => is_mine(&o.email, &mine),
+            None => true,
+        };
+        if own && (master.organizer.is_none() || master.attendees.is_empty()) {
+            return Err(CmdError::Disabled("an appointment without guests isn't forwarded: invite someone in its form".into()));
         }
-        if !forwarding_allowed(&master) {
+        // (Its organizer's own say is for the others.)
+        if !own && !forwarding_allowed(&master) {
             return Err(CmdError::Disabled("the organizer doesn't let this meeting be forwarded".into()));
         }
-        let repeats = master.rrule.is_some() || !master.rdates.is_empty();
-        // The meeting as the organizer sent it: its changed occurrences with it, from the
-        // calendar when it's there, else the invitation's. One occurrence (issue #234: the whole
-        // series went for one day): that occurrence's own part alone, as the calendar has it, or
-        // made from the invitation's series when it isn't answered yet, as Outlook forwards it.
-        let no_occurrence = |at| CmdError::Params(format!("the series has no occurrence at {at}"));
-        let mut events: Vec<CalEvent> = match (at.filter(|_| repeats), self.stored_parts_in(Some(&account), uid)) {
-            (Some(at), Some(_)) => vec![self.occurrence_event_in(Some(&account), uid, at).ok_or_else(|| no_occurrence(at))?],
-            (Some(at), None) => {
-                if !ical::is_occurrence(&master, at) {
-                    return Err(no_occurrence(at));
-                }
-                let len = master.end.saturating_sub(master.start);
-                let series = CalEvent { rrule: None, rdates: Vec::new(), exdates: Vec::new(), ..master.clone() };
-                vec![CalEvent { recurrence_id: Some(at), start: at, end: at.saturating_add(len), ..series }]
-            }
-            (None, Some((_, parts))) if parts.iter().any(|p| p.event.recurrence_id.is_none() && p.event.sequence >= master.sequence) => {
-                parts.iter().map(|p| p.event.clone()).collect()
-            }
-            (None, _) => vec![master.clone()],
-        };
+        let at = at.filter(|_| master.repeats());
+        let mut events = self.forwarded_parts(&account, &master, at)?;
         let first = events.first().cloned().unwrap_or_else(|| master.clone());
         let new: Vec<&EmailAddress> = people.iter().filter(|p| !is_mine(&p.email, &mine)).collect();
         for e in &mut events {
@@ -104,8 +102,11 @@ impl Session {
         }
         let config = self.account(&account).map(|a| a.config.clone()).unwrap_or_default();
         let own_invited = master.attendees.iter().any(|a| a.email.eq_ignore_ascii_case(&config.email));
-        let invited =
-            master.attendees.iter().filter(|_| !own_invited).find_map(|a| config.identity(&a.email)).map(|i| i.email.clone()).unwrap_or_default();
+        // The organizer's goes from the address they organize it by.
+        let organizing = master.organizer.as_ref().filter(|_| own).and_then(|o| config.identity(&o.email)).map(|i| i.email.clone());
+        let invited = organizing.unwrap_or_else(|| {
+            master.attendees.iter().filter(|_| !own_invited).find_map(|a| config.identity(&a.email)).map(|i| i.email.clone()).unwrap_or_default()
+        });
         let sender = config.sender(&invited);
         let who = if sender.name.is_empty() { sender.email.clone() } else { sender.name.clone() };
         // When the occurrence forwarded is, for one alone; in the window's language (issue #235).
@@ -113,12 +114,32 @@ impl Session {
         let lines = w.when_where(&w.time(first.start, &self.clock), &first.location);
         let organizer = master.organizer.as_ref().map(|o| if o.name.is_empty() { o.email.clone() } else { o.name.clone() }).unwrap_or_default();
         let said = MailWords::fill(&w.forwarded_body, &[("who", &who), ("organizer", &organizer)]);
-        let body = format!("{said}\n\n{}\n{lines}\n\n{}", master.summary, master.description);
+        // The user's own is their invitation: nothing to say of whose it is.
+        let said = if own { String::new() } else { format!("{said}\n\n") };
+        let body = format!("{said}{}\n{lines}\n\n{}", master.summary, master.description);
         let subject = MailWords::fill(&w.forward, &[("summary", &master.summary)]);
         let to: Vec<EmailAddress> = new.into_iter().cloned().collect();
         if to.is_empty() {
             return Err(CmdError::Params("say who to forward it to (not yourself)".into()));
         }
-        Ok(ForwardPlan { account, from: invited, to, events, subject, body, occurrence: at.filter(|_| repeats) })
+        Ok(ForwardPlan { account, from: invited, to, events, subject, body, occurrence: at })
+    }
+
+    /// What a forward of `master` (`account`'s, [`Session::newest_meeting_in`]) sends of it: the
+    /// meeting as the organizer sent it, its changed occurrences with it, from the calendar when
+    /// it's there, else the invitation's. One occurrence (issue #234: the whole series went for
+    /// one day): that occurrence's own part alone, as the calendar has it, or made from the
+    /// invitation's series when it isn't answered yet, as Outlook forwards it.
+    pub(super) fn forwarded_parts(&self, account: &str, master: &CalEvent, at: Option<i64>) -> Result<Vec<CalEvent>, CmdError> {
+        let uid = master.uid.as_str();
+        let no_occurrence = |at| CmdError::Params(format!("the series has no occurrence at {at}"));
+        Ok(match (at, self.stored_parts_in(Some(account), uid)) {
+            (Some(at), Some((_, parts))) => vec![current_occurrence(&parts, at).ok_or_else(|| no_occurrence(at))?.1],
+            (Some(at), None) => vec![occurrence_made(master, at).ok_or_else(|| no_occurrence(at))?],
+            (None, Some((_, parts))) if parts.iter().any(|p| p.event.recurrence_id.is_none() && p.event.sequence >= master.sequence) => {
+                current_parts(&parts).into_iter().map(|p| p.event.clone()).collect()
+            }
+            (None, _) => vec![master.clone()],
+        })
     }
 }

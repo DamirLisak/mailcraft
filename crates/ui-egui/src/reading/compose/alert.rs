@@ -37,7 +37,7 @@ impl ComposeAlert {
 /// Why message `id` couldn't go, over it (in its own window when it has one), until OK; one
 /// not sent for want of an account offers to add one while that's still why.
 pub(super) fn alert(ui: &mut Ui, t: &Tokens, st: &mut UiState, id: u64, blocked: Option<SendBlock>, acts: &mut Vec<Action>) {
-    let Some(alert) = st.compose_alert.clone() else { return };
+    let Some((_, alert)) = st.compose_alert.clone().filter(|(of, _)| *of == id) else { return };
     let modal_id = egui::Id::unique(("compose-alert", id));
     let modal = egui::Modal::new(modal_id).frame(crate::dialogs::dialog_frame(t)).show(ui.ctx(), |ui| {
         ui.set_width(crate::sizes::DIALOG_S);
@@ -63,7 +63,7 @@ fn alert_body(ui: &mut Ui, t: &Tokens, alert: &ComposeAlert, blocked: Option<Sen
     ui.add_space(10.0);
     ui.with_layout(crate::bidi::row_from_end(egui::Align::Center), |ui| {
         // Enter is OK; not the Ctrl+Enter that tried to send and brought it up.
-        let ok = ui.button(tl!("OK")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.command);
+        let ok = ui.button(tl!("OK")).clicked() || crate::dialogs::enter_pressed(ui);
         // Not sent for want of an account (still): one can be added from here.
         let add = matches!(alert, ComposeAlert::Blocked(b) if *b != SendBlock::NoOutgoingServer && blocked == Some(*b))
             && ui.button(tl!("Add an account")).clicked();

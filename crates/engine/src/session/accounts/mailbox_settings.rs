@@ -7,17 +7,17 @@ use mailcraft_model::job::{CompactMode, CompactPhase, CompactPlan, CompactReport
 use super::*;
 
 impl Session {
-    /// Delete everything in a folder for good (only Deleted Items and Junk Email).
+    /// Delete everything in a folder for good (only Deleted Items and Junk Email, the account's or
+    /// another mailbox's, as the archive's).
     pub fn empty_folder(&mut self, account: &str, folder: &str) -> CmdResult {
         let f = self.folder(account, folder).ok_or_else(|| CmdError::Params(format!("no folder `{folder}`")))?;
-        let role = f.role;
+        let role = f.look();
         self.import_holds(account)?;
         if !matches!(role, FolderRole::Trash | FolderRole::Junk) {
-            // Any other folder: everything goes to Deleted Items, as Outlook's Delete All.
+            // Any other folder: everything goes to Deleted Items, as Outlook's Delete All (in the
+            // online archive, the archive's).
             let trash = self
-                .account(account)
-                .and_then(|a| a.folder(FolderRole::Trash))
-                .map(|t| t.path.clone())
+                .role_folder_near(account, folder, FolderRole::Trash)
                 .ok_or_else(|| CmdError::Params("the account has no Deleted Items folder".into()))?;
             self.folders_ready(&[(account.to_string(), folder.to_string())])?;
             let state = self.folder_state(account, folder);
@@ -329,7 +329,8 @@ impl Session {
         let keyed = params.get("key").and_then(serde_json::Value::as_str).and_then(MessageKey::from_id).map(|k| k.account);
         let open = self.reading.as_ref().map(|r| r.key.account.as_str());
         let chosen = self.selection.iter().chain(self.focus.as_ref()).map(|k| k.account.as_str());
-        let shown = self.current_account().map(|a| a.config.id.as_str());
+        // (With a news feed shown, what's new is made in the first mailbox.)
+        let shown = self.shown_account().into_iter().chain(self.current_account()).map(|a| a.config.id.as_str());
         let touched = named.into_iter().chain(keyed.as_deref()).chain(open).chain(chosen).chain(shown).any(|a| self.compaction.exclusive(a));
         touched.then(|| "this data file is being compacted; it's ready in a moment".to_string())
     }

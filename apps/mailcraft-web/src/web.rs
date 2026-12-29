@@ -30,6 +30,7 @@ const MAX_FONT: usize = 40 << 20;
 pub fn start() {
     eframe::WebLogger::init(log::LevelFilter::Info).ok();
     keep_mailcrafts_keys();
+    ask_before_leaving();
     wasm_bindgen_futures::spawn_local(async {
         let Some(document) = web_sys::window().and_then(|w| w.document()) else {
             log::error!("no document");
@@ -71,6 +72,8 @@ pub fn start() {
                 canvas,
                 options,
                 Box::new(move |cc| {
+                    // White letters on the title bar as full as dark ones (issue #512).
+                    mailcraft_ui_egui::theme::draw_light_text_fuller(&cc.egui_ctx);
                     let (now, offset) = clock();
                     let store = if sample {
                         let s = Store::memory();
@@ -135,7 +138,7 @@ pub fn start() {
                         let site = org.top.site.clone();
                         app.set_organisation(org, logo);
                         if let (Some(site), Some((_, who))) = (site, sign_in) {
-                            set_up_site_account(&mut app.session, &site, &who);
+                            crate::site::set_up(&mut app.session, &store, &site, &who);
                         }
                     }
                     // A message's own window (opened from a message's pop-out).
@@ -155,19 +158,6 @@ pub fn start() {
     });
 }
 
-/// The account of who signed in to the site (issue #457), added the first time: from then on it
-/// signs in through the site ([`WebBackend::sign_in_through_site`]).
-fn set_up_site_account(session: &mut Session, site: &mailcraft_engine::policy::SiteAccount, who: &crate::site::Who) {
-    let kept = session.accounts.iter().map(|a| &a.config);
-    match crate::site::preset(kept, site, who) {
-        crate::site::Preset::Kept(id) => log::info!("the site's account is {id}"),
-        crate::site::Preset::New(config) => match session.add_account(*config, None) {
-            Ok(id) => log::info!("the site's account was added as {id}"),
-            Err(e) => log::warn!("the site's account couldn't be added: {e}"),
-        },
-    }
-}
-
 /// The keys MailCraft runs commands with are its own in the page: the browser's action for them
 /// is held back before eframe hears of them (in the capture phase), which then hands them to the
 /// window as ever. Ctrl+R replied and the browser reloaded the page, losing what was open; eframe
@@ -185,6 +175,35 @@ fn keep_mailcrafts_keys() {
     }
     // Kept for the page's life, as eframe keeps its own listeners.
     claim.forget();
+}
+
+thread_local! {
+    /// Whether a message to be encrypted is open that the server has no copy of
+    /// ([`mailcraft_engine::Session::unsealed_open`]), as the last frame found.
+    static UNSEALED_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The browser asks before the page goes (closed, reloaded, left) while a message to be
+/// encrypted is open that the server has no copy of: its draft couldn't be encrypted. The page
+/// keeps it with the rest of the cache (`unsent.json`, as it is, in IndexedDB, or in local
+/// storage without it), and it opens again; but what changed last is written at the end of a
+/// frame, and local storage refuses what it has no room for: the question is the last chance
+/// not to lose it (GHSA-8cfv-w723-3rmf).
+fn ask_before_leaving() {
+    use wasm_bindgen::closure::Closure;
+    let Some(window) = web_sys::window() else { return };
+    let ask = Closure::<dyn FnMut(web_sys::BeforeUnloadEvent)>::new(|e: web_sys::BeforeUnloadEvent| {
+        if UNSEALED_OPEN.with(std::cell::Cell::get) {
+            e.prevent_default();
+            // Browsers that don't take the above ask when a text is set; none shows it.
+            e.set_return_value("unsaved");
+        }
+    });
+    if let Err(e) = window.add_event_listener_with_callback("beforeunload", ask.as_ref().unchecked_ref()) {
+        log::warn!("the page won't ask before it goes: {e:?}");
+    }
+    // Kept for the page's life, as eframe keeps its own listeners.
+    ask.forget();
 }
 
 fn query() -> String {
@@ -292,6 +311,7 @@ impl WebShell {
 impl eframe::App for WebShell {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.app.ui(ui);
+        UNSEALED_OPEN.with(|u| u.set(self.app.session.unsealed_open()));
         if self.brought_in(frame) {
             return;
         }
@@ -441,15 +461,20 @@ impl Services for WebServices {
         let dialog = match purpose {
             Picked::Backup => rfd::AsyncFileDialog::new().add_filter("MailCraft backup", &["mailcraft-backup"]),
             Picked::Rules | Picked::Categories => rfd::AsyncFileDialog::new().add_filter("MailCraft file", &["json"]),
+            Picked::Feeds => rfd::AsyncFileDialog::new().add_filter("List of feeds (OPML)", &["opml", "xml"]),
             Picked::Picture | Picked::ContactPicture => {
                 rfd::AsyncFileDialog::new().add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "webp", "bmp"])
             }
             Picked::Certificate(_) => rfd::AsyncFileDialog::new().add_filter("Certificate with its key", &["p12", "pfx"]),
-            Picked::Attach => rfd::AsyncFileDialog::new(),
+            Picked::Attach | Picked::TooLarge(_) => rfd::AsyncFileDialog::new(),
         };
         wasm_bindgen_futures::spawn_local(async move {
             let Some(files) = dialog.pick_files().await else { return };
             for f in files {
+                if !purpose.takes(f.inner().size()) {
+                    picked.borrow_mut().push((Picked::TooLarge(purpose.most_mb()), f.file_name(), Vec::new()));
+                    continue;
+                }
                 let bytes = f.read().await;
                 picked.borrow_mut().push((purpose.clone(), f.file_name(), bytes));
             }

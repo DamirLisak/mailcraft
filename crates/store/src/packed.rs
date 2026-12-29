@@ -287,6 +287,14 @@ impl Packs {
         Ok(Some(pieced_len(whole).unwrap_or(whole.len() as u64)))
     }
 
+    /// How long a file is, uncompressed, without holding it whole ([`kept::file_len`]).
+    fn len_of(&self, account: &str, key: &str) -> io::Result<Option<u64>> {
+        let Some(db) = self.db(account, false)? else { return Ok(None) };
+        let tx = db.begin_read().map_err(other)?;
+        let Some(table) = files_of(&tx).map_err(other)? else { return Ok(None) };
+        file_len(&tx, &table, key)
+    }
+
     /// Whether a file is there (without reading it).
     fn has(&self, account: &str, key: &str) -> io::Result<bool> {
         let Some(db) = self.db(account, false)? else { return Ok(false) };
@@ -420,6 +428,15 @@ impl Packs {
             done.map_err(|source| StoreError::Io { path: a.clone(), source })?;
         }
         Ok(())
+    }
+
+    /// How long the file at `p` is, without holding it whole.
+    pub(crate) fn len(&self, p: &Path) -> io::Result<u64> {
+        match self.place(p) {
+            Place::In(a, k) => self.len_of(&a, &k)?.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound)),
+            Place::Account(_) => Err(io::Error::from(io::ErrorKind::IsADirectory)),
+            Place::Disk => std::fs::metadata(p).map(|m| m.len()),
+        }
     }
 
     pub(crate) fn read(&self, p: &Path) -> io::Result<Vec<u8>> {

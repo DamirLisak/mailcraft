@@ -17,14 +17,14 @@
 
 #[cfg(target_arch = "wasm32")]
 mod backend;
+#[cfg(any(target_arch = "wasm32", test))]
+mod drafts;
 #[cfg(target_arch = "wasm32")]
 mod fetch;
 #[cfg(target_arch = "wasm32")]
 mod idb;
 mod index_queue;
 mod lists_kept;
-#[cfg(any(target_arch = "wasm32", test))]
-mod origin;
 mod query;
 #[cfg(any(target_arch = "wasm32", test))]
 mod queue;

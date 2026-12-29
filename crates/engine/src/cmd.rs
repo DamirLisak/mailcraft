@@ -4,13 +4,14 @@
 //! reply all, Ctrl+F forward, Ctrl+Q / Ctrl+U read / unread, Insert flag, Delete, Backspace
 //! archive, Ctrl+Shift+V move, F9 send/receive, Ctrl+Enter send.
 
-use mailcraft_mime::{OutAttachment, ReplyMode, mime_from_name, sanitize_filename, title_filename};
+use mailcraft_mime::{OutAttachment, ReplyMode, mime_from_name, sanitize_filename, title_filename_as};
 use mailcraft_model::{AccountConfig, Flag, FolderRole, Security, ServerConfig};
 use serde_json::{Value, json};
 
 use crate::JunkList;
 use crate::session::{ListFilter, MoveTarget, ReadingPane, SearchScope, View, parse_key};
 use crate::{CmdError, CmdResult, CommandSpec, Registry, Session, p, parse_local};
+use asking::{Begins, LOOKS, MOVES, OWN, READS, own_message, own_message_all_seen, own_message_named, own_message_own_data};
 
 fn has_selection(s: &Session) -> Option<&'static str> {
     if s.selection.is_empty() { Some("no message selected") } else { None }
@@ -53,6 +54,11 @@ fn has_account(s: &Session) -> Option<&'static str> {
     if s.accounts.is_empty() { Some("add an account first") } else { None }
 }
 
+/// What's written or planned is kept with an account of the user's own: the news feeds' isn't.
+fn has_mail_account(s: &Session) -> Option<&'static str> {
+    if s.has_mail_account() { None } else { Some("add an account first") }
+}
+
 /// Connecting needs an account, and not working offline.
 fn can_connect(s: &Session) -> Option<&'static str> {
     has_account(s).or(if s.prefs.work_offline { Some("working offline") } else { None })
@@ -79,9 +85,11 @@ macro_rules! quick_step {
     ($n:literal) => {
         CommandSpec::new(concat!("quickStep.", $n), concat!("Quick Step ", $n), "Home › Quick Steps", |s, _| s.run_quick_step(None, Some($n - 1)))
             .key(concat!("Mod+Shift+", $n))
-            .when(has_selection)
-            // One that forwards sends mail: agents are asked each time.
-            .asks_when(|s, _| s.quick_step_forwards(None, Some($n - 1)))
+            // The messages it acts on can be named (`keys`): an agent's is asked about with
+            // those selected then, not those selected when it's allowed (found in review).
+            .on_selection(has_selection)
+            // One that forwards sends mail, or moves or deletes it: agents are asked each time.
+            .asks()
     };
 }
 
@@ -89,20 +97,44 @@ macro_rules! quick_step {
 fn set_module(s: &mut Session, module: crate::Module) -> CmdResult {
     // Leaving Mail ends a search of mail, as Outlook's does (issue #187): it went on behind the
     // calendar, its words still in the box on the way back. A Search Folder's isn't one typed.
-    if module != crate::Module::Mail && s.search.is_some() && s.open_search_folder_name().is_none() {
+    // (One in a window of its own comes forward: the mail and its search stay.)
+    let leaves = module != crate::Module::Mail && !s.module_windows.contains(&module);
+    if leaves && s.search.is_some() && s.open_search_folder_name().is_none() {
         s.run_search("", crate::SearchScope::All);
     }
-    s.module = module;
-    Ok(json!({"module": s.module}))
+    s.show_module(module);
+    Ok(json!({"module": module}))
+}
+
+/// Calendar, People, Tasks or Notes opened in a window of its own, or that window closed.
+fn module_window(s: &mut Session, module: crate::Module, on: bool) -> CmdResult {
+    if module == crate::Module::Mail {
+        return Err(CmdError::Params("mail stays in the main window: open Calendar, People, Tasks or Notes beside it".into()));
+    }
+    let open = s.module_windows.contains(&module);
+    if on && !open {
+        s.module_windows.push(module);
+        // Each is open once: the main window goes back to the mail.
+        if s.module == module {
+            s.module = crate::Module::Mail;
+        }
+    } else if on {
+        s.module_raised = Some(module);
+    } else {
+        s.module_windows.retain(|m| *m != module);
+    }
+    Ok(json!({"module": module, "open": on}))
 }
 
 mod accounts;
+pub(crate) mod asking;
 mod compose;
-pub use compose::insert_picture_at;
+pub use compose::{ATTACH_MAX_MB, insert_picture_at};
 mod data_files;
 mod files;
 pub(crate) use files::message_preview;
-pub use files::{is_mail_file, is_message_file};
+pub use files::{calendar_file, is_mail_file, is_message_file};
+pub use pim::{Replaced, Told};
 mod home;
 mod meetings;
 mod navigation;
@@ -124,6 +156,7 @@ pub fn registry() -> Registry {
     all.extend(compose::commands());
     all.extend(view::commands());
     all.extend(pim::commands());
+    all.extend(pim::ldap::commands());
     all.extend(tasks::commands());
     all.extend(meetings::commands());
     all.extend(files::commands());
@@ -137,9 +170,41 @@ pub fn registry() -> Registry {
     Registry::new(all)
 }
 
+/// `key`, when the params give one, is the message open ([`CommandSpec::on_open_message`]): a
+/// command on the message open acts on no other (found in review: an agent's, asked about one
+/// message, acted on whichever was open by the time it was allowed).
+pub(crate) fn on_the_message_named(s: &Session, spec: &CommandSpec, v: &Value) -> Result<(), CmdError> {
+    // An event named (`uid`) is what it acts on, by a command that takes one.
+    let its_own = spec.names_any_message || (spec.params.contains("\"uid\"") && p::str(v, "uid").is_some());
+    if !spec.on_open_message || its_own { Ok(()) } else { open_is(s, v) }
+}
+
+/// [`on_the_message_named`], for a command that does act on the message open.
+fn open_is(s: &Session, v: &Value) -> Result<(), CmdError> {
+    // One given that names no message (`""`, a number) isn't none (found in the seventh review:
+    // taken for none, any message open was the one named).
+    if v.get("key").is_some_and(|k| !k.is_null()) && parse_key(v).is_none() {
+        return Err(CmdError::Params("`key` is not a message (account:validity:uid:folder)".into()));
+    }
+    match (parse_key(v), s.reading.as_ref()) {
+        (Some(k), Some(r)) if r.key != k => Err(CmdError::Disabled("the message open isn't the one named (`key`)".into())),
+        (Some(_), None) => Err(CmdError::Disabled("open a message first".into())),
+        _ => Ok(()),
+    }
+}
+
 /// `account` from the params, else the account of the folder on screen.
 fn account_param(s: &Session, v: &Value) -> Result<String, CmdError> {
     s.account_or_shown(p::str(v, "account"))
+}
+
+/// The account a command on a folder, an account or a data file is for: the one named, else the
+/// one on screen ([`Session::account_for`]).
+fn shown_param(s: &Session, v: &Value) -> Result<String, CmdError> {
+    match p::str(v, "account") {
+        None => s.account_for("folder.").map(|a| a.config.id.clone()).ok_or_else(|| CmdError::Disabled("add an account first".into())),
+        named => s.account_or_shown(named),
+    }
 }
 
 /// The `categories` of an event or a task (a text split at `,` and `;`, or a list): trimmed,
@@ -201,6 +266,16 @@ fn plain_file_size(path: &str) -> Result<u64, CmdError> {
         Ok(m) if !m.is_file() => Err(CmdError::Params(format!("{path} isn't a file"))),
         Ok(m) => Ok(m.len()),
     }
+}
+
+/// The first `n` bytes of the file at `path` (fewer, of a shorter one): that it's there and can
+/// be read, before what was made from it goes.
+pub(crate) fn read_head(path: &str, n: u64) -> Result<Vec<u8>, CmdError> {
+    use std::io::Read;
+    plain_file_size(path)?;
+    let mut head = Vec::new();
+    open_file(path)?.take(n).read_to_end(&mut head).map_err(|e| CmdError::Failed(format!("{path}: {e}")))?;
+    Ok(head)
 }
 
 /// The file at `path` opened to read (after [`plain_file_size`]).

@@ -7,6 +7,9 @@ use crate::session::{Lock, Seal};
 use mailcraft_smime as smime;
 
 mod addresses;
+mod agents;
+mod automatic;
+mod leaving;
 mod pgp;
 mod quick_forward;
 mod sender;
@@ -207,7 +210,7 @@ fn sending_signs_and_encrypts_to_known_people_only() {
         raw: Some(mailcraft_model::Private(b"From: riley@studio.example\r\nSubject: Plan\r\n\r\nsealed\r\n".to_vec())),
         error: None,
     });
-    assert!(s.compose.as_ref().is_none_or(|c| c.id != id) && s.composes.iter().all(|c| c.id != id), "it went");
+    assert!(s.all_composes().all(|c| Some(c.id) != sent["protecting"].as_u64()), "it went");
     // With the certificate out of date, nothing is signed with it.
     let now = s.clock.now;
     s.clock.now = now + 86_400 * 1000;
@@ -220,8 +223,7 @@ fn sending_signs_and_encrypts_to_known_people_only() {
     // Signing fails on the way: said over the message, which stays.
     s.run("mail.new", &json!({})).unwrap();
     s.run("compose.update", &json!({"to": "ana@posteo.example", "subject": "Again"})).unwrap();
-    s.run("compose.send", &json!({})).unwrap();
-    let id = s.compose.as_ref().unwrap().id;
+    let id = s.run("compose.send", &json!({})).unwrap()["request"].as_u64().unwrap();
     s.apply(Event::Protected { account: "sample".into(), id, raw: None, error: Some("the key is gone".into()) });
     let c = s.compose.clone().unwrap();
     assert!(!c.sending && c.error.as_deref().is_some_and(|e| e.contains("the key is gone")));
@@ -400,7 +402,9 @@ fn a_certificate_on_a_smart_card_becomes_the_accounts() {
     s.run("security.findKeys", &json!({"module": "/usr/lib/opensc-pkcs11.so", "pin": "123456"})).unwrap();
     assert!(s.card_search().searching);
     let job = s.take_jobs().into_iter().find(|j| matches!(j, Job::FindHeldKeys { .. })).unwrap();
-    assert!(matches!(&job, Job::FindHeldKeys { module: Some(m), pin: Some(p) } if m == "/usr/lib/opensc-pkcs11.so" && p.0 == "123456"));
+    assert!(
+        matches!(&job, Job::FindHeldKeys { module: Some(m), pin: Some(p), sign_in: false } if m == "/usr/lib/opensc-pkcs11.so" && p.0 == "123456")
+    );
     // Kept for the key chosen, never written out (in a log, or what's shown of the search).
     assert!(!format!("{:?}", s.card_search()).contains("123456"), "{:?}", s.card_search());
     // Nothing used before anything's found.
@@ -420,7 +424,7 @@ fn a_certificate_on_a_smart_card_becomes_the_accounts() {
     assert_eq!(s.identity("sample").unwrap().emails, ["riley@studio.example"]);
     // Nothing found says so.
     s.run("security.findKeys", &json!({"keychain": true})).unwrap();
-    assert!(s.take_jobs().iter().any(|j| matches!(j, Job::FindHeldKeys { module: None, pin: None })));
+    assert!(s.take_jobs().iter().any(|j| matches!(j, Job::FindHeldKeys { module: None, pin: None, sign_in: false })));
     s.apply(Event::HeldKeys { keys: Vec::new(), error: None });
     assert!(s.card_search().error.is_some());
     assert!(s.card_search().info(0).is_none(), "the last search's certificates are gone");

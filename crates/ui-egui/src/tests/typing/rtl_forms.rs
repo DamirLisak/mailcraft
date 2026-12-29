@@ -47,6 +47,7 @@ fn a_forms_labels_start_from_the_right_in_hebrew() {
             total: 7,
             unread: 3,
             size: 20_480,
+            count: Default::default(),
             archive: None,
         };
         let (_, _, texts) = dialog_texts(lang, folder);
@@ -148,7 +149,7 @@ fn a_messages_alert_reads_from_the_right_in_hebrew() {
         let (mut a, _) = app(&format!("rtl-alert-{lang}"));
         a.ui.language = lang.into();
         a.run("mail.new", json!({}));
-        a.ui.compose_alert = Some(crate::reading::ComposeAlert::NoRecipient);
+        a.alert_over_this(crate::reading::ComposeAlert::NoRecipient);
         let ctx = egui::Context::default();
         let size = egui::vec2(1280.0, 800.0);
         for _ in 0..4 {

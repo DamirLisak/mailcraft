@@ -5,11 +5,18 @@ use mime::layout::{Block, Cell, VAlign, Width, html_layout};
 
 use super::*;
 
+mod grids;
+
 /// The first row of the first table in `html`, as the layout reads it.
 fn first_row(html: &str) -> Vec<Cell> {
     let blocks = html_layout(html);
     let Some(Block::Table(t)) = blocks.first() else { panic!("a table: {blocks:?}") };
     t.rows.first().cloned().unwrap_or_default()
+}
+
+/// A row's widths as a page's columns get them.
+fn cell_widths(row: &[Cell], columns: &[Option<ColumnAsks>], content: &[Option<Fit>], width: f32, spacing: f32) -> (Vec<f32>, bool) {
+    super::cell_widths(row, columns, content, width, spacing, false)
 }
 
 fn close(got: &[f32], want: &[f32]) -> bool {

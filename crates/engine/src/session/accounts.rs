@@ -5,14 +5,19 @@ use super::*;
 mod archiving;
 mod auto_archive;
 mod checking;
+pub(crate) mod feeds;
 mod importing;
+mod leaving;
 mod mailbox_settings;
+mod moving;
+mod naming;
 mod trusting;
 pub(in crate::session) use archiving::ArchiveReport;
 pub(crate) use archiving::Archiving;
 pub(crate) use auto_archive::RuleChange;
 pub use auto_archive::{AgeUnit, ArchiveRule, AutoArchive, AutoArchiving, FolderArchive};
 pub use checking::AccountCheck;
+pub use feeds::{FeedDownload, SNOOZED_ITEMS, is_feeds_id};
 #[cfg(test)]
 pub(crate) use importing::REMOVE_BACKSTOP;
 pub(crate) use importing::data_file_path;
@@ -29,8 +34,11 @@ const RECOUNT_MAX: u64 = 50_000;
 pub(super) enum Leaves {
     /// Its data file, closed where it is (an account the user removes).
     DataFile,
-    /// Nothing: the file goes too (one that never held anyone's mail, or starting again).
+    /// Nothing: the file goes too (one that never held anyone's mail).
     Nothing,
+    /// Nothing but the secret parts of its certificates and OpenPGP keys, in the keychain: it
+    /// starts again under the same id.
+    Keys,
     /// Its data file and the record of it, while an import still holds the file: the import
     /// removes the file when it ends, or the next start does.
     ForImport,
@@ -98,6 +106,7 @@ impl Session {
                 });
             }
         }
+        self.load_feeds();
         let mut local = Vec::new();
         for a in &self.accounts {
             // A calendar-only account's mail is local, and its calendars have a server.
@@ -119,33 +128,49 @@ impl Session {
                 self.recount_local(&id, None);
             }
         }
-        // What's already cached isn't new.
-        let inboxes: Vec<(String, String)> =
-            self.accounts.iter().filter_map(|a| a.folder(FolderRole::Inbox).map(|f| (a.config.id.clone(), f.path.clone()))).collect();
+        // What was looked at when MailCraft last ran, else what's already cached, isn't new.
+        let inboxes: Vec<(String, Option<String>)> =
+            self.accounts.iter().map(|a| (a.config.id.clone(), a.folder(FolderRole::Inbox).map(|f| f.path.clone()))).collect();
         for (a, f) in inboxes {
-            self.note_new_mail(&a, &f);
+            if !self.resume_arrived(&a, f.as_deref())
+                && let Some(f) = f
+            {
+                self.note_new_mail(&a, &f);
+            }
         }
     }
 
     /// Add an account (the password goes to the keychain through the `Start` job).
-    pub fn add_account(&mut self, mut config: AccountConfig, password: Option<String>) -> Result<String, CmdError> {
-        config.email = config.email.trim().to_string();
-        config.migrate_signature();
+    pub fn add_account(&mut self, config: AccountConfig, password: Option<String>) -> Result<String, CmdError> {
+        let id = self.new_account_id();
+        self.add_account_as(id, config, password)
+    }
+
+    /// Whether `config` can be added, in place of account `instead` when it's one starting again.
+    fn may_add(&self, config: &AccountConfig, instead: Option<&str>) -> Result<(), CmdError> {
         if !addr::is_valid_email(&config.email) {
             return Err(CmdError::Params(format!("`{}` is not an email address", config.email)));
         }
         // The organisation's rules (issue #245): its domains, encrypted connections.
         self.org_allows_account(&config.email).map_err(CmdError::Params)?;
-        if let Some(why) = self.org_refuses_servers(&config) {
+        if let Some(why) = self.org_refuses_servers(config) {
             return Err(CmdError::Params(why.into()));
         }
-        if self.accounts.iter().any(|a| a.config.is_same_account(&config)) {
+        if self.accounts.iter().any(|a| Some(a.config.id.as_str()) != instead && a.config.is_same_account(config)) {
             return Err(CmdError::Params(format!("{} is already added", config.email)));
         }
+        Ok(())
+    }
+
+    /// [`Session::add_account`] under `id`, which no account has.
+    fn add_account_as(&mut self, id: String, mut config: AccountConfig, password: Option<String>) -> Result<String, CmdError> {
+        config.email = config.email.trim().to_string();
+        config.migrate_signature();
+        self.may_add(&config, None)?;
         if config.username.trim().is_empty() {
             config.username = config.email.clone();
         }
-        config.id = self.new_account_id();
+        config.id = id;
         config.color = u8::try_from(self.accounts.len() % usize::from(ACCOUNT_COLORS)).unwrap_or(0);
         let local = config.is_local();
         let incoming = config.pop.as_ref().unwrap_or(&config.imap);
@@ -173,6 +198,7 @@ impl Session {
             server_rules: Default::default(),
             shared_refused: Vec::new(),
         });
+        self.feeds_go_last();
         self.save_accounts();
         self.move_to_sending_account();
         // Its domain may bring its organisation's profile in (several institutions in one).
@@ -182,7 +208,7 @@ impl Session {
         } else if config.has_server() {
             self.jobs.push(Job::Start { account: config, password: password.map(Secret) });
         }
-        if self.accounts.len() == 1 || self.view == View::Empty {
+        if self.mail_accounts().count() == 1 || self.view == View::Empty {
             self.view = View::Folder { account: id.clone(), folder: "INBOX".into() };
             self.refresh_list();
         }
@@ -213,15 +239,20 @@ impl Session {
             ..AccountConfig::default()
         };
         let id = self.add_account(config, password)?;
-        // What it brings is calendars and contacts: those are shown.
-        self.module = crate::Module::Calendar;
+        // What it brings is calendars and contacts: those are shown (the contacts, added from
+        // People: issue #558).
+        if self.module != crate::Module::People {
+            self.show_module(crate::Module::Calendar);
+        }
         Ok(id)
     }
 
     pub(super) fn new_account_id(&self) -> String {
         let mut n = self.accounts.len() + 1;
-        // Nor one a data file's record still names (an account whose removal didn't finish).
-        while self.accounts.iter().any(|a| a.config.id == format!("a{n}")) || self.importing.sources.contains_key(&format!("a{n}")) {
+        // Nor one a data file's record still names (an account whose removal didn't finish), nor
+        // one removed while MailCraft runs (`gone_ids`).
+        let taken = |id: &str| self.account(id).is_some() || self.importing.sources.contains_key(id) || self.gone_ids.contains(id);
+        while taken(&format!("a{n}")) {
             n += 1;
         }
         format!("a{n}")
@@ -277,21 +308,26 @@ impl Session {
                     more.push(format!("the mail of {which} couldn't be read, so it isn't in the file"));
                 }
                 if skipped > 0 {
-                    more.push(format!("{skipped} not on this computer were left out"));
+                    let were = if skipped == 1 { "was" } else { "were" };
+                    more.push(format!("{skipped} not on this computer {were} left out"));
                 }
                 if already > 0 {
                     more.push(format!("{already} the data file already had"));
                 }
-                if occurrences > 0 {
+                if occurrences == 1 {
+                    more.push("1 occurrence of a series whose rule Outlook can't keep went in as a single item".to_string());
+                } else if occurrences > 0 {
                     more.push(format!("{occurrences} occurrences of series whose rule Outlook can't keep went in one by one"));
                 }
-                if replaced > 0 {
+                if replaced == 1 {
+                    more.push("1 calendar item, contact, note or task changed since the last export replaced its earlier copy".to_string());
+                } else if replaced > 0 {
                     more.push(format!(
                         "{replaced} calendar items, contacts, notes or tasks changed since the last export replaced their earlier copies"
                     ));
                 }
                 let more = if more.is_empty() { String::new() } else { format!(" ({})", more.join("; ")) };
-                self.notice(format!("{name}: {messages} messages exported{more}"), folders > 0);
+                self.notice(format!("{name}: {} exported{more}", messages_said(messages)), folders > 0);
             }
         }
     }
@@ -362,6 +398,8 @@ impl Session {
             let mut accounts = std::mem::take(&mut self.accounts);
             accounts.sort_by_key(|a| ids.iter().position(|id| *id == a.config.id).unwrap_or(usize::MAX));
             self.accounts = accounts;
+            // The feeds' place is the pane's alone: the first account is the user's mail.
+            self.feeds_go_last();
             self.prefs.pane_order = order;
             self.save_accounts();
             self.revision = self.revision.wrapping_add(1);
@@ -374,6 +412,9 @@ impl Session {
     /// One whose data file is being imported goes once the import has stopped, with what it
     /// brought in (a part of a file that's still there is worth nothing).
     pub fn remove_account(&mut self, id: &str) -> CmdResult {
+        if let Some(why) = self.account(id).and_then(|a| self.preset_locked(&a.config)) {
+            return Err(CmdError::Disabled(why.into()));
+        }
         if let Some(removing) = self.remove_while_importing(id) {
             return removing;
         }
@@ -381,7 +422,9 @@ impl Session {
         if self.importing.keeping.contains_key(id) {
             return Err(CmdError::Failed("what was imported is being kept; remove the account once that's done".into()));
         }
-        self.drop_account(id, Leaves::DataFile)
+        // The feeds are the web's, read again when followed again: nothing is left behind.
+        let feeds = self.feeds_account() == Some(id);
+        self.drop_account(id, if feeds { Leaves::Nothing } else { Leaves::DataFile })
     }
 
     /// An account gone, leaving what `leaves` says.
@@ -389,7 +432,11 @@ impl Session {
         let Some(email) = self.account(id).map(|a| a.config.email.clone()) else {
             return Err(CmdError::Params(format!("no account `{id}`")));
         };
+        if self.feeds_account() == Some(id) {
+            self.forget_feeds();
+        }
         self.accounts.retain(|a| a.config.id != id);
+        self.gone_ids.insert(id.to_string());
         self.refresh_organisation();
         self.forget_transfers(id);
         self.forget_archiving(id);
@@ -397,6 +444,11 @@ impl Session {
         // Its messages held for their drafts go with it: kept as MailCraft closes, they'd be
         // written into a removed account's folder, and sent up by a later one of the same id.
         self.saving.retain(|c| c.account != id);
+        // (Not as it starts again on Microsoft Graph: [`Session::sealing_along`].)
+        self.gone_for_good(|c| c.account == id);
+        self.drop_unsent_of(id);
+        // One added later under the same id waits for no key of this one's.
+        self.keys_coming.remove(id);
         self.forget_echoes(id);
         self.search_folders_changed(id);
         self.importing.running.remove(id);
@@ -419,7 +471,7 @@ impl Session {
         if let Some(store) = &self.store {
             let gone = match leaves {
                 Leaves::DataFile => store.remove_account(id).map(|f| kept = f),
-                Leaves::Nothing => store.delete_account(id),
+                Leaves::Nothing | Leaves::Keys => store.delete_account(id),
                 Leaves::ForImport => Ok(()),
             };
             if let Err(e) = gone {
@@ -430,19 +482,32 @@ impl Session {
             self.notice(format!("{email} removed. Its data file stays at {}", f.display()), false);
         }
         self.save_accounts();
-        self.jobs.push(Job::Remove { account: id.to_string() });
+        let account = id.to_string();
+        self.jobs.push(if leaves == Leaves::Keys { Job::StartOver { account } } else { Job::Remove { account } });
         // What's being written from it isn't thrown away with it: it goes From an account that
         // can send (now, or once one is added), as a message written in a data file's folders.
         // Its saved copy and the message it answers went with the account.
-        for c in self.compose.iter_mut().chain(self.composes.iter_mut()).filter(|c| c.account == id) {
-            (c.draft, c.source, c.sending) = (None, None, false);
+        // One closed while it's being sent may come back, and one open is still being sent,
+        // until that's answered.
+        for c in self.compose.iter_mut().chain(&mut self.composes).chain(&mut self.sent_away).filter(|c| c.account == id) {
+            // One unchanged since it was saved is in no Drafts any more: not let go as one
+            // nothing was written in.
+            if c.draft.is_some() || !c.draft_id.is_empty() {
+                c.kept_nowhere();
+            }
+            (c.draft, c.source) = (None, None);
             (c.on_its_way, c.saves, c.saved_as, c.error) = (None, 0, None, None);
             (c.saved_at, c.autosave, c.unlisted) = (None, AutoSave::default(), false);
             c.draft_id.clear();
         }
-        // Nor is one of its messages still being signed sent on from another account.
-        self.forget_protecting(id);
-        self.move_to_sending_account();
+        // Nor is one of its messages still being signed sent on from another account, nor
+        // anything else kept for it left to one added later under the same id.
+        self.forget_kept_of(id);
+        // Moved, it's back in a moment: written from another account till then, they kept that
+        // one's signature.
+        if leaves != Leaves::Keys {
+            self.move_to_sending_account();
+        }
         let view = self.default_view();
         self.open_view(view);
         Ok(serde_json::json!({ "removed": id, "dataFile": kept.map(|f| f.display().to_string()) }))
@@ -486,8 +551,12 @@ impl Session {
     /// A Microsoft account that signs in with Microsoft moved from IMAP and SMTP to Microsoft
     /// Graph (for a mailbox Microsoft won't open over IMAP, or won't send from over SMTP). Graph
     /// names folders its own way, so it starts again as a new account in the same place: its mail
-    /// comes down from the server. What's being written, and what's waiting in its Outbox (mail
-    /// SMTP refused, issue #403), go with it, to be sent through Graph.
+    /// comes down from the server. What's being written, and what only this computer has (mail
+    /// SMTP refused waiting in its Outbox, issue #403; drafts not saved to the server yet; its
+    /// own events and contacts: [`moving`]), go with it. It keeps its id, so the
+    /// secret parts of its certificates and OpenPGP keys stay where they are in the keychain:
+    /// deleted with the old account, mail encrypted to them couldn't be read again, and someone
+    /// with no backup had lost them. Nothing copies them, so nothing can fail halfway.
     pub fn use_graph(&mut self, id: &str) -> CmdResult {
         let a = self.account(id).ok_or_else(|| CmdError::Params(format!("no account `{id}`")))?;
         let c = a.config.clone();
@@ -498,43 +567,42 @@ impl Session {
         if !self.oauth_available.iter().any(|p| p == "microsoft") {
             return Err(CmdError::Params("signing in with Microsoft isn't set up in this copy of MailCraft".into()));
         }
+        let color = c.color;
+        let config = moving::on_graph(c);
+        // Asked before anything of it goes: refused after, the account was gone with its keys.
+        self.may_add(&config, Some(id))?;
+        let along = self.taken_along(id)?;
         let at = self.accounts.iter().position(|x| x.config.id == id).unwrap_or(0);
         // What's being written from it stays its: from the account as it is after, with the
         // address it was written from (left to itself, it went to another account that sends).
-        let written: Vec<(u64, String)> = self.all_composes().filter(|w| w.account == id).map(|w| (w.id, w.from.clone())).collect();
-        let waiting = self.outbox_of(id);
-        // What's kept on this computer alone (events, contacts, tasks, notes, subscribed calendars).
-        let mut here = self.pim.get(id).cloned().unwrap_or_default();
-        here.leave_server();
+        // And as the draft it was saved as, here or on the server: else it would be another.
+        let writing = self.all_composes().chain(&self.sent_away).filter(|w| w.account == id);
+        let written: Vec<(u64, String, String)> = writing.map(|w| (w.id, w.from.clone(), w.draft_id.clone())).collect();
+        let closed: Vec<Compose> = self.saving.extract_if(.., |w| w.account == id).collect();
+        // And the messages kept as they are, their encrypted drafts refused.
+        let kept = self.unsent_of(id);
+        let handed = self.sealing_along(id);
+        // Its certificates and keys, and those of the people it knows, go with it too.
+        let seals = self.take_seals(id);
         // Starting again from the server: its old file isn't kept beside the new one.
-        self.drop_account(id, Leaves::Nothing)?;
-        let config = AccountConfig {
-            name: c.name,
-            email: c.email,
-            username: String::new(),
-            // Its signatures, all of them with their look and pictures, go with it.
-            signatures: c.signatures,
-            signature_new: c.signature_new,
-            signature_reply: c.signature_reply,
-            read_receipt: c.read_receipt,
-            // And its other addresses.
-            identities: c.identities,
-            oauth: Some("microsoft".into()),
-            graph: Some(mailcraft_model::GRAPH_URL.to_string()),
-            ..Default::default()
-        };
-        let new = self.add_account(config, None)?;
-        *self.pim_mut(&new) = here;
-        self.after_pim_change(&new, false);
-        self.outbox_into(&new, waiting);
-        for w in self.compose.iter_mut().chain(self.composes.iter_mut()) {
-            if let Some((_, from)) = written.iter().find(|(wid, _)| *wid == w.id) {
-                (w.account, w.from) = (new.clone(), from.clone());
+        self.replace_no_old_copies(id);
+        self.drop_account(id, Leaves::Keys)?;
+        let new = self.add_account_as(id.to_string(), config, None)?;
+        self.put_seals(&new, seals);
+        self.bring_along(&new, along);
+        for w in self.compose.iter_mut().chain(&mut self.composes).chain(&mut self.sent_away) {
+            if let Some((_, from, draft_id)) = written.iter().find(|(wid, ..)| *wid == w.id) {
+                (w.account, w.from, w.draft_id) = (new.clone(), from.clone(), draft_id.clone());
             }
+        }
+        self.keep_unsent_of(&new, kept);
+        self.sealing.extend(handed);
+        for c in closed {
+            self.save_closed_again(c);
         }
         if let Some(from) = self.accounts.iter().position(|x| x.config.id == new) {
             let mut moved = self.accounts.remove(from);
-            moved.config.color = c.color;
+            moved.config.color = color;
             self.accounts.insert(at.min(self.accounts.len()), moved);
             self.save_accounts();
         }
@@ -552,6 +620,16 @@ impl Session {
         let unsent = self.outbox.iter().filter(|(a, _)| online.contains(&a.as_str())).count();
         let changes = online.iter().map(|a| self.store.as_ref().and_then(|s| s.load_ops(a).ok()).map_or(0, |o| o.len())).sum();
         (unsent, changes)
+    }
+
+    /// The notes, tasks, events and contacts online-only accounts hold only in memory, which
+    /// closing MailCraft would lose ([`Pim::kept_nowhere_else`]; found in the twenty-second
+    /// review: closing asked nothing of them).
+    ///
+    /// [`Pim::kept_nowhere_else`]: mailcraft_model::pim::Pim::kept_nowhere_else
+    pub fn pim_lost_on_close(&self) -> usize {
+        let online = self.accounts.iter().filter(|a| a.config.keeps_online());
+        online.filter_map(|a| self.pim.get(&a.config.id)).map(mailcraft_model::pim::Pim::kept_nowhere_else).sum()
     }
 
     /// How many of a folder's messages are kept here, as far as they're loaded (none, for one not
@@ -645,6 +723,7 @@ impl Session {
     }
 
     pub fn update_account(&mut self, mut config: AccountConfig, password: Option<String>) -> CmdResult {
+        self.feeds_hold_only_theirs(&config.id)?;
         config.migrate_signature();
         if let Some(why) = self.org_refuses_servers(&config) {
             return Err(CmdError::Params(why.into()));
@@ -653,6 +732,9 @@ impl Session {
         // An account moved to another address is checked as a new one would be: else an
         // organisation's account could be turned into one of any domain.
         let moved = self.account(&id).is_some_and(|a| !a.config.email.eq_ignore_ascii_case(&config.email));
+        if moved && let Some(why) = self.account(&id).and_then(|a| self.preset_locked(&a.config)) {
+            return Err(CmdError::Disabled(why.into()));
+        }
         if moved {
             self.org_allows_account(&config.email).map_err(CmdError::Params)?;
         }
@@ -662,9 +744,8 @@ impl Session {
             return Err(CmdError::Params("a POP account keeps its mail on this computer: it can't be online only".into()));
         }
         // Online only, or kept here again: what's kept moves between memory and the disk first.
-        if a.config.online_only != config.online_only
-            && let Some(store) = self.store.clone()
-        {
+        let elsewhere = a.config.online_only != config.online_only;
+        if elsewhere && let Some(store) = self.store.clone() {
             store.set_online_only(&id, config.keeps_online()).map_err(|e| CmdError::Failed(e.to_string()))?;
         }
         let Some(a) = self.account_mut(&id) else { return Err(CmdError::Params(format!("no account `{id}`"))) };
@@ -677,6 +758,9 @@ impl Session {
         mailcraft_model::arrange_folders(&mut a.folders, config.root_folder.as_deref(), config.is_imap());
         let server = config.has_server();
         self.save_accounts();
+        if elsewhere {
+            self.arrived_elsewhere(&id);
+        }
         if other_user {
             self.pim_mut(&id).leave_server();
             self.save_pim(&id);
@@ -737,6 +821,7 @@ impl Session {
                 // The same server: looked for again with the new password.
                 p.caldav_home = None;
                 p.carddav_home = None;
+                (p.caldav_found_at, p.carddav_found_at) = (None, None);
                 p.dav_checked = None;
             } else {
                 // Another server, or another user on it: the old one's items move out of the way
@@ -770,7 +855,8 @@ impl Session {
     /// start with it).
     pub fn apply_sync_prefs(&mut self) {
         self.jobs.retain(|j| !matches!(j, Job::SetSync { .. }));
-        self.jobs.insert(0, Job::SetSync { messages: self.prefs.keep_messages, offline: self.prefs.keep_offline });
+        let p = &self.prefs;
+        self.jobs.insert(0, Job::SetSync { messages: p.keep_messages, offline: p.keep_offline, offline_mb: p.keep_offline_mb });
     }
 
     /// Work offline, or connect again: every account's connection closes (changes, sent mail and
@@ -783,6 +869,7 @@ impl Session {
             for a in self.accounts.iter_mut().filter(|a| a.config.has_server()) {
                 a.status = SyncStatus::Offline;
             }
+            self.feeds_offline();
         }
     }
 
@@ -790,6 +877,8 @@ impl Session {
     /// Send / Receive: every account's mail but those that look only when asked (issue #104),
     /// or one account's (`only`), whatever it's set to.
     pub fn sync_all(&mut self, only: Option<&str>) -> usize {
+        // The news feeds with them, or alone. (Refused, there's none an agent sees.)
+        let feeds = if only.is_none_or(|id| self.feeds_account() == Some(id)) { self.refresh_feeds(None).unwrap_or(0) } else { 0 };
         let ids: Vec<String> = self
             .accounts
             .iter()
@@ -800,8 +889,13 @@ impl Session {
             self.jobs.push(Job::SyncAll { account: id.clone() });
         }
         self.transfers_asked(&ids);
-        ids.len()
+        ids.len() + usize::from(feeds > 0)
     }
+}
+
+/// "1 message", "250 messages".
+fn messages_said(n: usize) -> String {
+    if n == 1 { "1 message".to_string() } else { format!("{n} messages") }
 }
 
 /// A calendar or contacts address as typed: empty, or https (`posteo.de:8443` reads as

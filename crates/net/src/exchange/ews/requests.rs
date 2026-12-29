@@ -528,7 +528,9 @@ pub(crate) fn check_message(m: &El) -> Result<()> {
                     let text = text.trim();
                     NetError::No(if field.is_empty() { format!("{text} ({code})") } else { format!("{text} ({field}, {code})") })
                 }
-                // Any other (the server busy) is refused as it says.
+                // Refused for now: its code kept ([`for_now`]).
+                _ if super::mailbox::FOR_NOW.contains(&code) && !text.contains(code) => NetError::No(format!("{text} ({code})")),
+                // Any other is refused as it says.
                 _ => NetError::No(text.to_string()),
             })
         }
@@ -556,7 +558,8 @@ impl Client {
     fn kerberos(&self, base: &Request) -> Result<Response> {
         let host = http::Url::parse(&self.url)?.host;
         let binding = self.channel_binding()?;
-        let (mut n, token) = crate::kerberos::Negotiation::start(&self.user, &self.email, &self.password, &host, binding.as_deref())?;
+        let service = crate::kerberos::Service { kind: "HTTP", host: &host, binding: binding.as_deref(), sealed: false };
+        let (mut n, token) = crate::kerberos::Negotiation::start(&self.user, &self.email, &self.password, service)?;
         let mut token = token;
         for _ in 0..3 {
             let resp = self.send_on_conn(&base.clone().header("Authorization", &format!("Negotiate {}", base64::encode(&token))))?;

@@ -449,11 +449,11 @@ fn a_meeting_is_forwarded_from_its_card_and_its_form() {
     }
     click_in_dialog(&ctx, &mut a, "Forward");
     assert!(matches!(&a.ui.dialog, Some(Dialog::PassMeeting(f)) if f.uid == uid && f.passing == crate::pim_dialogs::Passing::Forward));
-    // One's own meeting: not offered.
+    // One's own meeting: there too (#518).
     let own = a.session.run("event.create", &json!({"summary": "Mine", "start": NOW + 86_400, "attendees": "sam@studio.example"})).unwrap();
     let own = own["uid"].as_str().unwrap().to_string();
     let f = crate::pim_dialogs::EventForm::open(&a.session, None, &own, NOW + 86_400).unwrap();
-    assert!(!f.can_forward);
+    assert!(f.can_forward);
 }
 
 /// Issue #237: Invitations in the Inbox… lists a meeting waiting there that the calendar hasn't
@@ -494,6 +494,12 @@ fn invitations_waiting_in_the_inbox_are_put_in_the_calendar() {
     for _ in 0..3 {
         frame(&ctx, &mut a, vec![]);
     }
+    // It opens at once, saying what it's doing (issue #538: once all the mail was read).
+    a.act(crate::Action::Dialog(Dialog::WaitingInvites(Box::default())));
+    let first = drawn_strings(&ctx, &mut a, egui::vec2(1280.0, 900.0));
+    assert!(has(&first, "Looking through the Inbox…"), "{first:?}");
+    a.ui.dialog = None;
+    frame(&ctx, &mut a, vec![]);
     click_named(&ctx, &mut a, "Invitations in the Inbox…");
     for _ in 0..3 {
         frame(&ctx, &mut a, vec![]);

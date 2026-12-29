@@ -3,7 +3,32 @@
 
 use super::*;
 
+/// What went wrong with the window's settings file (`ui.json`), for the user to know.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SettingsTrouble {
+    /// It didn't read as settings, and is kept as `file`.
+    Damaged { file: String },
+    /// It's there, and couldn't be read: nothing is written over it.
+    NotRead { error: String },
+    /// It can't be written.
+    NotSaved { error: String },
+}
+
 impl MailApp {
+    /// Say what went wrong with the settings file.
+    pub fn settings_trouble(&mut self, trouble: SettingsTrouble) {
+        let said = match trouble {
+            SettingsTrouble::Damaged { file } => {
+                tf!("Your settings were damaged and have been reset. The damaged file is kept as {file}", file = file)
+            }
+            SettingsTrouble::NotRead { error } => {
+                tf!("Your settings couldn't be read, so the defaults are used and changes to them won't be saved: {error}", error = error)
+            }
+            SettingsTrouble::NotSaved { error } => tf!("Changes to your settings can't be saved: {error}", error = error),
+        };
+        self.session.notice(said, true);
+    }
+
     /// Preferences and theme for the app to save.
     pub fn saved_state(&self) -> Value {
         json!({ "prefs": self.session.prefs, "dark": self.ui.dark, "language": self.ui.language, "windows": self.ui.places, "peopleView": self.ui.people_view, "peopleList": self.ui.people_list, "panes": self.ui.pane_sizes })
@@ -45,14 +70,14 @@ impl MailApp {
     /// The preferences restored, and what follows from them before any account connects.
     fn take_prefs(&mut self, p: mailcraft_engine::Prefs) {
         let offline = p.work_offline;
-        let keep = (p.keep_messages, p.keep_offline);
+        let keep = (p.keep_messages, p.keep_offline, p.keep_offline_mb);
         self.session.prefs = p;
         // What File › Options › Start in says opens (issue #172: always the first Inbox).
         let start = self.session.start_view();
         self.session.open_view(start);
         // How much mail to keep, before any account connects (when it isn't the default).
         let d = mailcraft_engine::Prefs::default();
-        if keep != (d.keep_messages, d.keep_offline) {
+        if keep != (d.keep_messages, d.keep_offline, d.keep_offline_mb) {
             self.session.apply_sync_prefs();
         }
         // Still working offline from last time: before any account connects.

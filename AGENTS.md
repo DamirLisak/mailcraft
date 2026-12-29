@@ -87,7 +87,8 @@ A mail client that crashes loses drafts and trust. **This outranks feature work.
 ## Privacy and security
 - Passwords never touch MailCraft's files or logs: the `Credentials` trait (system keychain in the
   app, memory in the CLI and tests); `Secret`'s `Debug` is redacted.
-- Connect only to the user's own servers; certificate checks are always on (rustls: Mozilla's roots and the system's, less what the system distrusts).
+- Connect only to the user's own servers, and to the calendars and news feeds whose address the
+  user added; certificate checks are always on (rustls: Mozilla's roots and the system's, less what the system distrusts).
   The exceptions are the user's own choices, as other mail apps offer them, for an account's
   mail servers alone (IMAP, POP, SMTP, ManageSieve; never a web address, `net/src/stream/trust/own.rs`):
   a certificate trusted by fingerprint when asked, and certificate files imported (an authority
@@ -122,7 +123,8 @@ A mail client that crashes loses drafts and trust. **This outranks feature work.
   CONDSTORE/QRESYNC 7162, IDLE 2177, MOVE 6851, UIDPLUS 4315, SPECIAL-USE 6154, disconnected
   clients 4549, message format 5322/2045–2049, SMTP 5321 (AUTH 4954, STARTTLS 3207, 8BITMIME
   6152, SMTPUTF8 6531), submission 6409/8314, threading 5256, JMAP
-  8620/8621, OAuth for native apps 8252 + PKCE 7636, SRV discovery 6186.
+  8620/8621, OAuth for native apps 8252 + PKCE 7636, SRV discovery 6186, LDAP
+  4511/4513/4515.
 - Never copy GPL/LGPL/AGPL code (Thunderbird, Evolution, Stalwart server…). Permissive crates only;
   `deny.toml` (cargo-deny, `.github/workflows/deny.yml`) checks licences, advisories and sources.
 - A third-party crate's bug is worked around in MailCraft's code, or the piece is MailCraft's own
@@ -148,7 +150,7 @@ A mail client that crashes loses drafts and trust. **This outranks feature work.
 | L0 | `mapi` | the DLL other Windows programs load to send a file with MailCraft (Simple MAPI; native only, on its own) |
 | L1 | `mime`, `store`, `pst`, `print`, `smime`, `pgp` | MIME parse/build; the cache (on disk, or in memory for the browser); Outlook data files; PDF export; S/MIME; OpenPGP |
 | L2 | `jmap`, `keys` | the JMAP transport, async over any HTTP client (portable, wasm); keys on smart cards, in the macOS Keychain and the Windows certificate store (native only) |
-| L3 | `net` | IMAP client + sync, SMTP, JMAP push, Microsoft Graph, CalDAV/CardDAV, ManageSieve, `.pst` import, HTTP/DNS/OAuth, worker pool (native only) |
+| L3 | `net` | IMAP client + sync, SMTP, JMAP push, Microsoft Graph, CalDAV/CardDAV, ManageSieve, LDAP, `.pst` import, HTTP/DNS/OAuth, worker pool (native only) |
 | L4 | `engine` | sans-I/O `Session` + command registry |
 | L6 | `ui-egui` | egui front end |
 | apps | `mailcraft`, `mailcraft-cli`, `mailcraft-web` | binaries (the web app: `trunk build --release` in `apps/mailcraft-web`) |

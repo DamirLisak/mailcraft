@@ -33,7 +33,7 @@ use platform::{appearance, secrets, text_size};
 use startup::{args, logfile, portable, single_instance};
 #[cfg(all(unix, not(target_os = "macos")))]
 use window::start_again;
-use window::{ClipboardKeys, app_icon, clipboard_files, clipboard_html, drag_out, read_clipboard};
+use window::{ClipboardKeys, clipboard_files, clipboard_html, drag_out, read_clipboard};
 use window::{display, graphics};
 
 mod desktop;
@@ -99,9 +99,16 @@ struct App {
     monitors_looked: Option<std::time::Instant>,
     /// MailCraft's icon in the notification area, while it's kept running there.
     tray: desktop::tray::Tray,
+    /// New mail's count on the taskbar button (issue #542).
+    #[cfg(windows)]
+    taskbar: desktop::tray::taskbar::Taskbar,
     /// AI agents' control channel, while the user lets them in (issue #255).
     agents: desktop::agents::Channel,
 }
+
+/// The window opened and drew its first frames: MailCraft ending with an error after that stopped,
+/// it didn't fail to open.
+static OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// How often changed settings are written while MailCraft runs.
 const KEEP_STATE_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
@@ -129,7 +136,10 @@ impl App {
 
     /// Write the settings when they've changed: a reminder dismissed or a sender blocked isn't
     /// lost if MailCraft is ended without closing (a crash, a power cut, a forced quit).
-    fn keep_state(&mut self, app: &MailApp, ctx: Option<&egui::Context>, force: bool) {
+    fn keep_state(&mut self, app: &mut MailApp, ctx: Option<&egui::Context>, force: bool) {
+        if let Some(error) = self.settings.as_ref().and_then(desktop::state_writer::StateWriter::trouble) {
+            app.settings_trouble(mailcraft_ui_egui::SettingsTrouble::NotSaved { error });
+        }
         let since = self.looked.elapsed();
         if !force && since < KEEP_STATE_EVERY {
             // Something may have changed in this frame: look again when it's time, even if
@@ -151,11 +161,11 @@ impl App {
 // Each part of a frame runs under the guard: a panic in it is said and MailCraft goes on, rather
 // than ending with the messages being written (`MailApp::frame_part_ended`).
 impl eframe::App for App {
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         let shared = Arc::clone(&self.app);
         let mut app = MailApp::lock(&shared);
         app.frame_part_starts(FramePart::Logic);
-        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.logic_unguarded(&mut app, ctx)));
+        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.logic_unguarded(&mut app, ctx, frame)));
         app.frame_part_ended(ctx, FramePart::Logic, ran);
     }
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -181,7 +191,7 @@ impl eframe::App for App {
 impl App {
     // Every frame, the window minimized or hidden too (when eframe runs no `ui`): started again,
     // this window comes forward instead of a second one, and opens what that launch handed over.
-    fn logic_unguarded(&mut self, app: &mut MailApp, ctx: &egui::Context) {
+    fn logic_unguarded(&mut self, app: &mut MailApp, ctx: &egui::Context, #[cfg_attr(not(windows), allow(unused))] frame: &eframe::Frame) {
         // The GPU device is gone: what's being written is kept as drafts and MailCraft closes, as
         // nothing can be drawn any more.
         if self.lost.as_ref().is_some_and(graphics::LostWatch::lost) {
@@ -209,6 +219,8 @@ impl App {
         // An update ready while the window is minimized or behind others: the system says so.
         app.follow_update(ctx);
         self.tray.follow(app, ctx);
+        #[cfg(windows)]
+        self.taskbar.follow(app, ctx, frame);
         // A close from the taskbar or the Dock while minimized: asked about here, as `ui` doesn't run.
         app.logic(ctx);
         // On a Mac a close nothing held open quits through AppKit (`terminate:`, craft-quit); last,
@@ -224,10 +236,11 @@ impl App {
             return;
         }
         self.frames = self.frames.saturating_add(1);
-        if self.frames >= graphics::STARTUP_FRAMES
-            && let Some(device) = self.gpu.take()
-        {
-            graphics::log_errors(&device);
+        if self.frames >= graphics::STARTUP_FRAMES {
+            OPENED.store(true, std::sync::atomic::Ordering::Relaxed);
+            if let Some(device) = self.gpu.take() {
+                graphics::log_errors(&device);
+            }
         }
         self.look_at_monitors(ui.ctx(), frame);
         app.ui(ui);
@@ -244,8 +257,8 @@ impl App {
         // The domains' icons document, dirty within the debounce hour: written now (its
         // write, at a chain's answer, is the tick's — anything still unwritten goes here).
         app.session.flush_icons();
-        // Agents' connection file and token go: nothing listens any more.
-        self.agents.stop();
+        // Agents' connection file and token go: nothing listens any more; what they did is kept.
+        self.agents.close(app);
         // A test build downloaded and checked: installed now that MailCraft closes (unless it was
         // kept for later); a download still going stops, to carry on next time.
         if let Some(u) = &self.updater {
@@ -386,13 +399,17 @@ fn main() -> eframe::Result {
         let made = made.clone();
         desktop::boot::open(store, launch.root.clone(), moved, move |store| desktop::start::session(store, made))
     };
-    let state_path = launch.state_path();
+    let mut state_path = launch.state_path();
     // Test builds update themselves (`self_update.rs`); not the sample mailbox's run, unless it's
     // trying the updater out.
     let updater = launch.root.clone().filter(|_| !launch.sample || self_update::trying_out()).and_then(|r| self_update::Updater::start(r, build_sha));
 
     // The settings, read once: the window opens with them, and MailCraft once it's in it.
-    let saved_ui = state_path.as_ref().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    let (saved_ui, settings_trouble) = state_path.as_deref().map(desktop::state_writer::read).unwrap_or_default();
+    // Settings that are there but can't be read aren't written over with MailCraft's own.
+    if matches!(settings_trouble, Some(mailcraft_ui_egui::SettingsTrouble::NotRead { .. })) {
+        state_path = None;
+    }
     let theme = launch::theme_asked(&launch.args);
     // Linux and the BSDs: whether the window opens on X11 (`display.rs`), chosen once (a stale
     // `DISPLAY` is logged as it's chosen).
@@ -404,12 +421,15 @@ fn main() -> eframe::Result {
         state_path,
         instance,
         updater,
-        looks: Looks { saved_ui, theme, x11 },
+        looks: Looks { saved_ui, settings_trouble, theme, x11 },
         organisation: (organisation, org_logo),
     };
     // A window that can't open says why, rather than the app leaving without a word (or
     // staying in the background); a panic on the way is caught for that too.
     let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(options, started)));
+    // Once the window was in use, an error is no failed start: nothing starts again (with the
+    // command line this one was given), and it isn't said that the window couldn't open.
+    let was_open = OPENED.load(std::sync::atomic::Ordering::Relaxed);
     let failed = match ran {
         Ok(Ok(())) => {
             log::logger().flush();
@@ -418,21 +438,21 @@ fn main() -> eframe::Result {
         // A compositor not ready yet, or no adapter that can show the window: on Linux and the
         // BSDs a new start can get past it (back here only when it couldn't be made).
         #[cfg(all(unix, not(target_os = "macos")))]
-        Ok(Err(e)) => start_again::or_why(&e),
-        #[cfg(not(all(unix, not(target_os = "macos"))))]
+        Ok(Err(e)) if !was_open => start_again::or_why(&e),
         Ok(Err(e)) => e.to_string(),
         // Where it happened is in the log already (`logfile.rs`); what it said isn't written
         // there, here or on the screen: it can quote what it was working on (a subject, a line
         // of a message).
         Err(_) => "it stopped unexpectedly (the log says where)".into(),
     };
-    log::error!("the window couldn't open: {failed}");
+    let what = if was_open { "MailCraft stopped" } else { "the window couldn't open" };
+    log::error!("{what}: {failed}");
     log::logger().flush();
-    say(&format!("the window couldn't open: {failed}"));
+    say(&format!("{what}: {failed}"));
     rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Error)
         .set_title("MailCraft")
-        .set_description(cant_open(&failed, graphics::windows_build()))
+        .set_description(if was_open { stopped(&failed) } else { cant_open(&failed, graphics::windows_build()) })
         .set_buttons(rfd::MessageButtons::Ok)
         .show();
     std::process::exit(1)
@@ -478,11 +498,20 @@ fn say_out(what: &str) {
     let _ = std::io::Write::write_fmt(&mut std::io::stdout(), format_args!("{what}\n"));
 }
 
+/// Where the log is, as the message boxes say it.
+const LOG: &str = if cfg!(windows) { "%APPDATA%\\MailCraft\\mailcraft.log" } else { "mailcraft.log, in MailCraft's data folder" };
+
+/// What the message box says when MailCraft stops with its window in use (the desktop's display
+/// server went, a fault of its own): it said the window couldn't open, and to update the graphics
+/// driver.
+fn stopped(why: &str) -> String {
+    format!("MailCraft had to close:\n{why}\n\nThe details are in {LOG}.")
+}
+
 /// What the message box says when the window can't open.
 fn cant_open(why: &str, build: Option<u32>) -> String {
-    let log = if cfg!(windows) { "%APPDATA%\\MailCraft\\mailcraft.log" } else { "mailcraft.log, in MailCraft's data folder" };
     let help = graphics::advice(why, cfg!(windows), build);
-    format!("MailCraft's window couldn't open:\n{why}\n\n{help}\n\nThe details are in {log}.")
+    format!("MailCraft's window couldn't open:\n{why}\n\n{help}\n\nThe details are in {LOG}.")
 }
 
 /// The data files opening (`desktop/boot.rs`), what the window shows meanwhile, and what the
@@ -498,6 +527,8 @@ struct Opening {
 struct Looks {
     /// The settings (`ui.json`) as they were read for the window.
     saved_ui: Option<serde_json::Value>,
+    /// What went wrong reading them, to be said.
+    settings_trouble: Option<mailcraft_ui_egui::SettingsTrouble>,
     /// `--light` (false) or `--dark` (true), over the settings.
     theme: Option<bool>,
     /// The window is on X11 (`display.rs`; Linux and the BSDs).
@@ -527,7 +558,7 @@ fn run(options: eframe::NativeOptions, started: Started) -> eframe::Result {
         state_path,
         instance,
         updater,
-        looks: Looks { saved_ui, theme, x11 },
+        looks: Looks { saved_ui, settings_trouble, theme, x11 },
         organisation: (organisation, org_logo),
     } = started;
     let put_away = launch.starts_away(saved_ui.as_ref());
@@ -564,6 +595,8 @@ fn run(options: eframe::NativeOptions, started: Started) -> eframe::Result {
             // The window's font (its Semibold too); PDFs embed the static faces they always have.
             let ui_font = desktop::ui_font::ui_font();
             mailcraft_ui_egui::theme::install_fonts(&cc.egui_ctx, &ui_font);
+            // White letters on the title bar as full as dark ones (issue #512).
+            mailcraft_ui_egui::theme::draw_light_text_fuller(&cc.egui_ctx);
             let (regular, bold) = system_fonts();
             // The computer's fonts, to write in (issue #166).
             mailcraft_ui_egui::mail_fonts::install(&cc.egui_ctx, std::sync::Arc::new(desktop::fonts::CatalogFonts::start()));
@@ -646,6 +679,9 @@ fn run(options: eframe::NativeOptions, started: Started) -> eframe::Result {
                 if let Some(v) = &saved_ui {
                     app.restore_state(v);
                 }
+                if let Some(trouble) = settings_trouble {
+                    app.settings_trouble(trouble);
+                }
                 if theme.is_some() {
                     app.ui.dark = theme;
                 }
@@ -656,9 +692,15 @@ fn run(options: eframe::NativeOptions, started: Started) -> eframe::Result {
                 // From here the open message's body is read and parsed on a thread of its own (the
                 // commands above answered at once, as they do in the CLI).
                 app.defer_bodies();
+                let settings = state_path.map(desktop::state_writer::StateWriter::new);
+                if let Some(w) = &settings {
+                    let ctx = ctx.clone();
+                    w.on_trouble(move || mailcraft_ui_egui::wake(&ctx));
+                }
+                let agents = desktop::agents::Channel::new(root.clone()).keeps_record(&mut app);
                 App {
                     app: app.shared(),
-                    settings: state_path.map(desktop::state_writer::StateWriter::new),
+                    settings,
                     lost,
                     gpu,
                     frames: 0,
@@ -672,7 +714,9 @@ fn run(options: eframe::NativeOptions, started: Started) -> eframe::Result {
                     looked: std::time::Instant::now(),
                     monitors_looked: None,
                     tray: desktop::tray::Tray::new(native_wayland),
-                    agents: desktop::agents::Channel::new(root.clone()),
+                    #[cfg(windows)]
+                    taskbar: Default::default(),
+                    agents,
                 }
             });
             Ok(Box::new(desktop::boot::Window::Booting(Box::new(desktop::boot::Booting {
@@ -760,6 +804,15 @@ mod tests {
         let m = cant_open("no graphics adapter", None);
         assert!(m.starts_with("MailCraft's window couldn't open:\nno graphics adapter\n"), "{m}");
         assert!(m.contains("mailcraft.log") && !m.contains("  "), "{m}");
+    }
+
+    /// MailCraft stopping with its window in use isn't a window that couldn't open, nor the
+    /// graphics driver's doing (a Wayland compositor that went, a panic in a frame).
+    #[test]
+    fn stopping_in_use_isnt_a_window_that_couldnt_open() {
+        let m = stopped("winit EventLoopError: Exit Failure: 1");
+        assert!(m.contains("Exit Failure: 1") && m.contains("mailcraft.log"), "{m}");
+        assert!(!m.contains("couldn't open") && !m.contains("driver") && !m.contains("  "), "{m}");
     }
 
     /// Issue #256: Windows Server 2016 over Remote Desktop, where DirectX 12 offers nothing at all.

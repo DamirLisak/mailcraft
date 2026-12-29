@@ -6,6 +6,7 @@
 use std::sync::{Arc, Mutex};
 
 use crate::ews::{El, esc, parse, unb64};
+pub use attachments::Attached;
 pub use oof::Oof;
 pub use reminders::Listed;
 use serving::serve_at;
@@ -60,6 +61,8 @@ pub struct It {
     pub flagged: bool,
     /// Its follow-up marked complete (`PidTagFlagStatus` 1).
     pub complete: bool,
+    /// Its categories, by name.
+    pub categories: Vec<String>,
     /// The day its follow-up is due (`PidLidTaskDueDate`), as written.
     pub due: Option<String>,
     /// Its flag's reminder: set (`PidLidReminderSet`), and its signal time and time
@@ -89,6 +92,10 @@ impl PimItem {
 pub struct Data {
     pub folders: Vec<Fo>,
     pub items: Vec<It>,
+    /// Another computer's copy of the next message put here, beside it: when it was made.
+    pub twin: Option<String>,
+    /// The twin's computer takes its own out too, as this one's is.
+    pub both_go: bool,
     /// Appointments, contacts and the like.
     pub pim: Vec<PimItem>,
     /// MIME sources sent.
@@ -97,10 +104,16 @@ pub struct Data {
     pub oof: Oof,
     /// The calendar's work hours document, as given (base64); `None` until one is made.
     pub work_hours: Option<String>,
+    /// The calendar's `CategoryList` document, the same way.
+    pub category_list: Option<String>,
+    /// Messages whose categories it won't change: (id, the code it says).
+    pub categories_refused: Vec<(String, &'static str)>,
     /// Sign in with Basic instead of NTLM.
     pub basic: bool,
     /// Operations asked for, in order.
     pub calls: Vec<String>,
+    /// The calendar, contacts and other such items given whole (`GetItem`), by id, in order.
+    pub got: Vec<String>,
     /// NTLM handshakes done (one per connection).
     pub handshakes: usize,
     /// A connection signed in is asked to sign in again, once, after a request answered on it:
@@ -157,6 +170,27 @@ pub struct Data {
     pub room_lists: Vec<(String, String, Vec<(String, String)>)>,
     /// People's photos (issue #223): (address, the picture's bytes).
     pub photos: Vec<(String, Vec<u8>)>,
+    /// Files attached to contacts (their pictures, as Outlook keeps them).
+    pub attachments: Vec<Attached>,
+    /// As grommunio: an item's files are listed only when asked for by that field
+    /// (`item:Attachments`), and none is said to be the contact's picture.
+    pub plain_attachments: bool,
+    /// `GetAttachment` and `CreateAttachment` refused (access denied), as a server may.
+    pub refuse_get_attachment: bool,
+    pub refuse_create_attachment: bool,
+    /// The next `DeleteItem`s refused (access denied), so many of them.
+    pub refuse_deletes: usize,
+    /// Operations done, whose answer is then cut off (the connection closed instead), once each:
+    /// what the client can't tell from one never done. Named alone, or with their kind
+    /// (`DeleteItem:HardDelete`).
+    pub cut_answers: Vec<String>,
+    /// Operations dropped before they're done (the connection closed instead), once each.
+    pub dropped: Vec<String>,
+    /// The connection is lost from this operation on (by its name): it and every one after are
+    /// dropped before they're done.
+    pub lost_at: Option<String>,
+    /// The change keys items have, besides `ck` (by id): one changed tells the client so.
+    pub change_keys: Vec<(String, String)>,
     /// The `User-Agent` of each request.
     pub agents: Vec<String>,
     /// Refuse (HTTP 403) every request naming another `User-Agent` (issue #9: a server that lets
@@ -174,6 +208,14 @@ pub struct Data {
     pub exchange_2010: bool,
     /// Requests refused so ([`Data::exchange_2010`]).
     pub schema_refusals: usize,
+    /// A request naming one of the online archive's folders has its connection closed, unanswered.
+    pub archive_unreachable: bool,
+    /// The connection is lost for good as the archive is asked for: nothing is answered after.
+    pub lost_at_archive: bool,
+    /// The error a request for the archive's folders or messages is answered with.
+    pub archive_error: Option<String>,
+    /// The error a request for the archive's messages alone is answered with, its folders answering.
+    pub archive_item_error: Option<String>,
     /// Fields its schema doesn't know besides those none does (`schema.rs`): a request naming
     /// one is refused whole, as one naming a field no Exchange knows is (issue #191).
     pub refused_fields: Vec<String>,
@@ -220,6 +262,8 @@ pub struct Data {
     pub events_per_answer: Option<usize>,
     /// `GetEvents` asked.
     pub get_events_asked: usize,
+    /// Every subscription is lost as soon as it's made: each look is told it isn't found.
+    pub subscriptions_lost: bool,
     /// Listing a calendar's or address book's items takes this long (a big shared calendar).
     pub pim_slow: Option<std::time::Duration>,
     /// Listing a mail folder but the Inbox takes this long (a big mailbox's full sync).
@@ -245,12 +289,17 @@ impl Default for Data {
         let mut d = Data {
             folders: Vec::new(),
             items: Vec::new(),
+            twin: None,
+            both_go: false,
             pim: Vec::new(),
             sent: Vec::new(),
             oof: Oof::default(),
             work_hours: None,
+            category_list: None,
+            categories_refused: Vec::new(),
             basic: false,
             calls: Vec::new(),
+            got: Vec::new(),
             handshakes: 0,
             expire_ntlm_once: false,
             ntlm_reauthentications: 0,
@@ -274,6 +323,15 @@ impl Default for Data {
             directory_aliases: false,
             room_lists: Vec::new(),
             photos: Vec::new(),
+            attachments: Vec::new(),
+            plain_attachments: false,
+            refuse_get_attachment: false,
+            refuse_create_attachment: false,
+            refuse_deletes: 0,
+            cut_answers: Vec::new(),
+            dropped: Vec::new(),
+            lost_at: None,
+            change_keys: Vec::new(),
             agents: Vec::new(),
             only_agent: None,
             open: false,
@@ -281,6 +339,10 @@ impl Default for Data {
             reminders: Default::default(),
             exchange_2010: false,
             schema_refusals: 0,
+            archive_unreachable: false,
+            lost_at_archive: false,
+            archive_error: None,
+            archive_item_error: None,
             refused_fields: Vec::new(),
             field_refusals: Vec::new(),
             unsettable: Vec::new(),
@@ -301,6 +363,7 @@ impl Default for Data {
             balance_turn: false,
             events_per_answer: None,
             get_events_asked: 0,
+            subscriptions_lost: false,
             pim_slow: None,
             mail_slow: None,
             others_asked: Vec::new(),
@@ -393,6 +456,7 @@ impl Data {
             draft: false,
             received: received.into(),
             complete: false,
+            categories: Vec::new(),
             due: None,
             reminder_set: false,
             reminder_signal: None,
@@ -512,6 +576,7 @@ impl Data {
             // As Exchange: files shown in the text don't count.
             p.attachments.iter().any(|a| !a.inline)
         ));
+        x.push_str(&categories_xml(it));
         x.push_str(&follow_up_xml(it));
         x.push_str(&ext("0x0E07", if it.draft { 8 } else { 1 }));
         x.push_str(&format!("<t:ToRecipients>{}</t:ToRecipients>", p.to.iter().map(mb).collect::<String>()));
@@ -534,6 +599,19 @@ impl Data {
     /// The public folders root and everything under it.
     fn public_ids(&self) -> Vec<String> {
         let mut ids: Vec<String> = self.folders.iter().filter(|f| f.known.as_deref() == Some("publicfoldersroot")).map(|f| f.id.clone()).collect();
+        let mut i = 0;
+        while let Some(id) = ids.get(i).cloned() {
+            ids.extend(self.folders.iter().filter(|f| f.parent == id).map(|f| f.id.clone()));
+            i += 1;
+        }
+        ids
+    }
+
+    /// The online archive's folders: its root (the distinguished `archivemsgfolderroot`) and
+    /// everything under it.
+    pub(super) fn archive_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> =
+            self.folders.iter().filter(|f| f.owner.is_empty() && f.known.as_deref() == Some("archivemsgfolderroot")).map(|f| f.id.clone()).collect();
         let mut i = 0;
         while let Some(id) = ids.get(i).cloned() {
             ids.extend(self.folders.iter().filter(|f| f.parent == id).map(|f| f.id.clone()));
@@ -578,6 +656,8 @@ impl Data {
             "GetRooms" => vec![self.rooms_answer(op)],
             "FindItem" => self.find_item(op),
             "GetItem" => self.get_item(op),
+            "CreateAttachment" => self.create_attachment(op),
+            "GetAttachment" => self.get_attachment(op),
             "CreateItem" => self.create_item(op),
             "UpdateItem" => self.update_item(op),
             "MoveItem" => self.move_item(op),
@@ -638,6 +718,7 @@ fn xml(e: &El) -> String {
     format!("<t:{0}{attrs}>{1}{inner}</t:{0}>", e.name, esc(&e.text))
 }
 
+mod attachments;
 mod availability;
 mod directory;
 mod folders;
@@ -690,4 +771,13 @@ fn follow_up_xml(it: &It) -> String {
         }
     }
     x
+}
+
+/// A message's categories as Exchange gives them: nothing when it has none.
+fn categories_xml(it: &It) -> String {
+    if it.categories.is_empty() {
+        return String::new();
+    }
+    let names: String = it.categories.iter().map(|c| format!("<t:String>{}</t:String>", esc(c))).collect();
+    format!("<t:Categories>{names}</t:Categories>")
 }

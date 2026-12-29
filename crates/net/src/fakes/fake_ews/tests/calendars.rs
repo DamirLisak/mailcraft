@@ -44,7 +44,7 @@ fn order(pool: &crate::worker::Pool) -> Vec<String> {
     let mut said: Vec<String> = Vec::new();
     for e in seen {
         let what = match e {
-            Event::Status { status: SyncStatus::Syncing { folder }, .. } => folder,
+            Event::Status { status: SyncStatus::Syncing { folder, .. }, .. } => folder,
             Event::DavSynced { .. } => "calendar".into(),
             _ => continue,
         };
@@ -132,7 +132,7 @@ fn appointments_the_server_fails_on_are_said() {
     let c = crate::ews::Client::connect(&server.url, &format!("{DOMAIN}\\{USER}"), PASSWORD, "riley@contoso.example").unwrap();
     let sync = crate::ews_pim::sync(&c, &Pim::default(), 1_792_000_000).unwrap();
     assert_eq!(sync.events.iter().map(|e| e.event.summary.as_str()).collect::<Vec<_>>(), ["Plan"]);
-    assert_eq!(sync.errors, ["Calendar: 1 items couldn't be read (ErrorInternalServerError)"]);
+    assert_eq!(sync.errors, ["Calendar: 1 item couldn't be read (ErrorInternalServerError)"]);
     assert_eq!(sync.cards.iter().map(|k| k.card.display()).collect::<Vec<_>>(), ["Ana Silva"]);
 }
 

@@ -277,3 +277,139 @@ fn real_ews_an_appointment_made_elsewhere_comes_with_the_next_look() {
     assert!(read.synced_books.is_empty() && read.notes.is_none() && read.tasks.is_none(), "{:?} {:?}", read.synced_books, read.notes);
     assert!(took < Duration::from_secs(45), "with a look, not the full sync: {took:?}");
 }
+
+/// Issue #522: the guests of a meeting made here go with it, under the uid their invitation names;
+/// one taken off it and one put on it stay so, the others' places as they were; and with the last
+/// taken off none come back. They were never written: each came back, or was lost, at the next read.
+#[test]
+#[ignore = "needs a real Exchange server in MAILCRAFT_REAL_EWS"]
+fn real_ews_guests_stay_as_they_are_here() {
+    use mailcraft_model::ical::{Attendee, CalEvent};
+    let Some((url, user, password)) = server() else {
+        eprintln!("MAILCRAFT_REAL_EWS not set: skipped");
+        return;
+    };
+    let c = Client::connect(&url, &user, &password, &user).unwrap();
+    let guest = |email: &str, optional: bool| Attendee { email: email.into(), name: "A Guest".into(), optional, ..Default::default() };
+    let start = mailcraft_jmap::utc_date("2026-12-09T15:00:00Z").unwrap();
+    let event = CalEvent {
+        uid: "522-made-here@mailcraft.example".into(),
+        summary: "Meeting 522".into(),
+        start,
+        end: start + 3600,
+        organizer: Some(Attendee { email: user.clone(), ..Default::default() }),
+        attendees: vec![guest("one@example.org", false), guest("two@example.org", false), guest("three@example.org", true)],
+        ..Default::default()
+    };
+    let new = StoredEvent { calendar: crate::ews_pim::CALENDAR.into(), event, dirty: true, ..Default::default() };
+    let push = |e: StoredEvent| {
+        let sync = crate::ews_pim::sync(&c, &Pim { events: vec![e], ..Default::default() }, 1_792_000_100).unwrap();
+        assert!(sync.errors.is_empty(), "{:?}", sync.errors);
+        let mut found = sync.events.into_iter().filter(|e| e.event.summary == "Meeting 522");
+        let e = found.next().expect("the meeting");
+        assert!(found.next().is_none(), "made once");
+        let guests: Vec<(String, bool)> =
+            e.event.attendees.iter().map(|a| (a.email.to_ascii_lowercase(), a.optional)).filter(|(a, _)| *a != user).collect();
+        eprintln!("{} {guests:?}", e.event.uid);
+        (e, guests)
+    };
+    let at = |email: &str, optional: bool| (email.to_string(), optional);
+    let (mut made, guests) = push(new);
+    let id = made.href.clone();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        assert_eq!(guests, [at("one@example.org", false), at("two@example.org", false), at("three@example.org", true)]);
+        assert_eq!(made.event.uid, "522-made-here@mailcraft.example");
+        made.event.attendees.retain(|a| !a.email.starts_with("one") && !a.email.starts_with("three"));
+        made.event.attendees.push(guest("four@example.org", false));
+        made.dirty = true;
+        let (mut made, guests) = push(made);
+        assert_eq!(guests, [at("two@example.org", false), at("four@example.org", false)]);
+        made.event.attendees.push(guest("five@example.org", false));
+        made.dirty = true;
+        let (mut made, guests) = push(made);
+        assert_eq!(guests, [at("two@example.org", false), at("four@example.org", false), at("five@example.org", false)]);
+        made.event.attendees.clear();
+        made.dirty = true;
+        assert!(push(made).1.is_empty());
+    }));
+    delete(&c, &id);
+    if let Err(e) = result {
+        std::panic::resume_unwind(e);
+    }
+}
+
+/// Issue #388: a calendar read again reads only what changed there since: an appointment made or
+/// changed elsewhere, and a series whose occurrence was (the series' item is another then). What
+/// the server never told is found by what changed last.
+#[test]
+#[ignore = "needs a real Exchange server in MAILCRAFT_REAL_EWS"]
+fn real_ews_a_calendar_read_again_reads_what_changed() {
+    use crate::ews_pim::{Known, Pass};
+    let Some((url, user, password)) = server() else {
+        eprintln!("MAILCRAFT_REAL_EWS not set: skipped");
+        return;
+    };
+    let c = Client::connect(&url, &user, &password, &user).unwrap();
+    let mut pim = Pim::default();
+    let mut known = Known::default();
+    let mut read = |known: &mut Known| {
+        let mut pass = Pass::of(1_792_000_000, &[crate::ews::PimFolder::Calendar]).knowing(std::mem::take(known));
+        let sync = loop {
+            if let Some(done) = pass.step(&c, &pim).unwrap() {
+                break done;
+            }
+        };
+        *known = pass.known();
+        pim.events = sync.events;
+        let mut there: Vec<(String, i64)> = pim.events.iter().map(|e| (e.event.summary.clone(), e.event.start)).collect();
+        there.sort();
+        eprintln!("{} of {} items read", known.read.0, known.read.1);
+        (known.read.0, there)
+    };
+    let series = make_series(&c, "Series 388", "");
+    let change = |target: &str, subject: &str| {
+        c.call_all(&format!(
+            "<m:UpdateItem ConflictResolution=\"AlwaysOverwrite\" SendMeetingInvitationsOrCancellations=\"SendToNone\"><m:ItemChanges>\
+             <t:ItemChange>{target}<t:Updates><t:SetItemField><t:FieldURI FieldURI=\"item:Subject\"/><t:CalendarItem>\
+             <t:Subject>{subject}</t:Subject></t:CalendarItem></t:SetItemField></t:Updates></t:ItemChange></m:ItemChanges></m:UpdateItem>"
+        ))
+        .unwrap();
+    };
+    let occurrence = format!("<t:OccurrenceItemId RecurringMasterId=\"{}\" InstanceIndex=\"2\"/>", esc(&series));
+    let mut made = Vec::new();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        change(&occurrence, "Series 388, the second");
+        let (whole, first) = read(&mut known);
+        assert!(whole >= 1 && first.iter().any(|(s, _)| s == "Series 388, the second"));
+        assert!(!known.calendar_changed(&c), "nothing changed since");
+        assert_eq!(read(&mut known), (0, first.clone()), "nothing changed: nothing read, all there");
+
+        let item = c
+            .call(
+                "<m:CreateItem SendMeetingInvitations=\"SendToNone\"><m:SavedItemFolderId><t:DistinguishedFolderId Id=\"calendar\"/>\
+                 </m:SavedItemFolderId><m:Items><t:CalendarItem><t:Subject>Elsewhere 388</t:Subject>\
+                 <t:Start>2026-12-10T10:00:00Z</t:Start><t:End>2026-12-10T10:30:00Z</t:End></t:CalendarItem></m:Items></m:CreateItem>",
+            )
+            .unwrap();
+        made.push(id_of(&item).expect("made"));
+        assert!(known.calendar_changed(&c), "found by what changed last");
+        let (n, there) = read(&mut known);
+        assert_eq!((n, there.len()), (1, first.len() + 1));
+
+        change(&occurrence, "Series 388, the second again");
+        assert!(known.calendar_changed(&c));
+        let (n, there) = read(&mut known);
+        assert!(there.iter().any(|(s, _)| s == "Series 388, the second again"), "{there:?}");
+        assert_eq!(n, 1, "its series");
+
+        delete(&c, &made[0]);
+        assert!(known.calendar_changed(&c), "one deleted is missed from the count");
+        assert_eq!(read(&mut known).1.len(), first.len());
+    }));
+    for id in made.iter().chain([&series]) {
+        delete(&c, id);
+    }
+    if let Err(e) = result {
+        std::panic::resume_unwind(e);
+    }
+}

@@ -964,6 +964,7 @@ month	May	מאי
 	Remove shared mailbox	הסרת תיבת הדואר המשותפת
 	Opened by the server for your access to it	נפתחה על ידי השרת כי יש לך גישה אליה
 	Shared mailbox {address}, opened by {email}	תיבת דואר משותפת {address}, נפתחת על ידי {email}
+	Online archive of {email}	הארכיון המקוון של {email}
 	The outgoing server has its own user name and password	לשרת הדואר היוצא יש שם משתמש וסיסמה משלו
 	Sign in with	כניסה באמצעות
 	NTLM (Secure Password Authentication)	NTLM (אימות סיסמה מאובטח)
@@ -988,7 +989,7 @@ month	May	מאי
 	Close anyway	לסגור בכל זאת
 	Edit notes	עריכת הערות
 	Getting them from the server…	מביא אותן מהשרת…
-	Messages download when you open them and are held in memory only: nothing is written to this computer. Changes made while offline, mail still waiting to be sent, and calendars, contacts and notes kept only in MailCraft are lost when it closes (you're asked first).	ההודעות מורדות כשפותחים אותן ונשמרות בזיכרון בלבד: שום דבר לא נכתב למחשב הזה. שינויים שנעשו במצב לא מקוון, דואר שעדיין ממתין לשליחה ולוחות שנה, אנשי קשר ופתקים שנשמרו רק ב־MailCraft אובדים כשהוא נסגר (תתבקש לאשר קודם).
+	Messages download when you open them and are held in memory only: nothing is written to this computer. Changes made while offline, mail still waiting to be sent, and calendars, contacts, notes and tasks kept only in MailCraft are lost when it closes (you're asked first).	ההודעות מורדות כשפותחים אותן ונשמרות בזיכרון בלבד: שום דבר לא נכתב למחשב הזה. שינויים שנעשו במצב לא מקוון, דואר שעדיין ממתין לשליחה ולוחות שנה, אנשי קשר, פתקים ומשימות שנשמרו רק ב־MailCraft אובדים כשהוא נסגר (תתבקש לאשר קודם).
 	Mail older than what's kept here is only on the server.	דואר ישן יותר ממה שנשמר כאן נמצא רק בשרת.
 	Search the server	חיפוש בשרת
 	Searching the server…	מחפש בשרת…
@@ -1101,6 +1102,7 @@ month	May	מאי
 	Clear	ניקוי
 	No results. Try fewer words.	אין תוצאות. נסה פחות מילים.
 	This update wasn't sent by the meeting's organizer, so it can't change your calendar.	העדכון הזה לא נשלח על ידי מארגן הפגישה, ולכן אינו יכול לשנות את לוח השנה שלך.
+	You don't organize this meeting, so this message can't change your calendar.	הפגישה הזאת אינה מאורגנת על ידך, ולכן ההודעה הזאת אינה יכולה לשנות את לוח השנה שלך.
 	This answer wasn't sent by the guest it's from, so it can't be recorded.	התשובה הזו לא נשלחה על ידי המוזמן שבשמו היא נכתבה, ולכן לא ניתן לרשום אותה.
 	This invitation is out of date: your calendar has a newer version.	ההזמנה הזו אינה עדכנית: בלוח השנה שלך יש גרסה חדשה יותר.
 	Left out because they couldn't be read: {n}	הושמטו כי לא ניתן היה לקרוא אותם: {n}
@@ -1391,8 +1393,8 @@ month	May	מאי
 	Another signature has that name.	לחתימה אחרת יש כבר את השם הזה.
 	Add to the list	הוספה לרשימה
 	All categories…	כל הקטגוריות…
-	Categories imported: {n} new, {changed} changed	קטגוריות יובאו: {n} חדשות, {changed} שונו
-	Categories imported: {n} new, {changed} changed, {skipped} left out (their keyword is another category's here)	קטגוריות יובאו: {n} חדשות, {changed} שונו, {skipped} הושמטו (מילת המפתח שלהן שייכת כאן לקטגוריה אחרת)
+	Categories imported: {n} new, {changed} changed	קטגוריות יובאו. חדשות: {n}, שונו: {changed}
+	Categories imported: {n} new, {changed} changed, {skipped} left out (their keyword is another category's here)	קטגוריות יובאו. חדשות: {n}, שונו: {changed}, הושמטו: {skipped} (מילת המפתח שלהן שייכת כאן לקטגוריה אחרת)
 	Categories saved in {file}: {n}	הקטגוריות נשמרו ב־{file}: {n}
 	Each category is kept with the mail on the server as a keyword, which other mail programs see too.	כל קטגוריה נשמרת עם הדואר בשרת כמילת מפתח, שגם תוכנות דואר אחרות רואות.
 	Edit category	עריכת קטגוריה
@@ -1774,6 +1776,11 @@ count	occurrences	פעמים
 	Downloading: {n} of {total} ({done} of {all})	מוריד: {n} מתוך {total} ({done} מתוך {all})
 	Downloading: {n} of {total}	מוריד: {n} מתוך {total}
 	Updating {folder} ({n} of {total})	מעדכן את {folder} ({n} מתוך {total})
+	Updating {folder}: {listed} of {total} listed, {done} of {all} downloaded	מעדכן את {folder}: {listed} מתוך {total} ברשימה, {done} מתוך {all} הורדו
+	Updating {folder}: {listed} of {total} listed	מעדכן את {folder}: {listed} מתוך {total} ברשימה
+	Updating {folder}: {done} of {all} downloaded	מעדכן את {folder}: {done} מתוך {all} הורדו
+	Waiting: {folders}	ממתינות: {folders}
+	Waiting: {folders} and {n} more	ממתינות: {folders} ועוד {n}
 	Checking for new mail…	בודק אם יש דואר חדש…
 	{account}: sending	{account}: שליחה
 	{account}: receiving	{account}: קבלה
@@ -2034,13 +2041,9 @@ count	occurrences	פעמים
 	What AI agents did	מה סוכני הבינה המלאכותית עשו
 	{n} more waiting	עוד {n} ממתינות
 	Looked, changed nothing	צפה, לא שינה דבר
-	Ran	בוצע
 	You didn't allow it	לא אישרת זאת
 	Didn't run: {why}	לא בוצע: {why}
 	Let AI agents ask to run commands	לאפשר לסוכני בינה מלאכותית לבקש להריץ פקודות
-	Sending, moving, answering an invitation… each asked about here first, unless you always allow it. Off, agents only read.	שליחה, העברה, מענה להזמנה… כל אחת נשאלת כאן קודם, אלא אם תמיד תאפשר אותה. כשכבוי, הסוכנים רק קוראים.
-	Always allow every command	לאפשר תמיד כל פקודה
-	Still asked about first: sending to other people, accounts and security, the web, saving files, and deleting for good.	עדיין נשאל קודם: שליחה לאנשים אחרים, חשבונות ואבטחה, הרשת, שמירת קבצים ומחיקה לצמיתות.
 	Accounts AI agents read	חשבונות שסוכני בינה מלאכותית קוראים
 	One turned off is left out of all they read, and they can't take pictures of the window	חשבון כבוי מושמט מכל מה שהם קוראים, והם לא יכולים לצלם את החלון
 	… and {n} more characters	… ועוד {n} תווים
@@ -2235,6 +2238,9 @@ count	occurrences	פעמים
 	{n} seconds after it's shown	{n} שניות אחרי שהיא מוצגת
 	Messages kept from each folder	הודעות שנשמרות מכל תיקייה
 	Messages downloaded in full to read offline	הודעות שמורדות במלואן לקריאה ללא חיבור
+	Size limit for messages downloaded ahead	מגבלת גודל להודעות שמורדות מראש
+	Larger messages are downloaded when opened.	הודעות גדולות יותר מורדות כשהן נפתחות.
+	No limit	ללא מגבלה
 	Keep messages light in the dark theme	השארת הודעות בהירות בערכת הנושא הכהה
 	Top bar in the panes' colours	הסרגל העליון בצבעי החלוניות
 	Use a certificate on this computer	שימוש באישור במחשב זה
@@ -2705,3 +2711,480 @@ count	occurrences	פעמים
 	Work time	שעות העבודה
 	Write to a mailto: link	כתיבה לקישור mailto:
 	Your details for your organisation's signature	הפרטים שלך עבור החתימה של הארגון שלך
+	It's kept on this computer if you save it, and in Drafts only encrypted.	אם תשמור אותה, היא נשמרת במחשב הזה, ובטיוטות רק מוצפנת.
+	{n} messages are being written. They're kept in Drafts if you save them; those to be encrypted on this computer, and in Drafts only encrypted.	{n} הודעות נכתבות. אם תשמור אותן, הן נשמרות בטיוטות; אלה שיוצפנו – במחשב הזה, ובטיוטות רק מוצפנות.
+	The message is kept in Drafts, encrypted, if you save it.	ההודעה נשמרת בטיוטות מוצפנת אם תשמור אותה.
+	The draft couldn't be encrypted, so it isn't saved on the server: it's kept on this computer, and the message stays open until its certificate or key can be used. A copy saved there before, or on its way, stays as it was.	לא ניתן היה להצפין את הטיוטה, ולכן היא לא נשמרת בשרת: היא נשמרת במחשב הזה, וההודעה נשארת פתוחה עד שאפשר יהיה להשתמש בתעודה או במפתח שלה. עותק שנשמר שם קודם, או שבדרך, נשאר כפי שהיה.
+	This account has no certificate or OpenPGP key to encrypt the draft with, so it isn't saved on the server: it's kept on this computer. Set one up in File › Info › Security, or turn encryption off for this message. A copy saved there before, or on its way, stays as it was.	לחשבון הזה אין תעודה או מפתח OpenPGP להצפנת הטיוטה, ולכן היא לא נשמרת בשרת: היא נשמרת במחשב הזה. הגדר אחד בקובץ › מידע › אבטחה, או כבה את ההצפנה להודעה הזו. עותק שנשמר שם קודם, או שבדרך, נשאר כפי שהיה.
+	With no certificate or key to encrypt it with, it isn't saved in Drafts: it's kept on this computer if you save it.	ללא תעודה או מפתח להצפנה, היא לא נשמרת בטיוטות: היא נשמרת במחשב הזה אם תשמור אותה.
+	The draft couldn't be encrypted, so it isn't saved on the server, and this computer couldn't keep it either. The message stays open: don't close it until it's saved or sent, or encryption is turned off for it.	לא ניתן היה להצפין את הטיוטה, ולכן היא לא נשמרת בשרת, וגם המחשב הזה לא הצליח לשמור אותה. ההודעה נשארת פתוחה: אל תסגור אותה עד שתישמר או תישלח, או שההצפנה שלה תכובה.
+	Drafts an earlier version kept unencrypted, still held on this computer and not saved on the server: {n}. MailCraft opens as many as there's room for each time it starts, once those already open are saved, sent or thrown away. One that can't be read stays held.	טיוטות שגרסה קודמת שמרה ללא הצפנה, עדיין מוחזקות במחשב הזה ולא נשמרו בשרת: {n}. MailCraft פותח בכל הפעלה כמה שיש להן מקום, אחרי שהטיוטות הפתוחות כבר נשמרו, נשלחו או נמחקו. טיוטה שלא ניתן לקרוא נשארת מוחזקת.
+	This account's certificate or OpenPGP key is still being set up, so the draft isn't saved on the server yet: it's kept on this computer. Save it again once it's ready. A copy saved there before, or on its way, stays as it was.	האישור או מפתח ה-OpenPGP של חשבון זה עדיין בהגדרה, לכן הטיוטה עדיין לא נשמרת בשרת: היא נשמרת במחשב זה. שמרו אותה שוב כשיהיה מוכן. עותק שנשמר שם קודם, או שבדרך, נשאר כפי שהיה.
+	From: {who}	מאת: {who}
+	Bcc: {names}	עותק מוסתר: {names}
+	Subject: “{subject}”	נושא: „{subject}”
+	Files: {names}	קבצים מצורפים: {names}
+	{server}, not encrypted	{server}, ללא הצפנה
+	Incoming server: {server}	שרת דואר נכנס: {server}
+	Outgoing server: {server}	שרת דואר יוצא: {server}
+	Signs in as: {user}	מתחבר בתור: {user}
+	Replies go to: {who}	התשובות נשלחות אל: {who}
+	Sent no sooner than {when}	נשלחת לא לפני {when}
+	The message changed after you were asked. This is what Send sends now:	ההודעה השתנתה אחרי שנשאלת. זה מה ששליחה שולחת עכשיו:
+	Forwards each message to: {who}	מעביר כל הודעה אל: {who}
+	Trusts certificate {fingerprint}	סומך על התעודה {fingerprint}
+	Outgoing server signs in as: {user}	השרת היוצא מתחבר בתור: {user}
+	Sign-in: {method}	התחברות: {method}
+	Outgoing server's sign-in: {method}	התחברות השרת היוצא: {method}
+	Account's address: {email}	כתובת החשבון: {email}
+	What it acts on changed after you were asked. This is what it does now:	מה שהוא פועל עליו השתנה אחרי שנשאלת. זה מה שהוא עושה עכשיו:
+	Encrypted and signed	מוצפנת וחתומה
+	Encrypted, not signed	מוצפנת, לא חתומה
+	Not encrypted, signed	לא מוצפנת, חתומה
+	Not encrypted or signed	לא מוצפנת ולא חתומה
+	every account	כל החשבונות
+	Rule “{name}”, for {whose}: {what}	הכלל „{name}”, עבור {whose}: {what}
+	{rule} (turned off)	{rule} (כבוי)
+	In place of every rule here:	במקום כל הכללים כאן:
+	Rules from {path}	כללים מתוך {path}
+	On the mail in the Inbox, and in Sent for rules for mail you send	על הדואר בתיבת הדואר הנכנס, ובפריטים שנשלחו לכללים של דואר שאתם שולחים
+	On the messages in the list	על ההודעות ברשימה
+	Rule “{name}”	הכלל „{name}”
+	Turned on	מופעל
+	Turned off	כבוי
+	Moved up	הועבר למעלה
+	Moved down	הועבר למטה
+	Deleted	נמחק
+	Encryption no longer follows who can receive it	ההצפנה כבר לא תלויה במי שיכול לקבל אותה
+	Changed: {rule}	שונה: {rule}
+	New: {rule}	חדש: {rule}
+	Removed: {rule}	הוסר: {rule}
+	Rules as they are: {n}	כללים ללא שינוי: {n}
+	Invitation: “{name}”, {when}, from {organizer}	הזמנה: “{name}”, {when}, מאת {organizer}
+	Attachment: {name}	קובץ מצורף: {name}
+	Every attachment	כל הקבצים המצורפים
+	File: {path}	קובץ: {path}
+	Folder on this computer: {dir}	תיקייה במחשב זה: {dir}
+	Folder: {folder}	תיקייה: {folder}
+	For good, not to Deleted Items	לצמיתות, לא אל פריטים שנמחקו
+	Was: {rule}	היה: {rule}
+	Outlook's own copy of these rules is removed, with its rules that are turned off or run only on its computer	העותק של Outlook לכללים אלה מוסר, עם הכללים שלו שכבויים או שפועלים רק במחשב שלו
+	The order of the rules changes	סדר הכללים משתנה
+	OpenPGP key for {addresses}	מפתח OpenPGP עבור {addresses}
+	And {count} more	ועוד {count}
+	Whole conversations, every message in each	שיחות שלמות, כל הודעה בכל אחת
+	Actions: {actions}	פעולות: {actions}
+	Name: {name}	שם: {name}
+	Calendar server: {url}	שרת לוח שנה: {url}
+	Contacts server: {url}	שרת אנשי קשר: {url}
+	The account's mail password goes to them	סיסמת הדואר של החשבון נשלחת אליהם
+	Address: {address}	כתובת: {address}
+	Signature: {name}	חתימה: {name}
+	Text: {text}	טקסט: {text}
+	HTML: {code}	HTML: {code}
+	{name}: {value}	{name}: {value}
+	Mail is deleted from the POP server once it's downloaded	הדואר נמחק משרת ה-POP לאחר שהוא מורד
+	Mail is deleted from the POP server {days} days after it's downloaded	הדואר נמחק משרת ה-POP {days} ימים לאחר שהוא מורד
+	A copy of mail stays on the POP server	עותק של הדואר נשאר בשרת ה-POP
+	Mail deleted here for good is deleted from the POP server	דואר שנמחק כאן לצמיתות נמחק משרת ה-POP
+	Root folder: {folder}	תיקיית השורש: {folder}
+	Keeps none of its mail on this computer	לא שומר אף פריט מהדואר שלו במחשב הזה
+	Keeps its mail on this computer	שומר את הדואר שלו במחשב הזה
+	The password it has goes to {server}	הסיסמה השמורה לו נשלחת אל {server}
+	The outgoing server's password it has goes to {server}	סיסמת השרת היוצא השמורה לו נשלחת אל {server}
+	New mail is written from it	דואר חדש נכתב מהכתובת הזו
+	Automatic replies turned on	התשובות האוטומטיות מופעלות
+	Automatic replies turned off	התשובות האוטומטיות מושבתות
+	Reply: {text}	תשובה: {text}
+	Reply to people outside the organization: {text}	תשובה לאנשים מחוץ לארגון: {text}
+	Everyone outside the organization gets one	כל מי שמחוץ לארגון מקבל אותה
+	Only your contacts outside the organization get one	רק אנשי הקשר שלך מחוץ לארגון מקבלים אותה
+	No one outside the organization gets one	אף אחד מחוץ לארגון לא מקבל אותה
+	Action: {action}	פעולה: {action}
+	{rule}; then stop processing more rules	{rule}; ואז להפסיק לעבד כללים נוספים
+	Added to each forward's subject: {words}	נוסף לנושא של כל העברה: {words}
+	Makes {sender} a safe sender: web pictures in their mail load, and their mail stays out of Junk	הופך את {sender} לשולח בטוח: תמונות מהרשת בדואר שלו נטענות, והדואר שלו נשאר מחוץ לדואר הזבל
+	Meeting room link: {link}	קישור לחדר הפגישות: {link}
+	Default meeting room link: {link}	קישור לחדר הפגישות המוגדר כברירת מחדל: {link}
+	Every new meeting with guests gets the default room's link: {link}	כל פגישה חדשה עם אורחים מקבלת את הקישור של החדר המוגדר כברירת מחדל: {link}
+	Online meeting in the invitations: {link}	פגישה מקוונת בהזמנות: {link}
+	Online meeting in the invitations: {room}, {link}	פגישה מקוונת בהזמנות: {room}, {link}
+	New messages, replies and forwards from {account} ask for a read receipt	הודעות חדשות, תשובות והעברות מ-{account} מבקשות אישור קריאה
+	Photos you attach are sent with where they were taken	תמונות שאתה מצרף נשלחות עם המקום שבו צולמו
+	Links you open reach their tracking first	קישורים שאתה פותח מגיעים קודם למעקב שלהם
+	Loads a picture from the web: {link}	טוען תמונה מהרשת: {link}
+	Signature on new messages: {name}	חתימה בהודעות חדשות: {name}
+	Signature on replies and forwards: {name}	חתימה בתשובות ובהעברות: {name}
+	Saves {email} on the contact “{name}”: it's then treated as someone you write to	שומר את {email} באיש הקשר „{name}”: מעתה הוא נחשב למישהו שאתה כותב אליו
+	Asks {domain} and the web for its mail server settings, sending {email}	שואל את {domain} ואת הרשת על הגדרות שרת הדואר, ושולח את {email}
+	Replaces the template “{title}”	מחליף את התבנית „{title}”
+	Before: {text}	לפני: {text}
+	After: {text}	אחרי: {text}
+	Contact: “{name}”	איש קשר: „{name}”
+	Contact: “{name}”, {emails}	איש קשר: „{name}”, {emails}
+	Note: “{text}”	פתק: „{text}”
+	Template: “{title}”	תבנית: „{title}”
+	Deleted for good: it can't be undone	נמחק לצמיתות: אי אפשר לבטל זאת
+	Tracking pictures, links that report clicks and hidden text are no longer pointed out	תמונות מעקב, קישורים שמדווחים על לחיצות וטקסט מוסתר כבר לא מצוינים
+	Sender addresses are never shown in the message list, not even a stranger's	כתובות השולחים לעולם לא מוצגות ברשימת ההודעות, גם לא של זרים
+	Mail from outside the organisation is no longer tagged	דואר מחוץ לארגון כבר לא מסומן
+	Mail from {domains} is no longer tagged as from outside the organisation	דואר מ-{domains} כבר לא מסומן כדואר מחוץ לארגון
+	Messages you're writing are no longer saved in Drafts as you write	הודעות שאתה כותב כבר לא נשמרות בטיוטות תוך כדי כתיבה
+	Thrown away with what you wrote in it: it can't be undone	נזרקת יחד עם מה שכתבת בה: לא ניתן לבטל
+	Replaces what you wrote: {text}	מחליף את מה שכתבת: {text}
+	With: {text}	ב: {text}
+	Nothing goes in its place	דבר לא בא במקומו
+	File taken out: {name}	קובץ שהוסר: {name}
+	Not sent: it comes back to be written	לא נשלחת: היא חוזרת לכתיבה
+	Links to {host} in invitations are shown as ways to join the meeting	קישורים אל {host} בהזמנות מוצגים כדרכים להצטרף לפגישה
+	Notes, tasks, events and contacts kept only in MailCraft, held in memory as their accounts are online only: {n}. They're lost if MailCraft closes now: turn off Online only in the account's settings to keep them.	פתקים, משימות, אירועים ואנשי קשר שנשמרים רק ב-MailCraft, בזיכרון בלבד כי החשבונות שלהם מקוונים בלבד: {n}. הם יאבדו אם MailCraft ייסגר עכשיו: כבה את "מקוון בלבד" בהגדרות החשבון כדי לשמור אותם.
+	The whole series, every occurrence	כל הסדרה, כל מופע
+	Quick Step: “{name}”	צעד מהיר: "{name}"
+	Search Folder: “{name}”	תיקיית חיפוש: "{name}"
+	Category: “{name}”	קטגוריה: "{name}"
+	Meeting host: {host}	מארח פגישות: {host}
+	Shared mailbox: {address}	תיבת דואר משותפת: {address}
+	Certificate trusted: {fingerprint}	אישור מהימן: {fingerprint}
+	Messages being written from it go from {address} instead	הודעות שנכתבות ממנה יישלחו במקום זאת מ-{address}
+	Was: {text}	היה: {text}
+	Now: {text}	עכשיו: {text}
+	Sent at once	נשלחת מיד
+	A read receipt is asked for	מתבקש אישור קריאה
+	No read receipt is asked for	לא מתבקש אישור קריאה
+	Mail is deleted for good with nothing asked first	דואר נמחק לצמיתות בלי לשאול קודם
+	Microsoft's sign-in is asked for permission to read and send other people's mail	הכניסה של Microsoft תתבקש להרשות קריאה ושליחה של דואר של אנשים אחרים
+	Goes into your message: {text}	נכנס להודעה שלך: {text}
+	Messages attached: {names}	הודעות מצורפות: {names}
+	Blocks {sender}: mail from it goes to Junk in every account	חוסם את {sender}: הדואר ממנו עובר לדואר הזבל בכל חשבון
+	Events moved to the server's calendar “{name}”: {n}	אירועים שמועברים ליומן “{name}” בשרת: {n}
+	The server may mail its guests an invitation: {who}	ייתכן שהשרת ישלח הזמנה בדואר למוזמנים: {who}
+	Everything in this account now is deleted: its mail, contacts, calendar, notes and tasks, with what was changed since they came in	כל מה שנמצא עכשיו בחשבון הזה נמחק: הדואר, אנשי הקשר, היומן, הפתקים והמשימות, עם מה ששונה מאז שהגיעו
+	Read again from: {path}	נקרא מחדש מתוך: {path}
+	Link: {link}	קישור: {link}
+	Calendar group: “{name}”, {who}	קבוצת יומנים: “{name}”, {who}
+	Run safe commands without asking	הפעלת פקודות בטוחות בלי לשאול
+	Each command is asked about here first, but the safe ones you let run without asking. Off, agents only read.	על כל פקודה נשאלת כאן קודם שאלה, מלבד הבטוחות שהרשית להפעיל בלי לשאול. כשזה כבוי, סוכנים רק קוראים.
+	Reading, searching, moving around, how the window looks, and writing in messages they began. Everything else is always asked about first.	קריאה, חיפוש, מעבר ממקום למקום, מראה החלון וכתיבה בהודעות שהם התחילו. על כל השאר תמיד נשאלת קודם שאלה.
+	Closed, and kept in Drafts	נסגרת ונשמרת בטיוטות
+	On or off, the other way from how it is now	מופעל או כבוי, ההפך מהמצב עכשיו
+	Reminder: {name}	תזכורת: {name}
+	Messages moved back to where they were: {count}	הודעות שמוחזרות למקומן: {count}
+	Flags, categories and read marks put back as they were	דגלים, קטגוריות וסימוני קריאה חוזרים למה שהיו
+	Folder put back: {folder}	תיקייה שמוחזרת למקומה: {folder}
+	Put back in Favorites: {name}	מוחזר למועדפים: {name}
+	The message changed after you were asked. Look it over, then try again.	ההודעה השתנתה לאחר שנשאלת. יש לעבור עליה ולנסות שוב.
+	An AI agent wrote it, and you haven't changed it.	סוכן בינה מלאכותית כתב אותה, ולא שינית בה דבר.
+	Asks the directory of {emails} for the names typed	מחפש את השמות שהוקלדו בספרייה של {emails}
+	Its guests are told by mail: {who}	המוזמנים יעודכנו בדואר: {who}
+	The organizer is told by mail: {who}	המארגן יעודכן בדואר: {who}
+	The messages you chose aren't in the list any more.	ההודעות שבחרת כבר אינן ברשימה.
+	This rule changed after you opened it: open it again	הכלל השתנה לאחר שנפתח: יש לפתוח אותו שוב
+	This occurrence: “{name}”, {when}	המופע הזה: „{name}”, {when}
+	It was to wait until {when}	ההודעה הייתה אמורה להמתין עד {when}
+	Not encrypted any more: there's no certificate or OpenPGP key for {names}	לא מוצפנת עוד: אין תעודה או מפתח OpenPGP עבור {names}
+	Not encrypted any more	לא מוצפנת עוד
+	An AI agent has seen an encrypted message, and this one isn't encrypted	סוכן AI ראה הודעה מוצפנת, וההודעה הזאת אינה מוצפנת
+	This message is about more than one meeting, so it can't be answered or change your calendar.	הודעה זו עוסקת ביותר מפגישה אחת, ולכן אי אפשר להשיב עליה והיא אינה יכולה לשנות את לוח השנה שלך.
+	its key came with mail and isn't confirmed	המפתח שלה הגיע עם דואר ולא אושר
+	Its key's fingerprint is {fingerprint}: confirm it once you've compared it with the one its owner gives you.	טביעת האצבע של המפתח היא {fingerprint}: אשרו אותה אחרי שהשוויתם אותה לזו שבעליו נותן לכם.
+	Confirm key	אישור המפתח
+	Their mail brought another key than the one you confirmed, {fingerprint}: it's used only once you confirm it.	הדואר שלהם הביא מפתח אחר מזה שאישרתם, {fingerprint}: הוא ישמש רק אחרי שתאשרו אותו.
+	Confirm this as {address}'s key	אישור כמפתח של {address}
+	Their mail brought another key than the one you imported, {fingerprint}: it's used only once you confirm it.	הדואר שלהם הביא מפתח אחר מזה שייבאתם, {fingerprint}: הוא ישמש רק אחרי שתאשרו אותו.
+	Checking OpenPGP keys	בודק מפתחות OpenPGP
+	Importing your OpenPGP key	מייבא את מפתח ה-OpenPGP שלך
+	Saved. Make or change another, or close.	נשמר. צרו או שנו חתימה נוספת, או סגרו.
+	Every message	כל הודעה
+	Every message: {action}	כל הודעה: {action}
+	Every message you send: {action}	כל הודעה שאתם שולחים: {action}
+	copy to {folder}	העתק אל {folder}
+	Add to calendar	הוספה ללוח השנה
+	In this calendar already, changed to what the file says: {n}	כבר בלוח הזה, ישתנה לפי הקובץ: {n}
+	In another calendar of this account, moved to this one: {n}	בלוח אחר של החשבון הזה, יועבר ללוח הזה: {n}
+	Also in {calendar}, where they stay: {n}	גם ב-{calendar}, ונשאר שם: {n}
+	Tasks in it, added to the account's: {n}	משימות בקובץ, יתווספו למשימות החשבון: {n}
+	Changed where they were, as they couldn't be moved: {n}	שונו במקומם, כי לא ניתן להעבירם: {n}
+	Choose calendars	בחירת לוחות שנה
+	Choose calendars…	בחירת לוחות שנה…
+	Calendars shown	לוחות שנה מוצגים
+	The calendars ticked are listed in Calendar. The others stay as they are on the server, and aren't shown.	לוחות השנה המסומנים מופיעים בלוח השנה. האחרים נשארים כפי שהם בשרת ואינם מוצגים.
+	Left as they are, as the calendar has a later version: {n}	נשארו כפי שהם, כי בלוח יש גרסה מאוחרת יותר: {n}
+	Ask where an opened calendar file goes	לשאול לאן הולך קובץ לוח שנה שנפתח
+	Off, its events go to the default calendar of the account you're in.	כשכבוי, האירועים הולכים ללוח ברירת המחדל של החשבון שבו אתם נמצאים.
+	As many months as fit	כמה חודשים שנכנסים
+	The meeting changed before your answer could be given: answer its latest invitation	הפגישה השתנתה לפני שהתשובה שלך נמסרה: יש להשיב להזמנה האחרונה שלה
+	Rename account…	שנה שם חשבון…
+	Rename account	שינוי שם חשבון
+	The folder pane shows {email} by this name. Left empty, it shows the address.	חלונית התיקיות מציגה את {email} בשם זה. אם הוא ריק, מוצגת הכתובת.
+	Account name	שם החשבון
+	Rename…	שנה שם…
+	The folder pane shows its address.	חלונית התיקיות מציגה את הכתובת שלו.
+	The folder pane shows it as {name}.	חלונית התיקיות מציגה אותו בשם {name}.
+	Help from your mail service	עזרה משירות הדואר שלך
+	Your settings were damaged and have been reset. The damaged file is kept as {file}	ההגדרות שלך היו פגומות ואופסו. הקובץ הפגום נשמר בשם {file}
+	Your settings couldn't be read, so the defaults are used and changes to them won't be saved: {error}	לא ניתן היה לקרוא את ההגדרות שלך, ולכן נעשה שימוש בברירות המחדל ושינויים בהן לא יישמרו: {error}
+	Changes to your settings can't be saved: {error}	לא ניתן לשמור שינויים בהגדרות שלך: {error}
+	MailCraft's Flatpak can't open {file} where it is. Use Attach file in a message instead.	גרסת ה-Flatpak של MailCraft לא יכולה לפתוח את {file} במקומו. אפשר להשתמש במקום זאת ב"צירוף קובץ" בהודעה.
+	{file} is larger than {n} MB, the most that can be opened here	{file} גדול מ-{n} מ"ב, הגודל המרבי שאפשר לפתוח כאן
+	Close a message's window when replying or forwarding from it	סגירת חלון ההודעה בעת מענה או העברה מתוכו
+	In the folder pane	בחלונית התיקיות
+	Show the number of unread messages	הצגת מספר ההודעות שלא נקראו
+	Show the number of all messages	הצגת מספר כל ההודעות
+	What the folder pane counts	מה חלונית התיקיות סופרת
+	Looking through the Inbox…	מתבצע חיפוש בתיבת הדואר הנכנס…
+	Your browser opens to sign in as {email}.	הדפדפן ייפתח כדי להתחבר בתור {email}.
+	Copy to new event	העתקה לאירוע חדש
+	Add a directory	הוספת ספרייה
+	Add directory…	הוספת ספרייה…
+	An LDAP directory, asked as you search	ספריית LDAP שנשאלת בזמן החיפוש
+	Asks the directory {name} at {server} for the names typed	מחפש את השמות שהוקלדו בספרייה {name} בשרת {server}
+	Change a directory	שינוי ספרייה
+	Check a directory	בדיקת ספרייה
+	Directories	ספריות
+	Directory server: {server}	שרת הספרייה: {server}
+	Directory settings	הגדרות הספרייה
+	Directory: {name}	ספרייה: {name}
+	LDAP directories, such as your organisation's, where people are looked up as you address mail	ספריות LDAP, כמו זו של הארגון שלך, שבהן מחפשים אנשים בעת הקלדת נמענים
+	People in it are found as you address mail, beside your contacts. MailCraft only reads it.	אנשים בספרייה נמצאים בעת הקלדת נמענים, לצד אנשי הקשר שלך. MailCraft רק קורא אותה.
+	Remove a directory	הסרת ספרייה
+	Remove directory?	להסיר את הספרייה?
+	People in “{name}” are no longer found from MailCraft. Nothing changes in the directory itself.	אנשים ב-”{name}” לא יימצאו עוד ב-MailCraft. דבר אינו משתנה בספרייה עצמה.
+	Search base (optional)	בסיס החיפוש (אופציונלי)
+	Search base: {base}	בסיס החיפוש: {base}
+	Left empty: where the server says people are	אם ריק: היכן שהשרת אומר שהאנשים נמצאים
+	Directory server (LDAP)	שרת הספרייה (LDAP)
+	Without encryption, others on the network can see whom you look up and change what the directory answers.	ללא הצפנה, אחרים ברשת יכולים לראות את מי חיפשת ולשנות את תשובות הספרייה.
+	The directory answered, and people were found in it.	הספרייה השיבה, ונמצאו בה אנשים.
+	The directory answered, but no one with an email address was found in it.	הספרייה השיבה, אך לא נמצא בה איש עם כתובת דוא״ל.
+	Searching the directory…	מחפש בספרייה…
+	Type a name to search the directory.	הקלד שם כדי לחפש בספרייה.
+	Test	בדיקה
+	Shows the agent your directories: their servers, and whom each is signed in to as	מציג לסוכן את הספריות שלך: השרתים שלהן ובאיזה שם מתחברים לכל אחת
+	Removes the directory, and forgets its password	מסיר את הספרייה ושוכח את הסיסמה שלה
+	not encrypted	לא מוצפן
+	not searched: your organisation requires encryption	לא מחפשים בה: הארגון שלך דורש הצפנה
+	The directory doesn't say where its people are: fill in the search base	הספרייה אינה מציינת היכן האנשים שבה: מלא את בסיס החיפוש
+	give the server's name alone, such as ldap.example.org	ציין רק את שם השרת, למשל ldap.example.org
+	type the directory's password	הקלד את סיסמת הספרייה
+	Type the user name the directory asks for	הקלד את שם המשתמש שהספרייה מבקשת
+	Give a port from 1 to 65535	ציין יציאה בין 1 ל-65535
+	your organisation requires encrypted connections: choose SSL/TLS or STARTTLS	הארגון שלך דורש חיבורים מוצפנים: בחר SSL/TLS או STARTTLS
+	there are ten directories already, the most there can be: remove one first	כבר יש עשר ספריות, המספר המרבי: הסר אחת תחילה
+	its password isn't kept on this computer: type it again in File › Options › Mail	הסיסמה שלה אינה שמורה במחשב הזה: הקלד אותה שוב בקובץ › אפשרויות › דואר
+	A new password goes to {server}	סיסמה חדשה נשלחת אל {server}
+	the user name is too long for its password to be kept	שם המשתמש ארוך מכדי לשמור את הסיסמה שלו
+	Remove directory…	הסר ספרייה…
+	Port	יציאה
+	Add feed	הוספת עדכון
+	News feeds	עדכוני חדשות
+	Open web page	פתיחת דף האינטרנט
+	Refresh feeds	רענון העדכונים
+	Remove feed	הסרת העדכון
+	Rename feed	שינוי שם העדכון
+	Add feed…	הוספת עדכון…
+	Remove all feeds…	הסרת כל העדכונים…
+	Remove all feeds?	להסיר את כל העדכונים?
+	Remove feed…	הסרת העדכון…
+	Remove feed?	להסיר את העדכון?
+	Rename feed…	שינוי שם העדכון…
+	Open website	פתיחת האתר
+	Copy feed address	העתקת כתובת העדכון
+	The last refresh failed: {error}	הרענון האחרון נכשל: {error}
+	Reading the feed…	קורא את העדכון…
+	New items come into a folder of their own, kept on this computer. The feed is read again every hour, or less often if it asks for that.	פריטים חדשים מגיעים לתיקייה משלהם, השמורה במחשב זה. העדכון נקרא שוב בכל שעה, או לעיתים רחוקות יותר אם הוא מבקש זאת.
+	“{name}” and its items will be removed from MailCraft. This can't be undone.	„{name}” והפריטים שלו יוסרו מ-MailCraft. לא ניתן לבטל פעולה זו.
+	Every feed and its items will be removed from MailCraft. This can't be undone.	כל העדכונים והפריטים שלהם יוסרו מ-MailCraft. לא ניתן לבטל פעולה זו.
+	News feed…	עדכון חדשות…
+	News feed	עדכון חדשות
+	You follow no feed.	אינך עוקב אחר אף עדכון.
+	Feeds you follow: {n}	עדכונים במעקב: {n}
+	you follow that feed already	העדכון הזה כבר במעקב
+	the feed is damaged: it can't be read	העדכון פגום ולא ניתן לקרוא אותו
+	the feed is damaged: only the items before that were read	העדכון פגום: נקראו רק הפריטים שלפני הפגם
+	there's no feed at that address	אין עדכון בכתובת הזאת
+	the feed's server is busy: MailCraft tries again later	שרת העדכון עמוס: MailCraft ינסה שוב מאוחר יותר
+	RSS feeds	עדכוני RSS
+	Follow the RSS and Atom feeds of websites: each new article comes into a folder beside your mail, under RSS feeds.	עקבו אחר עדכוני RSS ו-Atom של אתרים: כל כתבה חדשה מגיעה לתיקייה לצד הדואר, תחת עדכוני RSS.
+	Feed name	שם העדכון
+	Search filter (optional)	מסנן חיפוש (אופציונלי)
+	Only the people it fits are found	נמצאים רק אנשים שמתאימים לו
+	Sign-in	כניסה
+	Signed in with Kerberos, or NTLM where there's none: your password itself is never sent.	הכניסה נעשית באמצעות Kerberos, או NTLM כשהוא אינו זמין: הסיסמה עצמה לעולם אינה נשלחת.
+	User name and password	שם משתמש וסיסמה
+	Windows account	חשבון Windows
+	Enter the password for {file}.	הקלד את הסיסמה של {file}.
+	File password	סיסמת הקובץ
+	Other servers	שרתים נוספים
+	The directory is kept on these too. MailCraft asks only those you tick, and signs in to them as it does here.	הספרייה נמצאת גם בשרתים האלה. MailCraft פונה רק לאלה שתסמן, ונכנס אליהם כמו כאן.
+	part of it is on other servers, not searched	חלק ממנה נמצא בשרתים אחרים, שאין בהם חיפוש
+	not searched until you sign in	אין בה חיפוש עד שתיכנס
+	searched	יש בה חיפוש
+	Sign out	יציאה מהחשבון
+	Sign in…	כניסה…
+	The directory has more people for this.	יש בספרייה עוד אנשים לחיפוש הזה.
+	The directory has more people than can be shown: type more of the name.	יש בספרייה יותר אנשים משאפשר להציג: הקלד עוד מהשם.
+	Search filter: {filter}	מסנן חיפוש: {filter}
+	Other servers it asks and signs in to: {servers}	שרתים נוספים שהיא פונה ונכנסת אליהם: {servers}
+	Reads the certificate and its key in {file}, to sign in to a directory with	קורא את האישור ואת המפתח שלו מתוך {file}, כדי להיכנס איתו לספרייה
+	Certificate: {name}	אישור: {name}
+	No certificate for signing in was found on this computer.	לא נמצא במחשב הזה אישור לכניסה.
+	Install the one your organisation or certificate authority gave you, or choose its file.	התקן את האישור שקיבלת מהארגון או מרשות האישורים, או בחר את הקובץ שלו.
+	Choose a certificate to sign in with	בחירת אישור לכניסה
+	choose the certificate the directory is signed in to with	בחר את האישור שנכנסים איתו לספרייה
+	a certificate signs in only over an encrypted connection: choose SSL/TLS or STARTTLS	אפשר להיכנס עם אישור רק בחיבור מוצפן: בחר SSL/TLS או STARTTLS
+	type the user name of your Windows account	הקלד את שם המשתמש של חשבון Windows שלך
+	that certificate isn't one for signing in to servers	האישור הזה אינו מיועד לכניסה לשרתים
+	the search filter is too long	מסנן החיפוש ארוך מדי
+	the search filter has too many brackets inside one another	במסנן החיפוש יש יותר מדי סוגריים זה בתוך זה
+	the search filter's brackets don't match	הסוגריים במסנן החיפוש אינם תואמים
+	the search filter can't be read: each part of it is like (department=Sales)	לא ניתן לקרוא את מסנן החיפוש: כל חלק בו נראה כמו (department=Sales)
+	The directory has no one there: it names another server to ask. Allow that one in the directory's settings, or give it as the server	אין שם אף אחד בספרייה: היא מפנה לשרת אחר. אפשר אותו בהגדרות הספרייה, או ציין אותו כשרת
+	The certificate {name} is shown to {server}	האישור {name} מוצג אל {server}
+	Signs out of the directory, and forgets its password	יוצא מהחשבון בספרייה ושוכח את הסיסמה שלה
+	its certificate's key isn't kept on this computer: choose it again in File › Options › Mail	המפתח של האישור אינו שמור במחשב הזה: בחר את האישור שוב בקובץ › אפשרויות › דואר
+	Address of a feed or a website	כתובת של עדכון או של אתר
+	Choose a feed	בחירת עדכון
+	Choose a feed…	בחירת עדכון…
+	Download file	הורדת הקובץ
+	Downloaded {name}	{name} הורד
+	Downloading… {done}	מוריד… {done}
+	Downloading… {done} of {total}	מוריד… {done} מתוך {total}
+	Export feeds	ייצוא עדכונים
+	Export feeds…	ייצוא עדכונים…
+	Feeds added: {n}	עדכונים שנוספו: {n}
+	Feeds saved in {file}: {n}	עדכונים נשמרו ב-{file}: {n}
+	Follow	מעקב
+	Followed already: {n}	כבר במעקב: {n}
+	Group	קבוצה
+	Import feeds	ייבוא עדכונים
+	Import feeds…	ייבוא עדכונים…
+	Items of {feed}	פריטים של {feed}
+	Its feeds stay: they move out of it.	העדכונים שבה נשארים: הם עוברים אל מחוץ לקבוצה.
+	Left out: {n}	הושמטו: {n}
+	Move to group…	העברה לקבוצה…
+	New group…	קבוצה חדשה…
+	Remove group…	הסרת הקבוצה…
+	Remove the group “{name}”?	להסיר את הקבוצה ”{name}“?
+	Rename group…	שינוי שם הקבוצה…
+	Run it now on the items already here	הפעל אותו עכשיו על הפריטים שכבר כאן
+	Save the list of your feeds in a file (OPML), to keep it or to follow them in another reader.	שמירת רשימת העדכונים שלך בקובץ (OPML), כדי לשמור אותה או כדי לעקוב אחריהם בקורא אחר.
+	Sign in to a feed	כניסה לעדכון
+	Stop download	עצירת ההורדה
+	The feeds you follow in another reader, from the file it exports (OPML).	העדכונים שבמעקב שלך בקורא אחר, מהקובץ שהוא מייצא (OPML).
+	This feed's address isn't encrypted (http): anyone on the way can read your password.	הכתובת של העדכון הזה אינה מוצפנת (http): כל אחד בדרך יכול לקרוא את הסיסמה שלך.
+	This feed's server asks for a user name and a password.	שרת העדכון הזה מבקש שם משתמש וסיסמה.
+	This website has several feeds: choose the one to follow.	לאתר הזה יש כמה עדכונים: יש לבחור אחרי איזה מהם לעקוב.
+	{site} asks for a user name and a password. They're sent to that server alone.	{site} מבקש שם משתמש וסיסמה. הם נשלחים לשרת הזה בלבד.
+	{site} has several feeds. Which one do you want to follow?	ל-{site} יש כמה עדכונים. אחרי איזה מהם לעקוב?
+	New group	קבוצה חדשה
+	Rename group	שינוי שם הקבוצה
+	that address gives a web page that names no feed: look on it for a link called RSS, Atom or feed	הכתובת הזאת מובילה לדף אינטרנט שאינו מציין עדכון: כדאי לחפש בו קישור בשם RSS,‏ Atom או feed
+	that address doesn't give a feed	הכתובת הזאת אינה מספקת עדכון
+	the feed's server wants a sign-in of a kind MailCraft doesn't have	שרת העדכון דורש סוג כניסה שאין ב-MailCraft
+	the feed's address gives a web page now	כתובת העדכון מובילה כעת לדף אינטרנט
+	the feed's server doesn't let MailCraft read it	שרת העדכון אינו מאפשר ל-MailCraft לקרוא אותו
+	the feed couldn't be read	לא ניתן היה לקרוא את העדכון
+	that file isn't a list of feeds (OPML)	הקובץ הזה אינו רשימת עדכונים (OPML)
+	that file lists no feeds	אין עדכונים בקובץ הזה
+	the file isn't there any more	הקובץ כבר לא נמצא שם
+	the file's server wants a sign-in	שרת הקובץ דורש כניסה
+	that can't be a user name for a feed: it's empty, too long, or has a colon in it	זה לא יכול להיות שם משתמש לעדכון: הוא ריק, ארוך מדי או מכיל נקודתיים
+	a password is needed	נדרשת סיסמה
+	choose which of the site's feeds it is first	יש לבחור תחילה איזה מהעדכונים של האתר זה
+	a file is being downloaded there already	קובץ כבר יורד לשם
+	a group can't be moved into itself	אי אפשר להעביר קבוצה לתוך עצמה
+	the feed's server didn't take the user name and password	שרת העדכון לא קיבל את שם המשתמש והסיסמה
+	you follow the feeds of that site already	כבר יש מעקב אחר העדכונים של האתר הזה
+	groups can't go any deeper	אי אפשר לקנן קבוצות עמוק יותר
+	no more groups can be made	אי אפשר ליצור עוד קבוצות
+	no more feeds can be followed	אי אפשר לעקוב אחרי עוד עדכונים
+	too many files are being downloaded: wait for one, or stop it	יותר מדי קבצים בהורדה: כדאי להמתין לאחד מהם או לעצור אותו
+	the feed's address leads to another server that wants a sign-in: follow the feed by its address there	כתובת העדכון מובילה לשרת אחר שדורש כניסה: יש לעקוב אחר העדכון לפי הכתובת שלו בשרת ההוא
+	news feeds' items can only be marked read, flagged, pinned, categorized or deleted, and no mail goes among them	פריטים של עדכונים אפשר רק לסמן כנקראו, לסמן בדגל, להצמיד, לשייך לקטגוריה או למחוק, ודואר אינו מועבר אליהם
+	Is from the feed	מהעדכון
+	is from the feed “{feed}”	מהעדכון „{feed}”
+	A feed you no longer follow	עדכון שכבר אין מעקב אחריו
+	An address made for you alone, as a paid podcast's, is in it too.	גם כתובת שנוצרה רק עבורך, כמו זו של פודקאסט בתשלום, נמצאת בו.
+	Its sign-in from the browser goes to {server}	הכניסה שלו מהדפדפן נשלחת אל {server}
+	Ran, you allowed it	בוצע, באישורך
+	Ran without asking you	בוצע בלי לשאול אותך
+	Kept for 30 days on this computer, without the text they wrote or read	נשמר 30 יום במחשב הזה, בלי הטקסט שכתבו או קראו
+	Since MailCraft started, {when}	מאז ש-MailCraft הופעל, {when}
+	{when}, with MailCraft closed	{when}, כש-MailCraft סגור
+	Your organisation set this account up for you.	הארגון שלך הגדיר עבורך את החשבון הזה.
+	Move to another heading	העברה לכותרת אחרת
+	Redo (Ctrl+Y)	בצע שוב (Ctrl+Y)
+	Ctrl+Z	Ctrl+Z
+	Ctrl+Y	Ctrl+Y
+	On {date}, {name} wrote:	בתאריך {date}, מאת {name}:
+	One line above the original in replies	שורה אחת מעל ההודעה המקורית בתשובות
+	Replies say when the message was sent and who wrote it, in place of From, Sent, To and Subject.	התשובות מציינות מתי ההודעה נשלחה ומי כתב אותה, במקום מאת, נשלח, אל ונושא.
+	Mark the original in replies	סימון ההודעה המקורית בתשובות
+	The original has a line at its left. Press Enter in it to write between its paragraphs.	להודעה המקורית יש קו משמאל. יש להקיש Enter בתוכה כדי לכתוב בין הפסקאות.
+	Turn off reminders	כיבוי תזכורות
+	Turn on reminders	הפעלת תזכורות
+	Send a copy of every message to me	שליחת עותק של כל הודעה אליי
+	Each message you send also goes to the address it's from, in Bcc	כל הודעה שנשלחת מגיעה גם לכתובת שממנה נשלחה, בעותק מוסתר
+	Keep replies with the message they answer	שמירת תשובות עם ההודעה שעליה הן עונות
+	A reply to a message in one of your folders goes in that folder, not in Sent Items. Replies to mail in the Inbox stay in Sent Items.	תשובה להודעה באחת התיקיות שלך נשמרת באותה תיקייה ולא בפריטים שנשלחו. תשובות לדואר נכנס נשארות בפריטים שנשלחו.
+	Save draft as PDF	שמור טיוטה כ-PDF
+	Hide empty calendars and contacts on this computer	הסתרת לוחות שנה ואנשי קשר ריקים במחשב זה
+	An account whose server keeps no calendar or contacts lists its own once something is in them, or if no account keeps them on a server.	חשבון שהשרת שלו לא שומר לוח שנה או אנשי קשר מציג את שלו כשיש בהם משהו, או אם אף חשבון לא שומר אותם בשרת.
+	Add an address book…	הוספת פנקס כתובות…
+	Copy to another account…	העתק לחשבון אחר…
+	Copy folder to another account	העתק תיקייה לחשבון אחר
+	Stop copying a folder	עצור העתקת תיקייה
+	Copy “{folder}” to	העתק את „{folder}” אל
+	Copying {folder} to {account}	מעתיק את {folder} אל {account}
+	Microsoft 365 shows mail copied there as drafts, in Outlook too.	Microsoft 365 מציג דואר שהועתק אליו כטיוטות, גם ב-Outlook.
+	The folders in it are copied too, and stay here. Messages already there aren't copied twice.	גם התיקיות שבתוכה מועתקות, והכול נשאר כאן. הודעות שכבר נמצאות שם אינן מועתקות פעמיים.
+	Calendar, People, Tasks or Notes in a window	לוח שנה, אנשים, משימות או הערות בחלון
+	“{agent}”, an AI agent, wants to: {command}	סוכן הבינה המלאכותית “{agent}” רוצה: {command}
+	Microsoft didn't give MailCraft access. If its page said Need admin approval, your organisation's administrator has to approve MailCraft first.	Microsoft לא נתנה ל-MailCraft גישה. אם נכתב בדף שלה שנדרש אישור של מנהל מערכת, מנהל המערכת של הארגון צריך לאשר תחילה את MailCraft.
+	Sign-in needed	נדרשת כניסה
+	{email}: the directory can't be searched: {error}	{email}: אי אפשר לחפש בספרייה: {error}
+	1 task	משימה אחת
+	1 note	פתק אחד
+	Saved 1 attachment in {folder}	נשמר קובץ מצורף אחד ב-{folder}
+	Kept for 1 day	נשמר למשך יום אחד
+	Kept for 1 day, or until deleted from Deleted Items	נשמר למשך יום אחד, או עד שנמחק מ'פריטים שנמחקו'
+	1 item in 1 folder	פריט אחד בתיקייה אחת
+	{items} items in 1 folder	{items} פריטים בתיקייה אחת
+	1 item in {folders} folders	פריט אחד ב־{folders} תיקיות
+	1 message in 1 folder ({time})	הודעה אחת בתיקייה אחת ({time})
+	{messages} messages in 1 folder ({time})	{messages} הודעות בתיקייה אחת ({time})
+	1 message in {folders} folders ({time})	הודעה אחת ב־{folders} תיקיות ({time})
+	1 message couldn't be read	לא ניתן היה לקרוא הודעה אחת
+	1 message couldn't be put back together	לא ניתן היה להרכיב מחדש הודעה אחת
+	1 message couldn't be saved	לא ניתן היה לשמור הודעה אחת
+	1 folder's list couldn't be saved (its mail is kept, unlisted)	לא ניתן היה לשמור את הרשימה של תיקייה אחת (הדואר שלה נשמר, בלי רשימה)
+	1 attachment couldn't be read	לא ניתן היה לקרוא קובץ מצורף אחד
+	1 attachment was too big to bring in	קובץ מצורף אחד היה גדול מכדי לייבא אותו
+	1 attachment was only a link to a file elsewhere	קובץ מצורף אחד היה רק קישור לקובץ במקום אחר
+	1 attached message couldn't be read	לא ניתן היה לקרוא הודעה מצורפת אחת
+	1 attached message lost some of its files	הודעה מצורפת אחת איבדה חלק מהקבצים שלה
+	1 message was attached too deep inside others	הודעה אחת הייתה מצורפת עמוק מדי בתוך הודעות אחרות
+	1 recipient had no address	לנמען אחד לא הייתה כתובת
+	1 message text couldn't be converted	לא ניתן היה להמיר את הטקסט של הודעה אחת
+	1 message text was in a character set MailCraft can't read	הטקסט של הודעה אחת היה בקידוד ש־MailCraft לא יודע לקרוא
+	1 folder couldn't be read	לא ניתן היה לקרוא תיקייה אחת
+	1 folder was nested too deep	תיקייה אחת הייתה מקוננת עמוק מדי
+	1 folder of a kind MailCraft has no place for	תיקייה אחת מסוג שאין לו מקום ב־MailCraft
+	1 item in such a folder	פריט אחד בתיקייה כזאת
+	1 contact, calendar item, task or note couldn't be read	לא ניתן היה לקרוא איש קשר, פריט לוח שנה, משימה או פתק אחד
+	1 item couldn't be used (such as an empty note)	לא ניתן היה להשתמש בפריט אחד (כמו פתק ריק)
+	1 item for another reason	פריט אחד מסיבה אחרת
+	Every minute	כל דקה
+	Every day, old mail is archived by each folder's settings.	כל יום, דואר ישן עובר לארכיון לפי ההגדרות של כל תיקייה.
+	Still reading 1 message…	עדיין קוראים הודעה אחת…
+	1 message so far	הודעה אחת עד כה
+	1 second after it's shown	שנייה אחת אחרי שהיא מוצגת
+	Mail is deleted from the POP server 1 day after it's downloaded	הדואר נמחק משרת ה-POP יום אחד לאחר שהוא מורד
+	Files and links come from the mail on this computer: 1 of these messages isn't downloaded.	הקבצים המצורפים והקישורים לקוחים מהדואר שבמחשב הזה: אחת מההודעות האלה לא הורדה.
+	Group of 1 person	קבוצה של אדם אחד
+	… and 1 more character	… ועוד תו אחד
+	{done} of 1 subtask done	{done} מתוך תת־משימה אחת הושלמה
+	1 unread	הודעה אחת שלא נקראה
+	1 overdue	1 באיחור
+	Rules imported: {n} (1 turned off, as its account isn't on this computer)	יובאו כללים: {n}; אחד כבוי, כי החשבון שלו אינו במחשב הזה
+	Categories imported: {n} new, {changed} changed, 1 left out (its keyword is another category's here)	קטגוריות יובאו. חדשות: {n}, שונו: {changed}, הושמטו: 1 (מילת המפתח שלה שייכת כאן לקטגוריה אחרת)

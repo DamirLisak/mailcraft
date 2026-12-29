@@ -354,15 +354,20 @@ impl Measure<'_> {
         for b in blocks {
             let f = match b {
                 Block::Text(lines) => self.text(lines)?,
-                Block::Table(t) => match t.width {
-                    Some(Width::Px(px)) => Fit { min: px as f32, max: px as f32 },
-                    Some(Width::Percent(_)) => return None,
-                    None if depth < MAX_NESTED => self.inside(t, depth + 1).whole?,
-                    None => {
-                        self.cut = true;
-                        return None;
-                    }
-                },
+                Block::Table(t) => {
+                    let own = match t.width {
+                        Some(Width::Px(px)) => Fit { min: px as f32, max: px as f32 },
+                        Some(Width::Percent(_)) => return None,
+                        None if depth < MAX_NESTED => self.inside(t, depth + 1).whole?,
+                        None => {
+                            self.cut = true;
+                            return None;
+                        }
+                    };
+                    // With the room it keeps beside it (#445).
+                    let beside = f32::from(t.beside[0]) + f32::from(t.beside[1]);
+                    Fit { min: own.min + beside, max: own.max + beside }
+                }
             };
             fit.min = fit.min.max(f.min);
             fit.max = fit.max.max(f.max);
@@ -376,9 +381,11 @@ impl Measure<'_> {
     fn cell(&mut self, c: &Cell, padding: f32, depth: usize) -> Option<Fit> {
         let pad = c.padding.map_or([padding; 4], |p| p.map(f32::from));
         let inner = self.blocks(&c.blocks, depth)?;
-        let fit = Fit { min: inner.min + pad[1] + pad[3], max: inner.max + pad[1] + pad[3] };
+        // With the room it keeps beside it, outside its line (#445).
+        let beside = f32::from(c.beside[0]) + f32::from(c.beside[1]);
+        let fit = Fit { min: inner.min + pad[1] + pad[3] + beside, max: inner.max + pad[1] + pad[3] + beside };
         match c.width {
-            Some(Width::Px(px)) => Some(Fit { min: fit.min, max: fit.min.max(px as f32) }),
+            Some(Width::Px(px)) => Some(Fit { min: fit.min, max: fit.min.max(px as f32 + beside) }),
             Some(Width::Percent(_)) => None,
             None => Some(fit),
         }
@@ -392,10 +399,13 @@ impl Measure<'_> {
         let mut columns: Vec<Option<Fit>> = Vec::new();
         let mut seen: Vec<bool> = Vec::new();
         let mut rows_fit = Some(Fit::default());
-        for row in &t.rows {
-            let mut col = 0usize;
+        let spanning = mime::layout::spans_rows(&t.rows);
+        // Cells over several columns, in a table whose cells span rows too: from where, how many
+        // and what they hold.
+        let mut over: Vec<(usize, usize, Option<Fit>)> = Vec::new();
+        for (row, places) in t.rows.iter().zip(mime::layout::places(&t.rows)) {
             let mut row_fit = Some(Fit { min: spacing * (row.len() + 1) as f32, max: spacing * (row.len() + 1) as f32 });
-            for c in row {
+            for (c, col) in row.iter().zip(places) {
                 let span = usize::from(c.span.max(1));
                 let fit = self.cell(c, padding, depth);
                 row_fit = row_fit.zip(fit).map(|(r, f)| Fit { min: r.min + f.min, max: r.max + f.max });
@@ -410,11 +420,13 @@ impl Measure<'_> {
                     if let Some(s) = seen.get_mut(col) {
                         *s = true;
                     }
+                } else if spanning && col.saturating_add(span) <= MAX_COLUMNS {
+                    over.push((col, span, fit));
                 }
-                col = col.saturating_add(span);
             }
             rows_fit = rows_fit.zip(row_fit).map(|(a, r)| Fit { min: a.min.max(r.min), max: a.max.max(r.max) });
         }
+        super::spans::share(&mut columns, &mut seen, &over, spacing);
         // A column only spanned has nothing of its own to measure.
         for (c, s) in columns.iter_mut().zip(&seen) {
             if !s {

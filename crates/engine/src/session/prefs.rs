@@ -6,11 +6,14 @@ use super::*;
 mod columns;
 mod ignored;
 mod look;
+mod offline;
 
 pub use columns::{COLUMN_WIDTH, ListColumn, ListColumns};
 pub use ignored::IgnoredIds;
 pub use look::{ACCENTS, NORMAL_TEXT, TEXT_SIZE_RANGE, TEXT_SIZES, accent_code, accent_rgb, text_size_step};
 use look::{checked_text_size, is_normal_text, normal_text};
+use offline::{checked_offline, checked_offline_mb};
+pub use offline::{offline_count, offline_mb};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -171,6 +174,10 @@ pub struct Prefs {
     /// #203: a shared mailbox, where unread mail is what nobody has dealt with yet).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unread_folders: Vec<FolderRef>,
+    /// Folders the folder pane counts the other way than their kind is counted: all their mail
+    /// where it's the unread, or the unread in Drafts (issue #527, Outlook's folder properties).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recounted_folders: Vec<FolderRef>,
     pub notes_order: NotesOrder,
     /// How tasks are listed, and whether the list leaves out those done (Active tasks).
     pub tasks_order: pim::TasksOrder,
@@ -184,8 +191,21 @@ pub struct Prefs {
     /// The CalDAV task list the Tasks list shows alone (issue #201); `None`: every task.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tasks_list: Option<String>,
+    /// The categories servers had in their own lists (lower-case names, issue #568), put in
+    /// `categories` once: one deleted here stays so.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub categories_brought: BTreeSet<String>,
     /// Calendars left out of the calendar (`account/calendar id`), as Outlook's unticked ones.
     pub hidden_calendars: BTreeSet<String>,
+    /// Calendars left out of the calendar's side pane as well (issue #496), named as those.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub unlisted_calendars: BTreeSet<String>,
+    /// An account's calendar and address book on this computer aren't listed while they're empty
+    /// and another account keeps its own on a server (issue #496).
+    pub hide_empty_local: bool,
+    /// Calendars whose events don't remind here (issue #567), named as those.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub silent_calendars: BTreeSet<String>,
     /// Day and week show each calendar in a column of its own (Outlook's side-by-side view)
     /// rather than all of them together.
     pub calendars_side_by_side: bool,
@@ -195,6 +215,9 @@ pub struct Prefs {
     pub schedule_work_hours: bool,
     /// Months shown one under another in the calendar's side pane (1 to 6).
     pub calendar_months: u8,
+    /// While [`Prefs::calendar_months`] is 1: more of them where there's room over the calendars
+    /// (issue #496; off once one month is asked for).
+    pub months_fit: bool,
     /// ISO week numbers beside the calendar's weeks.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub calendar_week_numbers: bool,
@@ -232,8 +255,15 @@ pub struct Prefs {
     /// The newest messages of each folder kept on this computer (0: all of them), as Outlook's
     /// "Mail to keep offline".
     pub keep_messages: u32,
-    /// Of those, the newest downloaded in full ahead of reading (the rest when opened).
+    /// Of those, the newest downloaded in full ahead of reading (the rest when opened);
+    /// [`OFFLINE_ALL`](mailcraft_model::OFFLINE_ALL): every one, mail with files too, a thousand
+    /// at a time till all are here. Given as `"all"` too.
+    #[serde(deserialize_with = "checked_offline")]
     pub keep_offline: u32,
+    /// The largest message downloaded ahead, in MB (0: any size), up to 64; larger ones come
+    /// when opened.
+    #[serde(deserialize_with = "checked_offline_mb")]
+    pub keep_offline_mb: u32,
     /// With `ReadInPane::Shown`: after it's been shown this many seconds (0: at once).
     pub read_after_secs: u32,
     /// Show the first line of text under each message.
@@ -335,10 +365,21 @@ pub struct Prefs {
     /// A signature put in starts with the `-- ` line (RFC 3676's delimiter, which mail programs
     /// find a signature by); off (#354), it goes in as Outlook puts one, without.
     pub signature_line: bool,
+    /// A reply has one line over the original ("On …, Zoe wrote:") in place of From, Sent, To
+    /// and Subject (issue #575).
+    pub reply_one_line: bool,
+    /// A reply's original is quoted: a line at its left, `> ` in plain text (issue #572), as
+    /// Outlook's "Prefix each line of the original message" and Thunderbird's quotes.
+    pub reply_quoted: bool,
     /// A message whose text says something is attached ("see attached") but that has nothing
     /// attached is held before it's sent, to look at (issue #406), as Outlook's attachment
     /// reminder. On at first.
     pub attachment_reminder: bool,
+    /// Every message sent goes to the address it's from too, in Bcc (issue #497).
+    pub bcc_myself: bool,
+    /// A reply is kept in the folder of the message it answers, not in Sent (discussion 565), as
+    /// Outlook's "save the reply in the same folder": not for one in the Inbox.
+    pub replies_in_folder: bool,
     /// The interface's text size in percent (the comment on issue #267): everything in the
     /// window drawn larger or smaller, as a browser zooms; 100 is MailCraft's own.
     #[serde(default = "normal_text", skip_serializing_if = "is_normal_text", deserialize_with = "checked_text_size")]
@@ -377,6 +418,9 @@ pub struct Prefs {
     /// Replies and forwards open in a window of their own too, not in the reading pane (issue
     /// #11: Pop out each time).
     pub reply_window: bool,
+    /// Replying or forwarding from a message's own window closes that window, as Outlook's option
+    /// does (issue #461); off, it stays, to read while answering.
+    pub reply_closes_window: bool,
     /// What Ctrl+Enter does in a message being written.
     pub ctrl_enter: CtrlEnter,
     /// Seconds a message sent waits in the Outbox, to be undone (issue #135); 0: none.
@@ -412,12 +456,12 @@ pub struct Prefs {
     /// Agents may ask to run commands, each asked about in the window first. Off, they only
     /// read: the first step the issue asks for.
     pub agents_run: bool,
-    /// The commands agents may run without the window asking first (Always allow), by id.
+    /// The commands agents may run without the window asking first (Always allow), by id: one
+    /// not marked safe ([`crate::AgentRule`]), kept from before that was so, counts for nothing.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub agents_always: Vec<String>,
-    /// Agents run every command without the window asking first, but those still asked about
-    /// ([`crate::CommandSpec::asks`]: sending to other people, accounts and security, the web,
-    /// files, deleting for good), unless always allowed one by one.
+    /// Agents run every command marked safe ([`crate::AgentRule`]) without the window asking
+    /// first; every other is asked about, always.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub agents_always_all: bool,
     /// The accounts kept from agents, by id: what agents read leaves them out.
@@ -493,6 +537,9 @@ pub struct Prefs {
     /// The Reminders window comes up over other apps' windows, without taking the keyboard
     /// (issue #299: drawn in MailCraft's window, it was behind the app being worked in).
     pub reminders_on_top: bool,
+    /// A calendar file opened asks which calendar its events go to, when there's more than one
+    /// (issue #506; off: the default one of the account on screen).
+    pub ask_calendar_file: bool,
     /// Compact data files as MailCraft closes, when one has room to give back and that takes
     /// no longer than closing waits for (File › Options › Data files; off unless chosen: it's
     /// done when MailCraft is left alone, or by hand, either way).
@@ -558,6 +605,13 @@ pub struct Prefs {
     /// meeting to all meetings").
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub meeting_for_all: bool,
+    /// The user's LDAP directories (issue #536). Their passwords are the network layer's to keep.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ldap_directories: Vec<mailcraft_model::LdapDirectory>,
+    /// The organisation's directories the user signed in to, each as it was then: whose sign-in
+    /// it is, and where its password was given for.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ldap_signed_in: Vec<mailcraft_model::LdapDirectory>,
 }
 
 /// When the message list shows a sender's address after their name (issue #29).
@@ -596,16 +650,22 @@ impl Default for Prefs {
             mark_read_on_open: true,
             read_in_pane: ReadInPane::Shown,
             unread_folders: Vec::new(),
+            recounted_folders: Vec::new(),
             notes_order: NotesOrder::Modified,
             tasks_order: pim::TasksOrder::Due,
             tasks_hide_done: false,
             tasks_view: pim::TasksView::All,
             tasks_folded: BTreeSet::new(),
             tasks_list: None,
+            categories_brought: BTreeSet::new(),
             hidden_calendars: BTreeSet::new(),
+            unlisted_calendars: BTreeSet::new(),
+            hide_empty_local: true,
+            silent_calendars: BTreeSet::new(),
             calendars_side_by_side: false,
             schedule_work_hours: false,
             calendar_months: 1,
+            months_fit: true,
             calendar_week_numbers: false,
             first_day: 0,
             work_time: mailcraft_model::pim::work_hours::WorkPeriod::default(),
@@ -617,6 +677,7 @@ impl Default for Prefs {
             address_book: "all".into(),
             keep_messages: 1000,
             keep_offline: 40,
+            keep_offline_mb: mailcraft_model::OFFLINE_MB,
             read_after_secs: 0,
             show_preview: true,
             compact: false,
@@ -657,7 +718,11 @@ impl Default for Prefs {
             compose_size: None,
             compose_html: false,
             signature_line: true,
+            reply_one_line: false,
+            reply_quoted: false,
             attachment_reminder: true,
+            bcc_myself: false,
+            replies_in_folder: false,
             text_size: NORMAL_TEXT,
             close_to_tray: false,
             start_in_tray: false,
@@ -671,6 +736,7 @@ impl Default for Prefs {
             safe_senders: BTreeSet::new(),
             new_mail_window: true,
             reply_window: false,
+            reply_closes_window: false,
             show_favorites: true,
             all_inboxes: true,
             all_sent: true,
@@ -698,6 +764,7 @@ impl Default for Prefs {
             search_folders: Vec::new(),
             animations: true,
             reminders_on_top: true,
+            ask_calendar_file: true,
             compact_on_close: false,
             auto_archive: AutoArchive::default(),
             search_scope: SearchScope::Mailbox,
@@ -711,6 +778,8 @@ impl Default for Prefs {
             sender_addresses: SenderAddresses::Strangers,
             external_tag: false,
             org_domains: Vec::new(),
+            ldap_directories: Vec::new(),
+            ldap_signed_in: Vec::new(),
             meeting_rooms: Vec::new(),
             meeting_hosts: Vec::new(),
             meeting_for_all: false,

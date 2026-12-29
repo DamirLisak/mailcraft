@@ -169,12 +169,19 @@ fn settled(app: &mut App, id: &str, uid: &str) {
     app.settle(3);
 }
 
+/// `time` (UTC) five days from now: the meetings are to come, as SOGo mails no answer to one
+/// that's over (they were on a fixed day, gone by, and bob's answer never came).
+fn ahead(time: &str) -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    let (y, m, d) = mailcraft_engine::model::dates::civil_from_days(now / 86_400 + 5);
+    format!("{y:04}-{m:02}-{d:02}T{time}")
+}
+
 fn create(app: &mut App, id: &str, title: &str, attendees: &str) -> String {
-    let uid =
-        app.s.run("event.create", &json!({"account": id, "summary": title, "start": "2026-12-01T10:00", "attendees": attendees})).unwrap()["uid"]
-            .as_str()
-            .unwrap()
-            .to_string();
+    let uid = app.s.run("event.create", &json!({"account": id, "summary": title, "start": ahead("10:00"), "attendees": attendees})).unwrap()["uid"]
+        .as_str()
+        .unwrap()
+        .to_string();
     sent(app, id, &uid);
     uid
 }
@@ -325,7 +332,7 @@ fn real_scheduling_on_sogo() {
 
     eprintln!("ann moves it");
     let before = bob.s.folder_state(&bid, "INBOX").messages.iter().map(|x| x.key.uid).max().unwrap_or(0);
-    ann.s.run("event.update", &json!({"uid": uid, "start": "2026-12-01T11:00"})).unwrap();
+    ann.s.run("event.update", &json!({"uid": uid, "start": ahead("11:00")})).unwrap();
     sent(&mut ann, &aid, &uid);
     counted(&tag, &[("bob", &bob_box, 2), ("outside", &ext, 2)]);
     // An update, said so (issue #235).
@@ -409,7 +416,7 @@ fn real_scheduling_on_stalwart_and_from_another_server() {
     counted(&tag, &[("ann", &ann_box, 4 + sogos), ("colleague", &colleague_box, 1), ("bob on SOGo", &sogo_box, 1), ("outside", &ext, 1)]);
 
     eprintln!("ann moves it, then calls it off");
-    ann.s.run("event.update", &json!({"uid": uid, "start": "2026-12-01T11:00"})).unwrap();
+    ann.s.run("event.update", &json!({"uid": uid, "start": ahead("11:00")})).unwrap();
     sent(&mut ann, &aid, &uid);
     counted(&tag, &[("colleague", &colleague_box, 2), ("bob on SOGo", &sogo_box, 2), ("outside", &ext, 2)]);
     ann.s.run("event.delete", &json!({"uid": uid})).unwrap();
@@ -670,4 +677,61 @@ fn real_a_meeting_moved_to_another_calendar_tells_nobody() {
     for (url, user) in [(&a_second, &org), (&b_second, &guest)] {
         mailcow::http_as("DELETE", url, &auth(user), "text/plain", b"");
     }
+}
+
+/// Issue #537: an invitation from outside put in bob's calendar unanswered is on SOGo too, so his
+/// other programs show it, and nobody is told. The answer he then gives in MailCraft, another
+/// after it, and a decline each reach the organizer once (SOGo mails any answer changed in a copy
+/// it has, unless it's given the copy without its guests first).
+#[test]
+#[ignore = "needs MAILCRAFT_REAL_MAILCOW and MAILCRAFT_REAL_OUTSIDE, servers on this computer"]
+fn real_scheduling_an_outside_invitation_unanswered_on_sogo() {
+    let Some(m) = Mailcow::from_env() else { return };
+    let Some((ext, ext_addr)) = outside() else { return eprintln!("MAILCRAFT_REAL_OUTSIDE isn't set: skipped") };
+    let bob_box = Mailbox::new(&m.imap, m.user(1).0, m.user(1).1);
+    bob_box.clear();
+    ext.clear();
+    let tag = format!("SchedOut{}", std::process::id());
+    let (mut bob, bid) = app(&m.imap, &m.smtp, m.user(1).0, m.user(1).0, m.user(1).1, &format!("{}/", m.web), "sched-out");
+    let bob_addr = m.user(1).0.to_string();
+    let who = |email: &str, partstat: &str| mailcraft_engine::model::ical::Attendee {
+        email: email.into(),
+        partstat: partstat.into(),
+        rsvp: partstat == "NEEDS-ACTION",
+        ..Default::default()
+    };
+    let start = bob.s.clock.now / 3600 * 3600 + 5 * 86_400;
+    let uid = format!("{tag}@outside.example");
+    let e = mailcraft_engine::model::ical::CalEvent {
+        uid: uid.clone(),
+        summary: tag.clone(),
+        start,
+        end: start + 3600,
+        organizer: Some(who(&ext_addr, "")),
+        attendees: vec![who(&bob_addr, "NEEDS-ACTION")],
+        ..Default::default()
+    };
+    let copy = || m.calendar(1, &format!("{}personal/", m.dav_home(1))).into_iter().find(|(_, d)| d.contains(&uid)).map(|x| x.1);
+    m.imap_as(1).append("INBOX", "", &itip_mail(&ext_addr, &bob_addr, &format!("Invitation: {tag}"), "REQUEST", &e));
+    newest(&mut bob, &bid, &format!("Invitation: {tag}"), 0);
+    bob.settle(3);
+    let synced = bob.sync_dav(&bid);
+    assert!(synced.errors.is_empty(), "{:?}", synced.errors);
+    bob.settle(2);
+    eprintln!("bob's: {:?}", bob.s.find_event(&uid));
+    let data = copy().expect("on the server, unanswered");
+    assert_eq!(partstat(&data, &bob_addr), "NEEDS-ACTION", "{data}");
+    counted(&tag, &[("outside", &ext, 0)]);
+    for (n, answer) in [(1, "accepted"), (2, "tentative")] {
+        eprintln!("bob answers: {answer}");
+        bob.s.run("event.respond", &json!({"uid": uid, "answer": answer})).unwrap();
+        settled(&mut bob, &bid, &uid);
+        assert_eq!(partstat(&copy().unwrap_or_default(), &bob_addr), answer.to_uppercase());
+        counted(&tag, &[("outside", &ext, n)]);
+    }
+    eprintln!("bob declines");
+    bob.s.run("event.respond", &json!({"uid": uid, "answer": "declined"})).unwrap();
+    settled(&mut bob, &bid, &uid);
+    counted(&tag, &[("outside", &ext, 3)]);
+    eprintln!("on the server after: {:?}", copy().map(|d| partstat(&d, &bob_addr)));
 }

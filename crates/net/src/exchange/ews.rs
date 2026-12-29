@@ -31,7 +31,7 @@ pub const AUTODISCOVER: &str = mailcraft_model::EWS_AUTODISCOVER;
 /// Largest answer accepted (message sources come base64-encoded inside).
 const MAX_ANSWER: usize = 96 << 20;
 /// Items asked about in one request.
-const BATCH: usize = 50;
+pub(crate) const BATCH: usize = 50;
 /// The longest subject Exchange keeps.
 pub(crate) const SUBJECT_MAX: usize = 255;
 const MAX_FOLDERS: usize = 5000;
@@ -154,6 +154,8 @@ pub struct Client {
     /// The shared mailboxes whose folders were listed: requests about their calendars are
     /// routed to them.
     shared_open: RefCell<Vec<String>>,
+    /// What's known of mail's categories (issue #568).
+    pub(crate) categories: crate::exchange::categories::Categories,
     /// The shared mailboxes added by hand the last listing couldn't open, and why
     /// ([`Client::refused_shared`]).
     shared_refused: RefCell<Vec<(String, String)>>,
@@ -162,6 +164,12 @@ pub struct Client {
     /// The folders of the shared mailboxes listed: the mailbox each is in (its address) and the
     /// role it has there (`Other` for its top folder and the folders that aren't special).
     shared_roles: RefCell<HashMap<String, (String, FolderRole)>>,
+    /// The online archive's folders the last listing found, and the role each has there (its
+    /// Deleted Items, the rest `Other`): shown as a mailbox of the account's own address.
+    archive_roles: RefCell<HashMap<String, FolderRole>>,
+    /// The online archive couldn't be read: its server out of reach or busy, which says nothing
+    /// of whether there is one ([`Client::archive_unread`]).
+    archive_unread: std::cell::Cell<bool>,
     /// The public folders the last folder listing walked (the root's id and the tree), and the
     /// shared mailboxes it found: the calendars and contacts read next take them ([`Listed`]).
     pf_listed: RefCell<Option<Listed<(String, Vec<TreeFolder>)>>>,
@@ -288,9 +296,12 @@ impl Client {
             anchor: RefCell::new(None),
             shared_added: RefCell::new(Vec::new()),
             shared_open: RefCell::new(Vec::new()),
+            categories: Default::default(),
             shared_refused: RefCell::new(Vec::new()),
             discovered: RefCell::new(None),
             shared_roles: RefCell::new(HashMap::new()),
+            archive_roles: RefCell::new(HashMap::new()),
+            archive_unread: std::cell::Cell::new(false),
             pf_listed: RefCell::new(None),
             shared_listed: RefCell::new(None),
             user_agent: None,
@@ -324,6 +335,12 @@ impl Client {
     pub fn with_agent(mut self, agent: Option<&str>) -> Client {
         self.user_agent = agent.and_then(mailcraft_model::user_agent);
         self
+    }
+
+    /// Whether the server asked for the account's password and was given it: a request goes
+    /// without it until a server asks.
+    pub(crate) fn asked_sign_in(&self) -> bool {
+        !matches!(*self.scheme.borrow(), Scheme::Unknown)
     }
 }
 
@@ -361,9 +378,16 @@ fn count_of(f: &El, name: &str) -> u32 {
 
 /// Refresh the folder list (and the folder ids behind it).
 pub fn list_folders(c: &Client, st: &mut State, account: &str) -> Result<Vec<Folder>> {
+    list_folders_after(c, st, account, &[])
+}
+
+/// [`list_folders`], the folders listed `before` known: an online archive that can't be read now
+/// keeps those it had.
+pub(crate) fn list_folders_after(c: &Client, st: &mut State, account: &str, before: &[Folder]) -> Result<Vec<Folder>> {
     let boxes = c.mailboxes()?;
     let mut found = jmap::folders(account, &boxes);
-    st.mailboxes = found.iter().map(|(f, id)| (f.path.clone(), id.clone())).collect();
+    let listed = found.iter().map(|(f, id)| (f.path.clone(), id.clone())).collect();
+    let known = std::mem::replace(&mut st.mailboxes, listed);
     jmap::name_special(&mut found, &boxes);
     // A shared mailbox's folders say whose they are, and what each is there.
     let shared = c.shared_roles.borrow();
@@ -372,6 +396,23 @@ pub fn list_folders(c: &Client, st: &mut State, account: &str) -> Result<Vec<Fol
             f.mailbox = Some(address.clone());
             f.mailbox_role = *role;
         }
+    }
+    // The online archive's folders are a mailbox of the account's own address beside it.
+    let archive = c.archive_roles.borrow();
+    for (f, id) in &mut found {
+        if let Some(role) = archive.get(id.as_str()) {
+            f.mailbox = Some(c.email.clone());
+            f.mailbox_role = *role;
+        }
+    }
+    // (Not over a folder of the account's own made since with the archive's name.)
+    if c.archive_unread()
+        && let Some((top, d)) = archive_top(before, &c.email)
+        && !st.mailboxes.keys().any(|path| mailcraft_model::is_within(path, top, d))
+    {
+        // One renamed or made here, the change still to be sent, has no id under its path.
+        found.extend(before.iter().filter(|f| in_archive(f, &c.email)).map(|f| (f.clone(), known.get(&f.path).cloned().unwrap_or_default())));
+        st.mailboxes.extend(known.into_iter().filter(|(path, _)| mailcraft_model::is_within(path, top, d)));
     }
     Ok(found.into_iter().map(|(f, _)| f).collect())
 }
@@ -404,7 +445,9 @@ pub fn find_on_server(
         let Some(i) = it.child("ItemId").and_then(|i| i.attr("Id")) else { continue };
         let key = MessageKey { account: account.to_string(), folder: folder.to_string(), validity: VALIDITY, uid: st.number(i) };
         if have.insert(key.uid) {
-            new.push(item_summary(&it, key));
+            let mut s = item_summary(&it, key);
+            c.categories.settle(&mut s.flags);
+            new.push(s);
         }
     }
     crate::exchange::window::found(st, store, (account, seen), folder, fs, &numbers, new)
@@ -522,7 +565,10 @@ pub fn apply_remote(c: &Client, st: &State, op: &Op) -> Result<()> {
         Op::SetFollowUp { keys, .. } | Op::SetReminder { keys, .. } | Op::SetKeyword { keys, .. } if follow_up::updates(op).is_some() => {
             update(keys, &follow_up::updates(op).unwrap_or_default())
         }
-        // Answered and forwarded are Exchange's to set; categories stay on this computer.
+        Op::SetKeyword { keys, keyword, on } if !mailcraft_model::organize::keywords::is_system_keyword(keyword) => {
+            each_folder(keys, None, &|chunk| c.categorize_items(chunk, keyword, *on))
+        }
+        // Answered and forwarded are Exchange's to set; a pin stays on this computer.
         Op::SetFlag { .. } | Op::SetFollowUp { .. } | Op::SetReminder { .. } | Op::SetKeyword { .. } => Ok(()),
         Op::Move { keys, to } => {
             let dest = st.mailbox(to)?.to_string();
@@ -651,8 +697,10 @@ mod requests;
 mod rules;
 #[cfg(test)]
 use discover::autodiscover_answer;
+pub(crate) use discover::kept_url_ok;
 pub use discover::{autodiscover, autodiscover_as};
 use discover::{autodiscover_request, autodiscover_urls};
+pub(crate) use mailbox::{archive_top, for_now, in_archive};
 pub(crate) use requests::into_messages;
 pub(crate) use requests::{GONE, INVALID_ID, NO_SUCH_ID, check_message, denied, gone, messages, no_such_id, property_refused};
 #[cfg(test)]

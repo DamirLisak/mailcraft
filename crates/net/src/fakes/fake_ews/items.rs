@@ -14,13 +14,19 @@ impl Data {
             }
             // A series' changed occurrences aren't listed, as Exchange's listing (with no
             // calendar view) gives the series alone: they're read by the ids it names.
-            let items: String = self
-                .pim
-                .iter()
-                .filter(|p| p.folder == folder && p.el.text_of("CalendarItemType") != Some("Exception"))
-                .map(|p| format!("<t:Item><t:ItemId Id=\"{}\"/></t:Item>", p.id))
-                .collect();
-            return vec![ok(format!("<m:RootFolder IncludesLastItemInRange=\"true\"><t:Items>{items}</t:Items></m:RootFolder>"))];
+            let mut there: Vec<&PimItem> =
+                self.pim.iter().filter(|p| p.folder == folder && p.el.text_of("CalendarItemType") != Some("Exception")).collect();
+            let total = there.len();
+            // The last changed first, as asked what changed last: here, the last put there.
+            if op.child("SortOrder").is_some() {
+                there.reverse();
+                there.truncate(1);
+            }
+            let items: String =
+                there.iter().map(|p| format!("<t:Item><t:ItemId Id=\"{}\" ChangeKey=\"{}\"/></t:Item>", p.id, self.change_key(p))).collect();
+            return vec![ok(format!(
+                "<m:RootFolder TotalItemsInView=\"{total}\" IncludesLastItemInRange=\"true\"><t:Items>{items}</t:Items></m:RootFolder>"
+            ))];
         }
         // A folder the mailbox hasn't (a Notes folder, say): as Exchange answers.
         let Some(folder) = parent.and_then(|f| self.folder_id(f)) else {
@@ -57,6 +63,8 @@ impl Data {
                 if cond.find("FieldURI").and_then(|f| f.attr("FieldURI")) == Some("message:IsRead") {
                     let want = value == "true";
                     list.retain(|i| i.read == want);
+                } else if cond.find("FieldURI").and_then(|f| f.attr("FieldURI")) == Some("message:InternetMessageId") {
+                    list.retain(|i| format!("<{}>", mailcraft_mime::written_message_id(&i.raw)) == value);
                 } else if cond.find("ExtendedFieldURI").is_some() {
                     let negated = r.find("Not").is_some();
                     list.retain(|i| i.flagged != negated);
@@ -70,9 +78,13 @@ impl Data {
             .take(max)
             .map(|i| {
                 format!(
-                    "<t:Message><t:ItemId Id=\"{}\" ChangeKey=\"ck\"/><t:IsRead>{}</t:IsRead>{}</t:Message>",
+                    "<t:Message><t:ItemId Id=\"{}\" ChangeKey=\"ck\"/><t:InternetMessageId>&lt;{}&gt;</t:InternetMessageId>\
+                     <t:DateTimeCreated>{}</t:DateTimeCreated><t:IsRead>{}</t:IsRead>{}{}</t:Message>",
                     i.id,
+                    mailcraft_mime::written_message_id(&i.raw),
+                    i.received,
                     i.read,
+                    super::categories_xml(i),
                     super::follow_up_xml(i)
                 )
             })
@@ -83,9 +95,25 @@ impl Data {
         ))]
     }
 
+    /// The change key of a calendar, contacts or other such item: the one a test gave it, else one
+    /// of what it is now. A series' is of its changed occurrences too, kept in its item.
+    fn change_key(&self, p: &PimItem) -> String {
+        if let Some((_, k)) = self.change_keys.iter().find(|(i, _)| *i == p.id) {
+            return k.clone();
+        }
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new();
+        let uid = p.el.text_of("UID");
+        let its = |x: &&PimItem| x.id == p.id || (uid.is_some() && x.folder == p.folder && x.el.text_of("UID") == uid);
+        for x in self.pim.iter().filter(its) {
+            format!("{:?}", x.el).hash(&mut h);
+        }
+        format!("ck{:x}", h.finish())
+    }
+
     /// `GetItem`: each item asked for, a message with its MIME source when asked; a calendar or
     /// contacts item as it was made, with its own rights when asked.
-    pub(super) fn get_item(&self, op: &El) -> Vec<String> {
+    pub(super) fn get_item(&mut self, op: &El) -> Vec<String> {
         let mime = op.find("IncludeMimeContent").is_some_and(|m| m.text == "true");
         let mut out = Vec::new();
         // An occurrence named by its series and number.
@@ -96,11 +124,14 @@ impl Data {
             });
         }
         for id in ids(op.child("ItemIds")) {
+            if self.pim.iter().any(|p| p.id == id) {
+                self.got.push(id.clone());
+            }
             if self.pim.iter().any(|p| p.id == id && self.unrouted(&p.folder)) {
                 out.push(err("ErrorItemNotFound"));
                 continue;
             }
-            if let Some(PimItem { el, .. }) = self.pim.iter().find(|p| p.id == id) {
+            if let Some(p @ PimItem { el, .. }) = self.pim.iter().find(|p| p.id == id) {
                 if let Some(code) = self.refuses_item(op, &id, el) {
                     out.push(err(code));
                     continue;
@@ -108,7 +139,11 @@ impl Data {
                 let mut el = el.clone();
                 el.kids.insert(
                     0,
-                    El { name: "ItemId".into(), attrs: vec![("Id".into(), id.clone()), ("ChangeKey".into(), "ck".into())], ..Default::default() },
+                    El {
+                        name: "ItemId".into(),
+                        attrs: vec![("Id".into(), id.clone()), ("ChangeKey".into(), self.change_key(p))],
+                        ..Default::default()
+                    },
                 );
                 // Each item's own rights (`item:EffectiveRights`), when asked for.
                 let mut fields = Vec::new();
@@ -120,6 +155,13 @@ impl Data {
                          <t:CreateHierarchy>false</t:CreateHierarchy><t:Delete>{edit}</t:Delete><t:Modify>{edit}</t:Modify><t:Read>true</t:Read></t:EffectiveRights>"
                     ));
                     el.kids.extend(rights.kids);
+                }
+                if self.plain_attachments {
+                    let listed = fields.iter().any(|f| f.attr("FieldURI") == Some("item:Attachments"));
+                    el.kids.retain(|k| k.name != "HasPicture" && (listed || k.name != "Attachments"));
+                    for f in el.kids.iter_mut().filter(|k| k.name == "Attachments").flat_map(|l| l.kids.iter_mut()) {
+                        f.kids.retain(|k| k.name != "IsContactPhoto");
+                    }
                 }
                 out.push(ok(format!("<m:Items>{}</m:Items>", xml(&el))));
                 continue;
@@ -168,7 +210,11 @@ impl Data {
                 out.push(err("ErrorInvalidRecipients"));
                 continue;
             }
-            let draft = m.children("ExtendedProperty").any(|p| p.text_of("Value") == Some("8"));
+            // Its message flags as given (8 a draft, 1 read), as Exchange takes them; read when
+            // none are.
+            let given = m.children("ExtendedProperty").find_map(|p| p.text_of("Value").and_then(|v| v.trim().parse::<u32>().ok()));
+            let draft = given.is_some_and(|f| f & 8 != 0);
+            let read = given.is_none_or(|f| f & 1 != 0);
             let id = self.id("I");
             if send {
                 self.sent.push(raw.clone());
@@ -177,16 +223,22 @@ impl Data {
                 id: id.clone(),
                 folder: folder.clone(),
                 raw,
-                read: true,
+                read,
                 flagged: false,
                 draft,
                 received: "2026-10-15T12:00:00Z".into(),
                 complete: false,
+                categories: Vec::new(),
                 due: None,
                 reminder_set: false,
                 reminder_signal: None,
                 reminder_time: None,
             });
+            if let Some(received) = self.twin.take() {
+                let twin = self.id("I");
+                let like = self.items.last().cloned();
+                self.items.extend(like.map(|i| It { id: twin, received, ..i }));
+            }
             out.push(ok(if send { String::new() } else { format!("<m:Items><t:Message><t:ItemId Id=\"{id}\"/></t:Message></m:Items>") }));
         }
         out
@@ -216,7 +268,15 @@ impl Data {
                     .iter()
                     .filter(|u| u.name == "SetItemField")
                     .map(uri)
-                    .find(|f| self.unsettable.contains(f) || (occurrence && f == "calendar:Recurrence"));
+                    .find(|f| self.unsettable.contains(f) || (occurrence && f == "calendar:Recurrence"))
+                    // An extended property, by its tag.
+                    .or_else(|| {
+                        updates
+                            .iter()
+                            .filter_map(|u| u.kids.first()?.attr("PropertyTag"))
+                            .find(|t| self.unsettable.iter().any(|f| f == t))
+                            .map(str::to_string)
+                    });
                 if let Some(field) = refused {
                     out.push(format!(
                         "<m:R ResponseClass=\"Error\"><m:MessageText>Set action is invalid for property.</m:MessageText>\
@@ -228,11 +288,9 @@ impl Data {
                 for u in updates {
                     // An extended property (as Outlook keeps a task's being done): its value
                     // replaces the one of the same property, as Exchange keeps it.
-                    if let Some(id) = u.kids.first().filter(|k| k.name == "ExtendedFieldURI").and_then(|k| k.attr("PropertyId")) {
-                        let id = id.to_string();
-                        el.kids.retain(|k| {
-                            !(k.name == "ExtendedProperty" && k.find("ExtendedFieldURI").and_then(|f| f.attr("PropertyId")) == Some(&id))
-                        });
+                    let named = |f: &El| (f.attr("PropertyId").map(str::to_string), f.attr("PropertyTag").map(str::to_string));
+                    if let Some(id) = u.kids.first().filter(|k| k.name == "ExtendedFieldURI").map(named) {
+                        el.kids.retain(|k| !(k.name == "ExtendedProperty" && k.find("ExtendedFieldURI").map(named).as_ref() == Some(&id)));
                         if u.name == "SetItemField"
                             && let Some(new) = u.kids.iter().find(|k| k.name != "ExtendedFieldURI").and_then(|w| w.kids.first())
                         {
@@ -255,6 +313,12 @@ impl Data {
                 out.push(err("ErrorItemNotFound"));
                 continue;
             };
+            if ch.find("FieldURI").and_then(|f| f.attr("FieldURI")) == Some("item:Categories")
+                && let Some((_, code)) = self.categories_refused.iter().find(|(i, _)| *i == id)
+            {
+                out.push(err(code));
+                continue;
+            }
             for u in ch.child("Updates").map(|u| u.kids.clone()).unwrap_or_default() {
                 if let Some(r) = u.find("IsRead") {
                     it.read = r.text == "true";
@@ -264,6 +328,9 @@ impl Data {
                     && let Some(s) = u.find("Subject")
                 {
                     it.raw = mailcraft_mime::with_subject(&it.raw, &s.text);
+                }
+                if u.find("FieldURI").and_then(|f| f.attr("FieldURI")) == Some("item:Categories") {
+                    it.categories = u.find("Categories").map(|c| c.kids.iter().map(|k| k.text.clone()).collect()).unwrap_or_default();
                 }
                 let uri = u.find("ExtendedFieldURI");
                 if uri.and_then(|e| e.attr("PropertyTag")) == Some("0x1090") {
@@ -308,6 +375,10 @@ impl Data {
     }
 
     pub(super) fn delete_item(&mut self, op: &El) -> Vec<String> {
+        if self.refuse_deletes > 0 {
+            self.refuse_deletes -= 1;
+            return vec![err("ErrorAccessDenied")];
+        }
         let mut out = Vec::new();
         // An occurrence named by its series and number: deleted from its series.
         for o in op.child("ItemIds").map(|i| i.children("OccurrenceItemId").cloned().collect::<Vec<_>>()).unwrap_or_default() {
@@ -341,7 +412,8 @@ impl Data {
                 out.push(err("ErrorInvalidRequest"));
                 continue;
             }
-            self.items.retain(|i| i.id != id);
+            let both = std::mem::take(&mut self.both_go);
+            self.items.retain(|i| i.id != id && !both);
             self.pim.retain(|p| p.id != id);
             out.push(ok(String::new()));
         }

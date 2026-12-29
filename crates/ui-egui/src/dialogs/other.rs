@@ -198,7 +198,7 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, pics: &mut crate::r
             }
             !cancel
         }
-        Dialog::SubscribeCalendar { url, name, google, error } => {
+        Dialog::SubscribeCalendar { url, name, google, account, error } => {
             ui.set_width(crate::sizes::DIALOG_M);
             title(ui, t, "Subscribe to a calendar");
             if google.is_some() {
@@ -239,7 +239,7 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, pics: &mut crate::r
             let (ok, cancel) = buttons(ui, t, "Subscribe", ready);
             if (ok || enter) && ready {
                 let mut v = json!({"url": url.trim(), "name": name.trim()});
-                if let (Some(account), Some(v)) = (google, v.as_object_mut()) {
+                if let (Some(account), Some(v)) = (google.as_ref().or(account.as_ref()), v.as_object_mut()) {
                     v.insert("account".into(), json!(account));
                 }
                 acts.push(Action::Submit("calendar.subscribe", v));
@@ -282,7 +282,7 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, pics: &mut crate::r
         }
         Dialog::Event(f) => crate::pim_dialogs::event(ui, f, s, t, acts),
         Dialog::Task(f) => crate::pim_dialogs::task(ui, f, t, acts),
-        Dialog::NewTaskList { name, error } => {
+        Dialog::NewTaskList { name, account, error } => {
             ui.set_width(crate::sizes::DIALOG_S);
             title(ui, t, "New task list");
             label_over(ui, t, "Task list name");
@@ -291,7 +291,7 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, pics: &mut crate::r
                 r.request_focus();
             }
             // One field: Enter means OK wherever the focus is.
-            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let enter = super::frame::enter_pressed(ui);
             if let Some(e) = error {
                 field_error(ui, t, e);
             }
@@ -299,7 +299,7 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, pics: &mut crate::r
             let (ok, cancel) = buttons(ui, t, "Create", ready);
             if (ok || enter) && ready {
                 *error = None;
-                acts.push(Action::Submit("task.newList", json!({"name": name.trim()})));
+                acts.push(Action::Submit("task.newList", json!({"name": name.trim(), "account": account})));
             }
             !cancel
         }
@@ -381,8 +381,11 @@ fn smart_card(
             )
             .wrap(),
         );
-        let chosen = held_keys(ui, s, t, acts, account, true);
-        return !chosen && close_row(ui);
+        let chosen = held_keys(ui, s, t, true, false);
+        if let Some(i) = chosen {
+            acts.push(Action::Run("security.useKey", json!({"account": account, "index": i})));
+        }
+        return chosen.is_none() && close_row(ui);
     }
     // Each label over its box, one style (a sentence ending in a colon, then a grey line), the
     // help under them; Find certificates the dialog's main button (it had none).
@@ -409,20 +412,26 @@ fn smart_card(
             acts.push(Action::Run("security.findKeys", json!({"keychain": true})));
         }
     }
-    let chosen = held_keys(ui, s, t, acts, account, false);
+    let chosen = held_keys(ui, s, t, false, false);
+    if let Some(i) = chosen {
+        acts.push(Action::Run("security.useKey", json!({"account": account, "index": i})));
+    }
     let ready = !module.trim().is_empty() && !search.searching;
     let (find, cancel) = buttons(ui, t, "Find certificates", ready);
     if find || (enter && ready) {
         acts.push(Action::Run("security.findKeys", json!({"module": module.trim(), "pin": pin})));
     }
-    !chosen && !cancel
+    chosen.is_none() && !cancel
 }
 
-/// What the last look found, each with Use (whether one was chosen); and where the key stays.
+/// What the last look found, each with Use (the one chosen); and where the key stays. For mail, or
+/// (`sign_in`) for signing in to a directory (issue #536).
 /// Nothing found is said as such, with what to do instead (the system's store: `system`), not as
 /// an error.
-fn held_keys(ui: &mut Ui, s: &Session, t: &Tokens, acts: &mut Vec<Action>, account: &str, system: bool) -> bool {
-    let search = s.card_search();
+pub(super) fn held_keys(ui: &mut Ui, s: &Session, t: &Tokens, system: bool, sign_in: bool) -> Option<usize> {
+    // What was looked for in the other window isn't for this one.
+    let none = mailcraft_engine::CardSearch::default();
+    let search = Some(s.card_search()).filter(|c| c.sign_in == sign_in).unwrap_or(&none);
     if search.searching {
         ui.add_space(6.0);
         ui.label(RichText::new(tl!("Looking…")).color(t.faint).small());
@@ -430,6 +439,10 @@ fn held_keys(ui: &mut Ui, s: &Session, t: &Tokens, acts: &mut Vec<Action>, accou
     if search.error.as_deref() == Some(mailcraft_engine::NO_HELD_KEYS) {
         ui.add_space(10.0);
         let (none, next) = match (system, cfg!(windows)) {
+            (true, _) if sign_in => (
+                tl!("No certificate for signing in was found on this computer."),
+                tl!("Install the one your organisation or certificate authority gave you, or choose its file."),
+            ),
             (true, true) => (
                 tl!("No email certificates were found in Windows' Personal store."),
                 tl!(
@@ -453,7 +466,7 @@ fn held_keys(ui: &mut Ui, s: &Session, t: &Tokens, acts: &mut Vec<Action>, accou
         ui.add_space(6.0);
         ui.add(egui::Label::new(RichText::new(tl!(e)).color(t.danger).small()).wrap());
     }
-    let mut chosen = false;
+    let mut chosen = None;
     for (i, k) in search.keys.iter().enumerate() {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -466,8 +479,7 @@ fn held_keys(ui: &mut Ui, s: &Session, t: &Tokens, acts: &mut Vec<Action>, accou
             });
             ui.with_layout(crate::bidi::row_from_end(egui::Align::Center), |ui| {
                 if ui.button(tl!("Use")).clicked() {
-                    acts.push(Action::Run("security.useKey", json!({"account": account, "index": i})));
-                    chosen = true;
+                    chosen = Some(i);
                 }
             });
         });

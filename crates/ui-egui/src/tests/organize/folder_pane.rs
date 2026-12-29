@@ -157,6 +157,32 @@ fn a_folders_menu_leaves_its_mail_unread() {
     assert!(off(&a).is_empty(), "on again");
 }
 
+/// Issue #527: a folder's Properties choose what its row counts: Save with all its messages
+/// picked, and the row says how many it holds, in brackets as Drafts' does.
+#[test]
+fn a_folders_properties_choose_what_its_row_counts() {
+    let (mut a, _) = app("folder-count");
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    frame(&ctx, &mut a, vec![]);
+    let inbox = a.session.folder("sample", "INBOX").cloned().expect("the Inbox");
+    let row = |ctx: &egui::Context, a: &mut MailApp| {
+        named(ctx, a, egui::vec2(1280.0, 800.0))
+            .iter()
+            .any(|n| n.name() == Some(tf!("{label}, Items: {n}", label = "Inbox", n = inbox.total).as_str()))
+    };
+    assert!(!row(&ctx, &mut a), "the unread at first");
+    a.act(crate::Action::Dialog(Dialog::folder_properties(&a.session, &inbox)));
+    frame(&ctx, &mut a, vec![]);
+    click_named(&ctx, &mut a, "Show the number of all messages");
+    click_named(&ctx, &mut a, "Save");
+    for _ in 0..4 {
+        frame(&ctx, &mut a, vec![]);
+    }
+    assert!(a.ui.dialog.is_none(), "saved");
+    assert!(row(&ctx, &mut a), "all its mail");
+}
+
 /// What the folder pane costs a frame with 3,300 folders (300 with ten in each) and ten of them
 /// in Favorites: every folder open, every one of the 300 collapsed, and the account collapsed;
 /// and a fingerprint of what it draws (the same before and after a change that only makes it
@@ -571,4 +597,52 @@ fn a_collapsed_folder_opens_when_mail_is_held_over_it() {
     at_time(&mut a, 3.1, vec![Event::PointerMoved(p0)]);
     at_time(&mut a, 5.0, vec![]);
     assert!(collapsed(&a, "Projects/p0"));
+}
+
+/// #545: mail held at the folder pane's top or bottom scrolls it, faster nearer the edge, to its
+/// end and no farther; elsewhere in the pane, beside it, or with nothing dragged it stays.
+#[test]
+fn mail_dragged_to_the_panes_edge_scrolls_it() {
+    let (mut a, _) = app("folder-pane-edges");
+    let ctx = egui::Context::default();
+    big_tree(&mut a, 60, 0);
+    let seen = |a: &mut MailApp, events: Vec<Event>| pane(&ctx, a, 400.0, events);
+    // How far a frame moved a folder drawn before and after it.
+    let moved = |before: &[(String, egui::Pos2)], after: &[(String, egui::Pos2)]| {
+        let of = |n: &str| after.iter().find(|(t, _)| t == n).map(|(_, p)| p.y);
+        before
+            .iter()
+            .filter(|(t, _)| t.starts_with('p') || t == "Projects" || t == "Short film")
+            .find_map(|(t, p)| of(t).map(|y| y - p.y))
+            .unwrap_or_else(|| panic!("{before:?} {after:?}"))
+    };
+    let held = |a: &mut MailApp, at: egui::Pos2| {
+        seen(a, vec![Event::PointerMoved(at)]);
+        let before = seen(a, vec![]);
+        moved(&before, &seen(a, vec![]))
+    };
+    let bottom = egui::pos2(100.0, 396.0);
+    seen(&mut a, vec![]);
+    assert_eq!(held(&mut a, bottom), 0.0, "nothing dragged");
+    egui::DragAndDrop::set_payload(&ctx, crate::list::DragKeys);
+    assert_eq!(held(&mut a, egui::pos2(100.0, 200.0)), 0.0, "in the middle");
+    assert_eq!(held(&mut a, egui::pos2(300.0, 396.0)), 0.0, "beside the pane");
+    let (near, nearer) = (held(&mut a, egui::pos2(100.0, 380.0)), held(&mut a, bottom));
+    assert!(near < 0.0 && nearer < near, "down, faster nearer the edge: {near} {nearer}");
+    assert!(held(&mut a, egui::pos2(100.0, 450.0)) < 0.0, "over the buttons under it");
+    assert_eq!(held(&mut a, egui::pos2(100.0, 500.0)), 0.0, "far from it");
+    seen(&mut a, vec![Event::PointerMoved(bottom)]);
+    // To the last folder, and there it stays.
+    for _ in 0..400 {
+        seen(&mut a, vec![]);
+    }
+    let end = seen(&mut a, vec![]);
+    assert!(end.iter().any(|(t, _)| t == "p59"), "{end:?}");
+    assert_eq!(moved(&end, &seen(&mut a, vec![])), 0.0);
+    assert!(held(&mut a, egui::pos2(100.0, 4.0)) > 0.0, "and up again");
+    for _ in 0..400 {
+        seen(&mut a, vec![]);
+    }
+    let top = seen(&mut a, vec![]);
+    assert!(top.iter().any(|(t, _)| t == "Favorites"), "{top:?}");
 }

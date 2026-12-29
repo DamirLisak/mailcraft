@@ -22,12 +22,27 @@ impl MailApp {
         self.print_with(&name, "message.exportPdf", json!({}), to);
     }
 
+    /// The message being written printed (in the browser, downloaded as a PDF), as it stands.
+    pub(super) fn print_written(&mut self, to: PrintTo) {
+        self.paper_for_pdfs();
+        let subject: String = self.session.compose.as_ref().map(|c| c.subject.trim().chars().take(80).collect()).unwrap_or_default();
+        let name = if subject.is_empty() { tl!("New message").to_string() } else { subject };
+        if self.services.downloads() {
+            match self.session.compose_pdf() {
+                Ok(b) => self.services.download(&mailcraft_engine::mime::title_filename_as(&name, ".pdf"), &b),
+                Err(e) => self.session.notice(e.to_string(), true),
+            }
+            return;
+        }
+        self.print_with(&name, "compose.exportPdf", json!({}), to);
+    }
+
     /// What the command `id` writes as a PDF (its `params` and the path), printed as `name`: handed
     /// to the system's printing ([`Self::hand_to_printer`]). Not asked where to save it first
     /// (that's Save as PDF): a copy of MailCraft's own, in its scratch folder.
     pub(super) fn print_with(&mut self, name: &str, id: &str, mut params: Value, to: PrintTo) {
         let title = name.to_string();
-        let name = mailcraft_engine::mime::title_filename(&format!("{name}.pdf"));
+        let name = mailcraft_engine::mime::title_filename_as(name, ".pdf");
         let Some(dir) = crate::scratch_dir("print") else {
             self.session.notice(tl!("There's no folder to put the PDF in for the viewer"), true);
             return;
@@ -239,7 +254,12 @@ impl MailApp {
             match self.session.run("attachment.saveAll", &json!({"dir": dir.to_string_lossy(), "indices": indices})) {
                 Ok(v) => {
                     let n = v.get("saved").and_then(Value::as_array).map_or(0, Vec::len);
-                    self.session.notice(tf!("Saved {n} attachments in {folder}", n = n, folder = dir.display()), false);
+                    let saved = if n == 1 {
+                        tf!("Saved 1 attachment in {folder}", folder = dir.display())
+                    } else {
+                        tf!("Saved {n} attachments in {folder}", n = n, folder = dir.display())
+                    };
+                    self.session.notice(saved, false);
                 }
                 Err(e) => self.session.notice(e.to_string(), true),
             }

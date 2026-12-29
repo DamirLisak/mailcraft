@@ -14,14 +14,27 @@ pub fn dialog(a: &mut MailApp, i: usize) -> Option<Dialog> {
     let all = all(a);
     let Some(k) = i.checked_sub(all.len()) else { return all.into_iter().nth(i).flatten() };
     match k.checked_sub(CHECKED) {
-        Some(j) => later(a).into_iter().nth(j),
+        Some(j) => {
+            let later = later(a);
+            let rest = j.checked_sub(later.len());
+            later.into_iter().nth(j).or_else(|| feeds(a, rest?)).or_else(|| last(rest?.checked_sub(FEEDS)?))
+        }
         None => checked(a, k),
     }
 }
 
 /// How many there are.
 pub fn count(a: &mut MailApp) -> usize {
-    all(a).len() + CHECKED + later(a).len()
+    all(a).len() + CHECKED + later(a).len() + FEEDS + LAST
+}
+
+/// How many [`last`] has.
+const LAST: usize = 1;
+
+/// Those added after the feeds' ones, for the same reason.
+fn last(k: usize) -> Option<Dialog> {
+    // A folder into another account (issue #583).
+    (k == 0).then(|| Dialog::copy_folder("sample", Some("Projects")))
 }
 
 /// Those added after the checked ones, so the numbers before them stay.
@@ -37,15 +50,138 @@ fn later(a: &MailApp) -> Vec<Dialog> {
         Dialog::keys(&mailcraft_engine::cmd::registry(), &Default::default()),
         // A calendar that can't be read as its account is connected (issue #420).
         Dialog::GraphCalendar { account: "sample".into(), email: "zoe@hotmail.com".into() },
-        Dialog::SubscribeCalendar { url: String::new(), name: "zoe@gmail.com".into(), google: Some("sample".into()), error: None },
+        Dialog::SubscribeCalendar { url: String::new(), name: "zoe@gmail.com".into(), google: Some("sample".into()), account: None, error: None },
     ];
     // A meeting someone else organised, as it opens: to read (issue #429).
     let review = "review@sample.mailcraft";
     out.extend(a.session.find_event(review).and_then(|(_, e)| Dialog::open_event(&a.session, review, e.event.start)));
+    // An opened calendar file, one of its events in a calendar already (issue #506).
+    let event = |uid: &str, title: &str, days: i64| mailcraft_engine::model::ical::CalEvent {
+        uid: uid.into(),
+        summary: title.into(),
+        start: 1_792_400_400 + days * 86_400,
+        end: 1_792_407_600 + days * 86_400,
+        ..Default::default()
+    };
+    let cal = mailcraft_engine::model::ical::ICalendar {
+        events: vec![event("1@rail.example", "Train to Lyon, coach 7, seat 41", 0), event(review, "Storyboard review", 3)],
+        ..Default::default()
+    };
+    let file = crate::dialogs::CalendarFileForm::holding(&a.session, "booking.ics", None, &cal);
+    out.extend(file.map(|f| Dialog::CalendarFile(Box::new(f))));
+    // Which calendars are listed (issue #496).
+    out.push(Dialog::ChooseCalendars { account: "sample".into() });
+    // A meeting's Scheduling Assistant (issue #525).
+    let ten = a.session.clock.midnight(a.session.clock.local_day(a.session.clock.now) + 1) + 10 * 3600;
+    let mut assistant = Dialog::new_event(&a.session, Some(ten));
+    if let Dialog::Event(f) = &mut assistant {
+        f.summary = "Storyboard review".into();
+        f.guests = "Zoe Park <zoe@studio.example>, Sam Okafor <sam@studio.example>; ".into();
+        f.assist = true;
+    }
+    out.push(assistant);
+    // An account's name (issue #450).
+    out.push(Dialog::RenameAccount { account: "sample".into(), name: "Studio".into(), error: None });
+    // A portable copy's sign-in in the browser (issue #549).
+    out.push(Dialog::Password {
+        account: "sample".into(),
+        email: "riley@studio.example".into(),
+        user: String::new(),
+        password: String::new(),
+        remember: false,
+        browser: true,
+    });
+    // An LDAP directory (issue #536): a new one, one signed in to that was refused, and removed.
+    out.push(Dialog::Directory(Box::new(crate::dialogs::LdapForm::of(None))));
+    let mut directory = crate::dialogs::LdapForm::of(Some(&mailcraft_engine::model::LdapDirectory {
+        id: "ldap-1".into(),
+        name: "Studio Lantern".into(),
+        server: mailcraft_engine::model::ServerConfig {
+            host: "ldap.studio.example".into(),
+            port: 389,
+            security: mailcraft_engine::model::Security::None,
+        },
+        base: "ou=people,dc=studio,dc=example".into(),
+        user: "uid=riley,ou=people,dc=studio,dc=example".into(),
+        ..Default::default()
+    }));
+    directory.error = Some("give the server's name alone, such as ldap.example.org".into());
+    out.push(Dialog::Directory(Box::new(directory)));
+    out.push(Dialog::RemoveDirectory { id: "ldap-1".into(), name: "Studio Lantern".into() });
+    // A news feed followed, and left (issue #543).
+    out.push(Dialog::AddFeed {
+        url: "https://news.example/feed.xml".into(),
+        name: String::new(),
+        group: None,
+        error: Some("you follow that feed already".into()),
+    });
+    out.push(Dialog::RemoveFeeds { feed: Some("1".into()), name: "Harbour News".into() });
+    // One signed in to with a certificate, kept on two servers, one of them allowed; and one
+    // signed in to with a Windows account.
+    let mut directory = mailcraft_engine::model::LdapDirectory {
+        id: "ldap-2".into(),
+        name: "Studio Lantern".into(),
+        server: mailcraft_engine::model::ServerConfig { host: "ldap.studio.example".into(), port: 636, ..Default::default() },
+        filter: "(department=Sound)".into(),
+        sign_in: mailcraft_engine::model::LdapSignIn::Certificate,
+        certificate: Some(mailcraft_engine::model::LdapCertificate { name: "Riley Berg".into(), fingerprint: "3f".into() }),
+        others: vec![mailcraft_engine::model::ServerConfig { host: "ldap2.studio.example".into(), port: 636, ..Default::default() }],
+        ..Default::default()
+    };
+    let mut form = crate::dialogs::LdapForm::of(Some(&directory));
+    form.others.push((mailcraft_engine::model::ServerConfig { host: "ldap3.studio.example".into(), port: 636, ..Default::default() }, false));
+    out.push(Dialog::Directory(Box::new(form)));
+    (directory.sign_in, directory.certificate, directory.user) = (mailcraft_engine::model::LdapSignIn::Domain, None, "STUDIO\\riley".into());
+    out.push(Dialog::Directory(Box::new(crate::dialogs::LdapForm::of(Some(&directory)))));
     out
 }
 
-/// How many [`checked`] has: the last on the list.
+/// How many [`feeds`] has: the last on the list.
+const FEEDS: usize = 5;
+
+/// What a news feed asks, and its groups (issue #543), which need one followed: it's added as its
+/// dialog is asked for, its server's answer made up here.
+fn feeds(a: &mut MailApp, k: usize) -> Option<Dialog> {
+    use mailcraft_engine::model::feed::{FeedRead, FoundFeed};
+    use mailcraft_engine::model::{Event, Job};
+    let gave = match k {
+        0 => FeedRead::Page {
+            found: ["Harbour News", "Harbour News: sport", ""]
+                .iter()
+                .enumerate()
+                .map(|(i, t)| FoundFeed { url: format!("https://news.example/{i}.xml"), title: (*t).into() })
+                .collect(),
+        },
+        1 | 2 => FeedRead::SignIn { refused: k == 2 },
+        3 | 4 => {
+            let account = a.session.feeds_account().map(str::to_string);
+            if account.as_ref().is_none_or(|x| a.session.folder(x, "Town").is_none()) {
+                a.session.run("feed.add", &json!({"url": "http://news.example/feed.xml", "open": false})).ok()?;
+                let account = a.session.feeds_account()?.to_string();
+                a.session.run("folder.create", &json!({"account": account, "name": "Town"})).ok()?;
+            }
+            let account = a.session.feeds_account()?.to_string();
+            let town = a.session.folder(&account, "Town")?.clone();
+            return Some(if k == 3 { Dialog::new_folder(&account, Some("Town")) } else { Dialog::delete_folder(&town) });
+        }
+        _ => return None,
+    };
+    a.session.run("feed.add", &json!({"url": format!("http://news{k}.example/"), "open": false})).ok()?;
+    let id = a.session.feeds().last()?.id.clone();
+    for job in a.session.take_jobs() {
+        match job {
+            Job::FetchFeed { account, feed, asked, .. } if feed.id == id => {
+                a.session.apply(Event::FeedFetched { account, feed: feed.id, asked, read: gave.clone() });
+            }
+            Job::FetchFeed { .. } => {}
+            job => a.session.push_job(job),
+        }
+    }
+    let f = a.session.feeds().iter().find(|f| f.id == id)?.clone();
+    Dialog::for_waiting_feed(&a.session, &f)
+}
+
+/// How many [`checked`] has: they come before the later ones.
 const CHECKED: usize = 4;
 
 /// Add account as its settings were checked, after the rest: the session keeps only its latest
@@ -135,7 +271,7 @@ fn all(a: &mut MailApp) -> Vec<Option<Dialog>> {
     vec![
         Some(Dialog::add_account()),
         Some(Dialog::move_to()),
-        Some(Dialog::ConfirmDelete { count: 2, one: None }),
+        Some(Dialog::ConfirmDelete { count: 2, keys: Vec::new(), one: None, window: false }),
         Some(Dialog::ConfirmDeleteContact { uid: "zoe".into(), name: "Zoe Park".into() }),
         Some(Dialog::EmptySubject),
         Some(Dialog::SendCheck(vec![
@@ -190,6 +326,7 @@ fn all(a: &mut MailApp) -> Vec<Option<Dialog>> {
             total: 7,
             unread: 3,
             size: 20_480,
+            count: Default::default(),
             archive: None,
         }),
         // A folder's own AutoArchive setting (issue #180), deleting its old mail.
@@ -200,6 +337,7 @@ fn all(a: &mut MailApp) -> Vec<Option<Dialog>> {
             total: 2,
             unread: 0,
             size: 4_096,
+            count: Default::default(),
             archive: crate::dialogs::FolderArchiveForm::new(&a.session, "sample", "Projects", "")
                 .map(|f| Box::new(crate::dialogs::FolderArchiveForm { mode: crate::dialogs::FolderMode::Own, ..f })),
         }),
@@ -208,6 +346,7 @@ fn all(a: &mut MailApp) -> Vec<Option<Dialog>> {
             url: "webcal://holidays.example/de.ics".into(),
             name: String::new(),
             google: None,
+            account: None,
             error: Some("HTTP 404".into()),
         }),
         Some(Dialog::AddSharedMailbox { account: "sample".into(), address: "sales@contoso.example".into(), error: Some("already open".into()) }),
@@ -260,7 +399,14 @@ fn all(a: &mut MailApp) -> Vec<Option<Dialog>> {
         Some(Dialog::add_account_with("zoe@hotmail.com", true)),
         Some(Dialog::Signature(Box::new(crate::dialogs::SignatureForm::new(&a.session, "sample", false)))),
         Some(Dialog::Signature(Box::new(crate::dialogs::SignatureForm::new(&a.session, "sample", true)))),
-        Some(Dialog::Password { account: "sample".into(), email: "x".into(), user: "riley".into(), password: String::new(), remember: false }),
+        Some(Dialog::Password {
+            account: "sample".into(),
+            email: "x".into(),
+            user: "riley".into(),
+            password: String::new(),
+            remember: false,
+            browser: false,
+        }),
         Some(Dialog::Certificate { account: "sample".into(), path: "riley.p12".into(), data: None, password: String::new() }),
         Some(Dialog::Certificate { account: "sample".into(), path: String::new(), data: None, password: String::new() }),
         Some(Dialog::Backup(Default::default())),
@@ -318,9 +464,9 @@ fn all(a: &mut MailApp) -> Vec<Option<Dialog>> {
         // Shown with nothing open behind them (their own views' shots have the event, task and
         // contact forms filled in the window).
         Some(Dialog::SaveChanges),
-        Some(Dialog::CtrlEnter { remember: false }),
+        Some(Dialog::CtrlEnter { remember: false, agents: false }),
         Some(Dialog::SaveOnClose(2)),
-        Some(Dialog::LostOnClose { unsent: 1, changes: 2, sending: 1 }),
+        Some(Dialog::LostOnClose { unsent: 1, changes: 2, sending: 1, kept: 0 }),
         Some(Dialog::UpdateOnClose(crate::UpdateState::Ready { version: "0.44.0".into(), asks: Default::default() })),
         Some(Dialog::ImportOnClose { file: r"C:\Users\riley\Documents\Outlook Files\riley.pst".into(), permille: Some(420) }),
         Some(Dialog::Compacting { account: "sample".into(), closing: false, since: None }),
@@ -348,15 +494,15 @@ fn all(a: &mut MailApp) -> Vec<Option<Dialog>> {
         Some(Dialog::Contact(Box::default())),
         crate::pim_dialogs::FollowUpForm::for_selection(&a.session, true).map(|f| Dialog::FollowUp(Box::new(f))),
         crate::pim_dialogs::SnoozeForm::for_selection(&a.session).map(|f| Dialog::Snooze(Box::new(f))),
-        event.as_ref().map(|e| Dialog::Propose(Box::new(crate::pim_dialogs::ProposeForm::new(&a.session, e)))),
+        event.as_ref().map(|e| Dialog::Propose(Box::new(crate::pim_dialogs::ProposeForm::new(&a.session, None, e)))),
         Some(Dialog::WaitingInvites(Box::default())),
         event.as_ref().map(|e| Dialog::OpenRecurring { account: String::new(), uid: e.uid.clone(), occurrence: e.start, summary: e.summary.clone() }),
         event
             .as_ref()
             .map(|e| Dialog::PassMeeting(crate::pim_dialogs::PassForm::new(crate::pim_dialogs::Passing::Forward, None, &e.uid, &e.summary, None))),
-        event.as_ref().map(|e| Dialog::CancelMeeting(crate::pim_dialogs::CancelForm::new("", &e.uid, &e.summary, None))),
+        event.as_ref().map(|e| Dialog::CancelMeeting(crate::pim_dialogs::CancelForm::new("", None, &e.uid, &e.summary, None))),
         Some(Dialog::names_for(crate::dialogs::NamesFor::Calendars, "")),
-        Some(Dialog::NewTaskList { name: "Errands".into(), error: None }),
+        Some(Dialog::NewTaskList { name: "Errands".into(), account: None, error: None }),
         Some(Dialog::SearchFolder(Box::new(crate::dialogs::SearchFolderForm::new()))),
         Some(Dialog::QuickStep(Box::new(crate::dialogs::QuickStepForm {
             name: "To the tracker".into(),

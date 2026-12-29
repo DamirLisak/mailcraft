@@ -112,6 +112,17 @@ pub(super) fn days(s: &Session, st: &mut UiState, ui: &mut Ui, items: &[AgendaIt
     });
 }
 
+/// A calendar's name over its pane, side by side: two accounts' "Calendar" say which is whose.
+fn pane_label(s: &Session, cols: &Columns, (account, id, name): (&str, &str, &str)) -> String {
+    let label = calendar_name(id, name);
+    if cols.cals.iter().filter(|(_, _, n, _)| n == name).count() > 1
+        && let Some(a) = s.account(account)
+    {
+        return format!("{label} · {}", a.config.email);
+    }
+    label
+}
+
 /// The calendars' headings, side by side: the name on its colour, × to hide it.
 fn calendar_headings(s: &Session, t: &Tokens, ui: &mut Ui, cols: &Columns, width: f32, acts: &mut Vec<Action>) {
     let (names, _) = ui.allocate_exact_size(vec2(width, 24.0), Sense::hover());
@@ -119,13 +130,7 @@ fn calendar_headings(s: &Session, t: &Tokens, ui: &mut Ui, cols: &Columns, width
     for (j, (account, id, name, c)) in cols.cals.iter().enumerate() {
         let r = Rect::from_min_size(pos2(names.min.x + cols.pane_x(j), names.min.y), vec2(cols.pane, 24.0)).shrink2(vec2(0.0, 1.0));
         ui.painter().rect_filled(m.rect(r), 3.0, color(*c, t).gamma_multiply(if t.dark { 0.45 } else { 0.3 }));
-        let mut label = calendar_name(id, name);
-        // Two accounts' "Calendar": which is whose.
-        if cols.cals.iter().filter(|(_, _, n, _)| n == name).count() > 1
-            && let Some(email) = s.account(account).map(|a| a.config.email.clone())
-        {
-            label = format!("{label} · {email}");
-        }
+        let label = pane_label(s, cols, (account, id, name));
         ui.painter().with_clip_rect(m.rect(r.shrink2(vec2(6.0, 0.0)).with_max_x(r.max.x - 24.0))).text(
             m.pos(pos2(r.min.x + 8.0, r.center().y)),
             m.align(Align2::LEFT_CENTER),
@@ -215,14 +220,15 @@ fn all_day_strip(s: &Session, t: &Tokens, ui: &mut Ui, items: &[AgendaItem], col
             pos2(strip.min.x + cols.day_x(a, j) + 2.0, strip.min.y + 3.0 + 20.0 * lane as f32),
             vec2(cols.cw * (b - a + 1) as f32 - 4.0, 18.0),
         );
-        let resp = chip(ui, t, m.rect(r), it, &title_of(it), s.movable(it));
+        let grip = moving::grip(s, it);
+        let resp = chip(s, ui, t, m.rect(r), it, &title_of(it), grip);
         if resp.clicked()
             && let Some(act) = open(s, it)
         {
             acts.push(act);
         }
         // Dragged along the days (issue #192): by as many days as its first column went.
-        if let Some(drag) = moving::dragged(ui, &resp, m.rect(r)) {
+        if let Some(drag) = moving::dragged(ui, &resp, m.rect(r), grip) {
             // Where the end of it on its first day went (its right end, right to left).
             let first = m.rect(Rect::from_min_size(drag.top_left, r.size())).min.x;
             let to = cols.column_at(first + cols.cw / 2.0 - strip.min.x);
@@ -232,7 +238,7 @@ fn all_day_strip(s: &Session, t: &Tokens, ui: &mut Ui, items: &[AgendaItem], col
             let day = crate::i18n::date(&dates::day_short(day_of(it.start, s) + by_days, &s.clock));
             moving::ghost(ui, t, ghost, &format!("{} · {day}", title_of(it)));
             if drag.done
-                && let Some(act) = moving::moved(it, by)
+                && let Some(act) = moving::moved(ui, s, it, by)
             {
                 acts.push(act);
             }
@@ -298,9 +304,11 @@ fn new_event_slots(s: &Session, t: &Tokens, ui: &mut Ui, cols: &Columns, grid: R
     let (k, cw) = (cols.k, cols.cw);
     let m = crate::bidi::Mirror::new(grid);
     for j in 0..k {
+        let whose = cols.cals.get(j).filter(|_| k > 1).map(|(account, id, name, _)| pane_label(s, cols, (account, id, name)));
         for i in 0..cols.n {
             let col = m.rect(Rect::from_min_size(pos2(grid.min.x + cols.day_x(i, j), grid.min.y), vec2(cw, grid.height())));
             let r = ui.interact(col, ui.scope_id().with(("hours", cols.day(i), j)), Sense::click_and_drag());
+            crate::widgets::named(ui, &r, &spoken_empty(s, cols.day(i), whose.as_deref()), true, None);
             let half_at = |y: f32| ((y - grid.min.y) / (HOUR / 2.0)).floor().clamp(0.0, 47.0);
             let cal = cols.cals.get(j).filter(|_| k > 1);
             let day0 = s.local_midnight(cols.day(i));
@@ -330,11 +338,14 @@ fn new_event_slots(s: &Session, t: &Tokens, ui: &mut Ui, cols: &Columns, grid: R
             }
             // Clicked: the half hour lit up, as long as a drag over it alone (issue #381; the
             // form's own length, an hour, was more than what the light showed).
-            if r.clicked()
+            if r.clicked_by(egui::PointerButton::Primary)
                 && let Some(p) = r.interact_pointer_pos()
             {
                 let at = day0 + half_at(p.y) as i64 * 1800;
                 acts.push(new_event_between(s, at, at + 1800, cal));
+            } else if pressed_without_pointer(&r) {
+                let (from, to) = at_nine(s, cols.day(i));
+                acts.push(new_event_between(s, from, to, cal));
             }
         }
     }
@@ -376,8 +387,8 @@ fn timed_events(s: &Session, t: &Tokens, ui: &mut Ui, items: &[AgendaItem], cols
                 text.push_str(if w <= r.width() - 8.0 { " · " } else { "\n" });
                 text.push_str(&it.location);
             }
-            let movable = s.movable(it);
-            let resp = chip(ui, t, r, it, &text, movable);
+            let grip = moving::grip(s, it);
+            let resp = chip(s, ui, t, r, it, &text, grip);
             // Its top and bottom edges dragged (issue #318), where they're its start and end (not
             // where the day cuts it): when it starts, or ends.
             let ends = moving::Edges {
@@ -388,7 +399,7 @@ fn timed_events(s: &Session, t: &Tokens, ui: &mut Ui, items: &[AgendaItem], cols
                 ends: (it.start >= day0, it.end <= day1),
                 label: &|a: i64, b: i64| format!("{}\n{} – {}", title_of(it), hm(a, s), hm(b, s)),
             };
-            let edge_clicked = movable && moving::edges(ui, t, it, r, &ends, acts);
+            let edge_clicked = grip == moving::Grip::Moves && moving::edges(ui, t, it, r, &ends, acts);
             if (resp.clicked() || edge_clicked)
                 && let Some(a) = open(s, it)
             {
@@ -396,7 +407,7 @@ fn timed_events(s: &Session, t: &Tokens, ui: &mut Ui, items: &[AgendaItem], cols
             }
             // Dragged to another time, or day (issue #192): the day under the pointer (shown in
             // its own calendar's pane), its time as far as its top went, in quarter hours.
-            if let Some(drag) = moving::dragged(ui, &resp, r) {
+            if let Some(drag) = moving::dragged(ui, &resp, r, grip) {
                 let to = cols.column_at(m.x(drag.pointer.x) - grid.min.x);
                 let later = moving::quarters((drag.top_left.y - r.min.y) / HOUR * 3600.0);
                 let by = s.local_midnight(cols.day(to)) - day0 + later;
@@ -404,7 +415,7 @@ fn timed_events(s: &Session, t: &Tokens, ui: &mut Ui, items: &[AgendaItem], cols
                 let ghost = m.rect(Rect::from_min_size(pos2(x, r.min.y + later as f32 / 3600.0 * HOUR), vec2(cw - 6.0, r.height())));
                 moving::ghost(ui, t, ghost, &format!("{}\n{} – {}", title_of(it), hm(it.start + by, s), hm(it.end + by, s)));
                 if drag.done
-                    && let Some(a) = moving::moved(it, by)
+                    && let Some(a) = moving::moved(ui, s, it, by)
                 {
                     acts.push(a);
                 }

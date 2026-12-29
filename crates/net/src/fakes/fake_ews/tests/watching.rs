@@ -96,6 +96,51 @@ fn an_appointment_made_elsewhere_comes_with_the_next_look() {
     assert!(!after.iter().any(|e| matches!(e, Event::DavSynced { .. })), "{after:?}");
 }
 
+/// Issue #388, still in 0.46: an appointment made in OWA the server said nothing of (no notice for
+/// a quarter of an hour) came with the next full sync. Each look at the Inbox asks what changed
+/// last in the calendar.
+#[test]
+fn an_appointment_the_server_says_nothing_of_comes_with_a_look() {
+    let m = mailbox("watch-unsaid", &[], |_| {});
+    until(&m.pool, "the calendars read", |e| matches!(e, Event::DavSynced { .. }));
+    let full_syncs = listings(&m.data);
+    {
+        let mut d = m.data.lock().unwrap();
+        let cal = d.by_name("Calendar").unwrap().id.clone();
+        let item =
+            parse("<t:CalendarItem><t:Subject>Made in OWA</t:Subject><t:Start>2026-12-04T09:00:00Z</t:Start><t:UID>owa-4</t:UID></t:CalendarItem>");
+        d.pim.push(PimItem::new("OWA4", cal, item.kids[0].clone()));
+        d.unnoticed();
+    }
+    let made = |e: &Event| matches!(e, Event::DavSynced { sync, .. } if sync.events.iter().any(|x| x.event.summary == "Made in OWA"));
+    until(&m.pool, "the appointment read", made);
+    assert_eq!(listings(&m.data), full_syncs, "by a look, not a full sync");
+    std::thread::sleep(LOOK * 8);
+    let after: Vec<Event> = std::iter::from_fn(|| m.pool.wait(Duration::ZERO)).collect();
+    assert!(!after.iter().any(|e| matches!(e, Event::DavSynced { .. })), "read once: {after:?}");
+}
+
+/// A contact changed elsewhere as the subscription was lost is read once it's made again: the new
+/// one tells only what changes after it.
+#[test]
+fn what_changed_as_the_subscription_was_lost_is_read() {
+    let m = mailbox("watch-lost", &[], |_| {});
+    until(&m.pool, "the calendars read", |e| matches!(e, Event::DavSynced { .. }));
+    eventually("subscribed", || !m.data.lock().unwrap().subscriptions.is_empty());
+    // Lost after it answered once: one lost before then is made again and reads nothing (on a
+    // slow machine it went before its first look, and the contact never came).
+    let asked = m.data.lock().unwrap().get_events_asked;
+    eventually("a look answered", || m.data.lock().unwrap().get_events_asked > asked);
+    {
+        let mut d = m.data.lock().unwrap();
+        let contacts = d.by_name("Contacts").unwrap().id.clone();
+        d.pim.push(PimItem::new("C9", contacts, parse("<t:Contact><t:DisplayName>Max Stone</t:DisplayName></t:Contact>").kids[0].clone()));
+        d.drop_subscriptions();
+    }
+    let met = |e: &Event| matches!(e, Event::DavSynced { sync, .. } if sync.cards.iter().any(|k| k.card.display() == "Max Stone"));
+    until(&m.pool, "the contact read", met);
+}
+
 /// Mail marked read or unread in another program, in a folder a rule files into, changes here
 /// with the next look too (the reporter's: it waited for the full sync, as new mail did).
 #[test]
@@ -207,7 +252,7 @@ fn whats_changed_is_asked_between_looks_at_the_inbox() {
     until(&m.pool, "the calendars read", |e| matches!(e, Event::DavSynced { .. }));
     m.data.lock().unwrap().deliver(&m.projects, &mail("Asked"), false, "2026-11-28T15:20:00Z");
     let seen = until(&m.pool, "Projects read", |e| matches!(e, Event::FolderChanged { folder, .. } if folder == "Projects"));
-    let inbox_read = seen.iter().any(|e| matches!(e, Event::Status { status: SyncStatus::Syncing { folder }, .. } if folder == "INBOX"));
+    let inbox_read = seen.iter().any(|e| matches!(e, Event::Status { status: SyncStatus::Syncing { folder, .. }, .. } if folder == "INBOX"));
     assert!(!inbox_read, "read when asked, not with the Inbox's look: {seen:?}");
 }
 
@@ -225,7 +270,7 @@ fn a_long_full_sync_doesnt_hold_the_look_up() {
     m.data.lock().unwrap().mail_slow = Some(LOOK * 2);
     m.pool.submit(Job::SyncAll { account: "watch-long".into() });
     // The Inbox read, the rest of the folders to go: mail comes.
-    until(&m.pool, "a folder past the Inbox", |e| matches!(e, Event::Status { status: SyncStatus::Syncing { folder }, .. } if folder != "INBOX"));
+    until(&m.pool, "a folder past the Inbox", |e| matches!(e, Event::Status { status: SyncStatus::Syncing { folder, .. }, .. } if folder != "INBOX"));
     let inbox = m.data.lock().unwrap().by_name("Inbox").unwrap().id.clone();
     m.data.lock().unwrap().deliver(&inbox, &mail("During the full sync"), false, "2026-11-28T15:10:00Z");
     let done = |e: &Event| matches!(e, Event::Transfer { transfer, .. } if transfer.kind == mailcraft_model::job::TransferKind::Receiving && !transfer.state.is_open());
@@ -467,4 +512,22 @@ fn send_receive_during_a_pass_reads_the_calendar_again() {
     let seen = until(&m.pool, "the pass", |e| matches!(e, Event::DavSynced { sync, .. } if sync.calendars.is_some() && !sync.people_only));
     let Some(Event::DavSynced { sync, .. }) = seen.last() else { panic!("{seen:?}") };
     assert!(sync.events.iter().any(|e| e.event.summary == "Made in OWA"), "read by the pass under way");
+}
+
+/// A subscription lost before it ever answered (a load balancer sending each look to another
+/// server) is made again, and nothing more: what it could have missed is nothing. Each loss had
+/// the calendars and contacts read whole, every half minute (found reviewing #388).
+#[test]
+fn a_subscription_that_never_answered_reads_nothing_when_lost() {
+    let m = mailbox("watch-never", &[], |d| d.subscriptions_lost = true);
+    until(&m.pool, "the calendars read", |e| matches!(e, Event::DavSynced { .. }));
+    let asked = m.data.lock().unwrap().get_events_asked;
+    let (mut read, end) = (0, Instant::now() + Duration::from_secs(20));
+    while m.data.lock().unwrap().get_events_asked < asked + 4 && Instant::now() < end {
+        if let Some(e) = m.pool.wait(Duration::from_millis(100)) {
+            read += usize::from(matches!(e, Event::DavSynced { .. }));
+        }
+    }
+    assert!(m.data.lock().unwrap().get_events_asked >= asked + 4, "lost again and again");
+    assert_eq!(read, 0, "nothing read for a subscription that never answered");
 }

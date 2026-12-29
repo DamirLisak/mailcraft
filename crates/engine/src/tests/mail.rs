@@ -66,6 +66,12 @@ fn open_marks_read_and_shows_text_and_attachments() {
         let zone = std::fs::read_to_string(format!("{}:Zone.Identifier", doc.display())).unwrap();
         assert!(zone.contains("ZoneId=3"), "{zone}");
     }
+    // macOS' own mark on whatever is saved, for Gatekeeper to look at it.
+    #[cfg(target_os = "macos")]
+    {
+        let mark = std::process::Command::new("/usr/bin/xattr").args(["-p", "com.apple.quarantine"]).arg(&out).output().unwrap();
+        assert!(String::from_utf8_lossy(&mark.stdout).contains(";MailCraft;"), "{mark:?}");
+    }
     // Saved to be opened by another app: never something that runs code.
     let exe = s.store.as_ref().unwrap().root().join("colour-key.png.exe");
     let refused = s.run("attachment.save", &json!({"index": 0, "path": exe.to_string_lossy(), "open": true}));
@@ -317,6 +323,24 @@ hi
     assert_eq!(s.windows.len(), keys.len().min(crate::session::MAX_WINDOWS));
 }
 
+/// "Everything with them…" lists mail from every folder; one of them clicked while
+/// another folder is shown opens in its window, not refused as not in the list (#547). A key no
+/// folder holds is still refused.
+#[test]
+fn a_message_from_another_folder_opens_in_its_window() {
+    let mut s = sample_session("window-other-folder");
+    assert_eq!(s.view_title(), "Inbox");
+    let k = s.folder_state("sample", "Sent").messages.first().map(|m| m.key.clone()).unwrap();
+    assert!(s.summary(&k).is_none(), "not in the list shown");
+    s.run("message.popOut", &json!({"key": k.to_id()})).unwrap();
+    assert_eq!(s.windows.len(), 1);
+    assert_eq!(s.windows[0].key, k);
+    let mut gone = k.clone();
+    gone.uid = u32::MAX;
+    assert!(s.run("message.popOut", &json!({"key": gone.to_id()})).is_err());
+    assert_eq!(s.windows.len(), 1);
+}
+
 /// A message waiting in the reading pane and in a window of its own is parsed once when it
 /// comes, both showing that one parse (each frame copies it for nothing); a reply quotes a copy
 /// of its own, the one shown left as it was.
@@ -535,11 +559,20 @@ fn only_mail_that_arrives_later_is_announced() {
     let news: Vec<String> = s.take_new_mail().into_iter().map(|m| m.subject).collect();
     assert_eq!(news, vec!["m5".to_string()]);
     assert!(s.take_new_mail().is_empty(), "announced once");
+    // Counted on the taskbar till a window is used, or it's read elsewhere (issue #542).
+    assert_eq!(s.came_in(), 1, "not the backlog, nor the read or old one");
+    save(vec![m(7, false, 5), m(5, true, 10), m(2, false, 60), m(1, false, 120)]);
+    s.apply(Event::FolderChanged { account: id.clone(), folder: "INBOX".into() });
+    assert_eq!(s.came_in(), 1, "7 came, 5 was read elsewhere");
+    s.window_used();
+    assert_eq!(s.came_in(), 0);
+    s.take_new_mail();
     // Switched off: nothing.
     s.run("view.notifications", &json!({"on": false})).unwrap();
-    save(vec![m(6, false, 1), m(5, false, 10)]);
+    save(vec![m(8, false, 1), m(7, false, 10)]);
     s.apply(Event::FolderChanged { account: id.clone(), folder: "INBOX".into() });
     assert!(s.take_new_mail().is_empty());
+    assert_eq!(s.came_in(), 0);
 }
 
 /// A new account whose Inbox was empty at its first sync: nothing said the Inbox changed, so

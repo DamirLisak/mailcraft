@@ -2,18 +2,32 @@
 //! Exchange transports share (`exchange::window`).
 
 use super::*;
-use crate::exchange::window::{self, Window};
+use crate::exchange::categories;
+use crate::exchange::window::{self, Ahead, Window};
+use crate::sync::Midway;
 
 /// Bring one folder's cache up to date.
 pub fn sync_folder(c: &Client, st: &mut State, store: &Store, account: &str, folder: &str, opts: &SyncOptions) -> Result<SyncReport> {
-    sync_folder_as(c, st, store, account, folder, opts, store.removals(account))
+    sync_folder_as(c, st, store, account, folder, opts, store.removals(account), &mut || {})
 }
 
 /// [`sync_folder`] for a worker that started when its account had been removed `seen` times: a
 /// removal since, while the sync talks to the server, has it write nothing of the account again.
-pub fn sync_folder_as(c: &Client, st: &mut State, store: &Store, account: &str, folder: &str, opts: &SyncOptions, seen: u64) -> Result<SyncReport> {
+pub fn sync_folder_as(
+    c: &Client,
+    st: &mut State,
+    store: &Store,
+    account: &str,
+    folder: &str,
+    opts: &SyncOptions,
+    seen: u64,
+    midway: &mut dyn Midway,
+) -> Result<SyncReport> {
     let id = st.mailbox(folder)?.to_string();
-    c.in_folder(&id, || window::sync_folder_as(c, st, store, account, folder, opts, seen))
+    c.in_folder(&id, || {
+        categories::give(c, st, store, (account, seen), folder)?;
+        window::sync_folder_as(c, st, store, account, folder, opts, seen, midway)
+    })
 }
 
 impl Window for Client {
@@ -28,8 +42,8 @@ impl Window for Client {
         self.still_in(id, ids)
     }
 
-    /// EWS says whether it's read, flagged (and done) or a draft, and a flag's day and reminder;
-    /// answered and categories stay as they are.
+    /// EWS says whether it's read, flagged (and done) or a draft, its categories, and a flag's
+    /// day and reminder; answered stays as it is.
     fn merged(&self, kept: &Flags, server: &Flags) -> Flags {
         let mut next = Flags {
             seen: server.seen,
@@ -39,8 +53,17 @@ impl Window for Client {
             reminder: server.reminder,
             ..kept.clone()
         };
+        categories::merged(&mut next, server);
         next.set_keyword(mailcraft_model::FOLLOW_UP_COMPLETE, server.follow_up_complete());
         next
+    }
+
+    fn categories(&self) -> &categories::Categories {
+        &self.categories
+    }
+
+    fn categorize(&self, ids: &[String], keyword: &str, on: bool) -> Result<()> {
+        self.categorize_items(ids, keyword, on)
     }
 
     fn headers_of(&self, missing: &[String], _listed: Vec<El>) -> Result<Vec<El>> {
@@ -59,7 +82,7 @@ impl Window for Client {
         u64::from(m.size) <= u64::from(opts.prefetch_max_bytes)
     }
 
-    fn source(&self, id: &str, _opts: &SyncOptions) -> Result<Option<Vec<u8>>> {
-        self.download(id).map(Some)
+    fn source(&self, id: &str, _opts: &SyncOptions) -> Result<Ahead> {
+        self.download(id).map(Ahead::Came)
     }
 }

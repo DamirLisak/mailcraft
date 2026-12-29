@@ -142,25 +142,47 @@ pub fn long_date(day: i64) -> String {
     tf!("{weekday}, {day} {month} {year}", weekday = tl!(dates::weekday_long(day)), day = d, month = date_month_name(m), year = y)
 }
 
+/// The most small months shown unasked, where they fit.
+const MONTHS_FIT: i64 = 3;
+/// The grip under the months.
+const GRIP_H: f32 = 12.0;
+/// Between one small month and the next.
+const MONTHS_GAP: f32 = 8.0;
+
+/// How many small months the side pane shows, `tall` as it is: as many as were asked for, or as
+/// fit over the calendars with none of those pushed out of sight (issue #496).
+fn months_shown(s: &Session, st: &UiState, tall: f32) -> u8 {
+    let asked = s.prefs.calendar_months.clamp(1, 6);
+    let Some((month, under)) = st.months_room.filter(|_| asked == 1 && s.prefs.months_fit) else { return asked };
+    let more = (1..MONTHS_FIT).take_while(|n| (*n as f32 + 1.0) * month + *n as f32 * MONTHS_GAP + under <= tall).count();
+    u8::try_from(more).unwrap_or(0).saturating_add(1)
+}
+
 /// The months of the side pane, one under another (Outlook's date navigator, pulled down for
-/// more), and a grip under them to drag for more or fewer.
-fn months(s: &Session, st: &mut UiState, ui: &mut Ui, acts: &mut Vec<Action>) {
+/// more), and a grip under them to drag for more or fewer. How tall one is.
+fn months(s: &Session, st: &mut UiState, ui: &mut Ui, acts: &mut Vec<Action>, count: u8) -> f32 {
     let t = st.tokens;
     let shown = st.mini_month.unwrap_or_else(|| {
         let (y, m, _) = civil_from_days(s.cal_day());
         y * 12 + i64::from(m) - 1
     });
-    let count = s.prefs.calendar_months.clamp(1, 6);
+    let mut tall = 0.0;
     // The days with events, looked up once for all the months shown.
     let busy = busy_days(s, grid_start(s, shown), grid_start(s, shown + i64::from(count) - 1) + 42);
     for k in 0..i64::from(count) {
         if k > 0 {
-            ui.add_space(8.0);
+            ui.add_space(MONTHS_GAP);
         }
-        mini_month(s, st, ui, acts, MiniMonth { first: shown, month: shown + k, arrows: k == 0, bar: false, busy: &busy });
+        let top = ui.cursor().top();
+        ui.scope(|ui| {
+            // Its rows close together: a second month in what was between them (issue #496).
+            ui.spacing_mut().item_spacing.y = 0.0;
+            mini_month(s, st, ui, acts, MiniMonth { first: shown, month: shown + k, arrows: k == 0, bar: false, busy: &busy });
+        });
+        tall = ui.cursor().top() - top;
     }
     // The grip: dragged down, one more month for each month's height; up, one fewer.
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 12.0), Sense::click_and_drag());
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), GRIP_H), Sense::click_and_drag());
     let c = if resp.hovered() || resp.dragged() { t.dim } else { t.border };
     ui.painter().line_segment([pos2(r.center().x - 14.0, r.center().y), pos2(r.center().x + 14.0, r.center().y)], egui::Stroke::new(2.0, c));
     let resp = resp.on_hover_text(tl!("Drag down to show more months")).on_hover_cursor(egui::CursorIcon::ResizeVertical);
@@ -179,14 +201,20 @@ fn months(s: &Session, st: &mut UiState, ui: &mut Ui, acts: &mut Vec<Action>) {
         }
     }
     crate::menus::right_click(&resp, |ui| {
+        let fit = s.prefs.months_fit && s.prefs.calendar_months <= 1;
+        if ui.radio(fit, tl!("As many months as fit")).clicked() {
+            acts.push(Action::Run("calendar.months", json!({"fit": true})));
+            ui.close();
+        }
         for n in 1..=6u8 {
             let label = if n == 1 { tl!("1 month").to_string() } else { tf!("{n} months", n = n) };
-            if ui.radio(count == n, label).clicked() {
+            if ui.radio(!fit && count == n, label).clicked() {
                 acts.push(Action::Run("calendar.months", json!({"count": n})));
                 ui.close();
             }
         }
     });
+    tall
 }
 
 /// The To-Do Bar's month beside the mail: this month until its arrows move it, the days with
@@ -321,6 +349,7 @@ fn mini_month(s: &Session, st: &mut UiState, ui: &mut Ui, acts: &mut Vec<Action>
             let d = week_start + i;
             let r = mr.rect(Rect::from_min_size(row0 + vec2(week_number_w + w * i as f32, 0.0), vec2(w, MINI_ROW_H)));
             let resp = ui.interact(r, ui.scope_id().with(("small-month-day", month, d)), Sense::click());
+            widgets::named(ui, &resp, &long_date(d), true, Some(picked(d)));
             let (_, dm, dd) = civil_from_days(d);
             if d == now {
                 ui.painter().circle_filled(r.center(), 12.0, t.accent);
@@ -432,17 +461,18 @@ fn open(s: &Session, item: &AgendaItem) -> Option<Action> {
     if item.task {
         return Dialog::open_task(s, &item.uid).map(Action::Dialog);
     }
-    Dialog::open_item(s, &item.account, &item.uid, item.occurrence).map(Action::Dialog)
+    Dialog::open_shown(s, &item.account, &item.calendar, &item.uid, item.occurrence)
 }
 
-/// An event's (or a task's) box: clicked, it opens; `movable`, it's dragged to another time or
+/// An event's (or a task's) box: clicked, it opens; with a `grip`, it's dragged to another time or
 /// day (issue #192).
-fn chip(ui: &mut Ui, t: &Tokens, rect: Rect, item: &AgendaItem, text: &str, movable: bool) -> egui::Response {
+fn chip(s: &Session, ui: &mut Ui, t: &Tokens, rect: Rect, item: &AgendaItem, text: &str, grip: moving::Grip) -> egui::Response {
     // The same meeting can be in two calendars (two accounts', or an account's and a shared
     // mailbox's) at the same time: told apart by whose it is, or the click went to neither and
     // started a new event behind them.
-    let sense = if movable { Sense::click_and_drag() } else { Sense::click() };
+    let sense = if grip != moving::Grip::None { Sense::click_and_drag() } else { Sense::click() };
     let resp = ui.interact(rect, ui.scope_id().with(("chip", &item.account, &item.calendar, &item.uid, item.start)), sense);
+    widgets::named(ui, &resp, &spoken(s, item), true, None);
     // A category's colour, as Outlook draws a categorized appointment; else its calendar's.
     let c = item.category.map_or_else(|| color(item.color, t), |i| theme::category_color(i, t.dark));
     let tentative = item.needs_reply || item.status == "TENTATIVE" || matches!(item.show_as, ShowAs::Tentative | ShowAs::Free);
@@ -612,6 +642,7 @@ fn month(s: &Session, t: &Tokens, ui: &mut Ui, items: &[AgendaItem], d0: i64, ac
                 ui.painter().text(num_pos, Align2::CENTER_CENTER, dd.to_string(), theme::regular(crate::sizes::CAPTION), ink);
             }
             let bg = ui.interact(r, ui.scope_id().with(("month-day", d)), Sense::click());
+            widgets::named(ui, &bg, &spoken_empty(s, d, None), true, None);
             let todays: Vec<&AgendaItem> =
                 items.iter().filter(|it| day_of(it.start, s) <= d && day_of(it.end.max(it.start + 1) - 1, s) >= d).collect();
             let fit = ((rh - 26.0) / pitch).floor().max(0.0) as usize;
@@ -619,7 +650,8 @@ fn month(s: &Session, t: &Tokens, ui: &mut Ui, items: &[AgendaItem], d0: i64, ac
             for (k, it) in todays.iter().take(shown).enumerate() {
                 let cr = mr.rect(Rect::from_min_size(at.min + vec2(3.0, 24.0 + pitch * k as f32), vec2(cw - 6.0, chip_h)));
                 let text = if it.all_day { title_of(it) } else { format!("{} {}", hm(it.start, s), title_of(it)) };
-                let resp = chip(ui, t, cr, it, &text, s.movable(it));
+                let grip = moving::grip(s, it);
+                let resp = chip(s, ui, t, cr, it, &text, grip);
                 if resp.clicked()
                     && let Some(a) = open(s, it)
                 {
@@ -627,7 +659,7 @@ fn month(s: &Session, t: &Tokens, ui: &mut Ui, items: &[AgendaItem], d0: i64, ac
                 }
                 // Dragged to another day (issue #192): the day under the pointer, its time of
                 // day kept.
-                if let Some(drag) = moving::dragged(ui, &resp, cr) {
+                if let Some(drag) = moving::dragged(ui, &resp, cr, grip) {
                     let col = ((mr.x(drag.pointer.x) - days.min.x) / cw).floor().clamp(0.0, 6.0) as i64;
                     let row = ((drag.pointer.y - area.min.y - head) / rh).floor().clamp(0.0, 5.0) as i64;
                     let to = d0 + row * 7 + col;
@@ -637,7 +669,7 @@ fn month(s: &Session, t: &Tokens, ui: &mut Ui, items: &[AgendaItem], d0: i64, ac
                     let day = crate::i18n::date(&dates::day_short(first + to - d, &s.clock));
                     moving::ghost(ui, t, cell.shrink(2.0), &format!("{}\n{day}", title_of(it)));
                     if drag.done
-                        && let Some(a) = moving::moved(it, by)
+                        && let Some(a) = moving::moved(ui, s, it, by)
                     {
                         acts.push(a);
                     }
@@ -652,8 +684,8 @@ fn month(s: &Session, t: &Tokens, ui: &mut Ui, items: &[AgendaItem], d0: i64, ac
                     acts.push(goto(d));
                 }
             }
-            if bg.double_clicked() {
-                acts.push(Action::Dialog(Dialog::new_event(s, Some(s.local_midnight(d) + 9 * 3600))));
+            if bg.double_clicked() || pressed_without_pointer(&bg) {
+                acts.push(Action::Dialog(Dialog::new_event(s, Some(at_nine(s, d).0))));
             }
         }
     }

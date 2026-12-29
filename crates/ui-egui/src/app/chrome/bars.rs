@@ -78,10 +78,11 @@ impl MailApp {
     }
 
     /// The search box on the top bar, `search_w` wide inside its edge; where it is.
-    fn top_search(&mut self, ui: &mut Ui, search_w: f32, acts: &mut Vec<Action>) -> egui::Rect {
+    pub(crate) fn top_search(&mut self, ui: &mut Ui, search_w: f32, acts: &mut Vec<Action>) -> egui::Rect {
         let t = self.ui.tokens;
-        // On a plain bar the box needs its own edge to stand out.
-        let edge = if t.bar == t.chrome { egui::Stroke::new(1.0, t.border) } else { egui::Stroke::NONE };
+        // On a plain bar, or a module's window's toolbar, the box needs its own edge to stand out.
+        let own = ui.ctx().viewport_id() != egui::ViewportId::ROOT;
+        let edge = if own || t.bar == t.chrome { egui::Stroke::new(1.0, t.border) } else { egui::Stroke::NONE };
         let frame = egui::Frame::new()
             .fill(if t.dark { t.surface } else { Color32::WHITE })
             .stroke(edge)
@@ -151,7 +152,7 @@ impl MailApp {
                 self.ui.activity.button = None;
                 self.ui.activity.appeared = None;
             }
-            if can_undo && widgets::bar_icon_button(ui, Icon::Back, "Undo (Ctrl+Z)", &t).clicked() {
+            if can_undo && widgets::bar_icon_button(ui, Icon::Undo, "Undo (Ctrl+Z)", &t).clicked() {
                 acts.push(Action::Run("edit.undo", json!({})));
             }
         })
@@ -251,16 +252,24 @@ impl MailApp {
                     .inner_margin(Margin::symmetric(14, 10))
                     .shadow(egui::epaint::Shadow { offset: [0, 2], blur: 10, spread: 0, color: Color32::from_black_alpha(60) })
                     .show(ui, |ui| {
-                        ui.set_max_width(420.0);
+                        // Never past the window's side, where the start of a long one was cut off.
+                        let most = 420.0_f32.min(ctx.content_rect().width() - 64.0);
+                        ui.set_max_width(most);
                         let ink = if error { Color32::WHITE } else { t.surface };
                         ui.horizontal(|ui| {
+                            let undo_font = crate::theme::semibold(crate::sizes::BODY);
+                            let beside = |ui: &Ui| ui.painter().layout_no_wrap(tl!("Undo").into(), undo_font.clone(), ink).size().x + 24.0;
+                            let room = if undo { most - beside(ui) } else { most };
                             // Notices from the engine are English; the ones with a fixed text have a translation.
-                            ui.label(RichText::new(i18n::notice(&text)).color(ink));
+                            ui.scope(|ui| {
+                                ui.set_max_width(room);
+                                ui.add(egui::Label::new(RichText::new(i18n::notice(&text)).color(ink)).wrap());
+                            });
                             if undo {
                                 ui.add_space(8.0);
                                 // A button, told from the words beside it: Semibold, in the accent
                                 // that reads on the notice's dark (light, in dark mode) ground.
-                                let word = RichText::new(tl!("Undo")).font(crate::theme::semibold(crate::sizes::BODY)).color(t.accent_soft);
+                                let word = RichText::new(tl!("Undo")).font(undo_font).color(t.accent_soft);
                                 let b = egui::Button::new(word).frame(false);
                                 undone = ui.add(b).clicked();
                             }

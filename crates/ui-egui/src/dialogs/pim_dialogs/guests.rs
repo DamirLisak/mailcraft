@@ -84,7 +84,7 @@ fn guests_box(ui: &mut Ui, t: &Tokens, f: &mut EventForm, width: f32) -> bool {
             // The keys on the chips, before the text box sees them (Backspace with nothing typed
             // selects the last, a second takes it out).
             let mut done = Vec::new();
-            chips::keys(ui, id, list.len(), &typing, &mut done);
+            chips::keys(ui, id, &list, &typing, &mut done);
             let suggestions = f.guest_box.shown(&typing);
             let hint = if list.is_empty() { tl!("Add guests") } else { "" };
             let state = people_box::Typing { index: &mut f.guest_box.index, dismissed: &mut f.guest_box.dismissed, refocus: f.guest_box.refocus };
@@ -345,20 +345,34 @@ fn people(ui: &mut Ui, s: &Session, t: &Tokens, head: &str, these: &[(String, Em
     });
 }
 
+/// The Scheduling Assistant as a page of the form (issue #525: a few rows under the guests, its
+/// day alone): what finding a time goes by (when it is, where, who comes), and everyone's times
+/// over as many days as fit, in all the room the window has.
+pub(super) fn assistant_page(ui: &mut Ui, s: &Session, t: &Tokens, f: &mut EventForm, acts: &mut Vec<Action>) {
+    title_field(ui, &mut f.summary);
+    when_row(ui, t, f);
+    location_row(ui, s, t, f, acts);
+    row(ui, t, f, acts);
+    scheduling(ui, s, t, f, acts);
+}
+
 /// The Scheduling Assistant (issue #277), under the guests: how many are free at the meeting's
-/// time, Next free time, and, opened, everyone's times over its day (`assistant`). The guests'
+/// time, Next free time, and, opened, everyone's times from its day on (`assistant`). The guests'
 /// times are asked for of the calendar's account's server as they're named, and as the day
 /// changes.
 pub(super) fn scheduling(ui: &mut Ui, s: &Session, t: &Tokens, f: &mut EventForm, acts: &mut Vec<Action>) {
-    let guests: Vec<(String, String)> =
-        mailcraft_engine::model::addr::parse_list(&f.guests).unwrap_or_default().into_iter().map(|a| (a.name, a.email)).collect();
+    // Not the user's own address among them: they have a row already, and no server is asked for
+    // their times (issue #523: theirs stayed "Asking their server…").
+    let mine = my_addresses(s);
+    let others = mailcraft_engine::model::addr::parse_list(&f.guests).unwrap_or_default().into_iter();
+    let guests: Vec<(String, String)> = others.filter(|a| !mine.contains(&a.email.trim().to_ascii_lowercase())).map(|a| (a.name, a.email)).collect();
     let at = |date: &str, time: &str| mailcraft_engine::parse_local(&format!("{}T{}", date.trim(), time_param(time)), &s.clock).map(|(t, _)| t);
-    let (Some(start), false) = (at(&f.date, &f.start), guests.is_empty() || f.all_day) else { return };
+    let (Some(start), false) = (at(&f.date, &f.start), (guests.is_empty() && !f.assist) || f.all_day) else { return };
     let end = at(&f.end_date, &f.end).filter(|e| *e > start).unwrap_or(start + 1800);
     let account = f.calendars.get(f.calendar).map(|c| c.0.clone()).unwrap_or_default();
     let day = s.clock.local_day(start);
     let asked = (f.guests.clone(), day);
-    if f.assist_asked.as_ref() != Some(&asked) {
+    if !guests.is_empty() && f.assist_asked.as_ref() != Some(&asked) {
         f.assist_asked = Some(asked);
         acts.push(Action::Run("event.scheduling", json!({"account": account, "attendees": f.guests, "date": dates::day_string(day)})));
     }
@@ -380,7 +394,8 @@ pub(super) fn scheduling(ui: &mut Ui, s: &Session, t: &Tokens, f: &mut EventForm
             if ui.button(tl!("Next free time")).on_hover_text(tl!("The next time you and your guests are all free")).clicked() {
                 let emails: Vec<String> = guests.iter().map(|(_, e)| e.clone()).collect();
                 let (free, all) = crate::panes::calendar::assistant::free_count(s, &m);
-                let from = if free == all { start + 1800 } else { start };
+                // After a time that's free already: half an hour on, or its length if that's less.
+                let from = if free == all { start + (end - start).clamp(900, 1800) } else { start };
                 f.assist_note = match s.next_free_with(&account, &emails, from, (end - start).max(900), f.uid.as_deref()) {
                     Ok(Some(t)) => {
                         moved = Some(t);

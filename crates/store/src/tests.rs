@@ -30,10 +30,13 @@ impl Drop for Scratch {
 
 thread_local!(static SCRATCH: std::cell::RefCell<Scratch> = std::cell::RefCell::default());
 
-/// A folder for the test, `mailcraft-<name>-<pid>` in the temporary folder (not made yet): what a
-/// run before left there is removed now, and the folder with all in it once the test is over.
+/// A folder for the test, `mailcraft-<name>-<pid>-<n>` in the temporary folder (not made yet): what
+/// a run before left there is removed now, and the folder with all in it once the test is over.
+/// Asked again for the same name, a test gets a folder of its own each time: a cache it made in
+/// the first is still open, and could write in the folder as it was removed.
 pub(crate) fn scratch(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("mailcraft-{name}-{}", std::process::id()));
+    let before = SCRATCH.with(|s| s.borrow().0.len());
+    let folder = std::env::temp_dir().join(format!("mailcraft-{name}-{}-{before}", std::process::id()));
     let _ = fs::remove_dir_all(&folder);
     SCRATCH.with(|s| s.borrow_mut().0.push(folder.clone()));
     folder
@@ -578,4 +581,14 @@ fn packed_bounded_read_never_reads_an_oversized_document_whole() {
     let v: String = store.load_doc_bounded("icons.json", 1 << 20).unwrap();
     assert!(v.is_empty(), "the oversized one read as nothing");
     assert!(root.join("icons.json.bad").exists(), "set aside whole");
+/// Found in review of GHSA-8cfv-w723-3rmf: a document read whatever its size. One past the
+/// most asked for isn't read: an error, never taken for none (whoever reads it would write over
+/// it); one missing is none.
+#[test]
+fn a_document_past_its_size_isnt_read() {
+    let s = Store::memory();
+    s.save_doc("kept.json", &vec!["a".repeat(64)]).unwrap();
+    assert!(s.load_doc_at_most::<Vec<String>>("kept.json", 16).is_err());
+    assert_eq!(s.load_doc_at_most::<Vec<String>>("kept.json", 1 << 10).unwrap().len(), 1);
+    assert!(s.load_doc_at_most::<Vec<String>>("none.json", 16).unwrap().is_empty());
 }

@@ -44,12 +44,25 @@ fn button(named: &[Named], label: &str) -> egui::Rect {
 /// What a window of its own `size` with the form in it tells a screen reader, as it settles
 /// (`items.rs` draws it so).
 pub(super) fn in_its_window(a: &mut MailApp, size: egui::Vec2) -> Vec<Named> {
+    named_in(&window_of_its_own(a, size, None).0)
+}
+
+/// The form drawn in a window of its own `size`, as it settles, `at` clicked once it has; and the
+/// form after.
+pub(super) fn window_of_its_own(a: &mut MailApp, size: egui::Vec2, at: Option<egui::Pos2>) -> (egui::FullOutput, Dialog) {
     let Some(mut d) = a.ui.dialog.take() else { panic!("no form") };
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     let mut out = None;
-    for _ in 0..5 {
-        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)), ..Default::default() };
+    let press = |pos, pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    for step in 0..8 {
+        let events = match (step, at) {
+            (4, Some(p)) => vec![Event::PointerMoved(p)],
+            (5, Some(p)) => vec![press(p, true)],
+            (6, Some(p)) => vec![press(p, false)],
+            _ => vec![],
+        };
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)), events, ..Default::default() };
         let mut full = ctx.run_ui(input, |ui| {
             let t = a.ui.tokens;
             let mut acts = Vec::new();
@@ -61,20 +74,22 @@ pub(super) fn in_its_window(a: &mut MailApp, size: egui::Vec2) -> Vec<Named> {
         full.textures_delta.clear();
         out = Some(full);
     }
-    named_in(&out.expect("drawn"))
+    (out.expect("drawn"), d)
 }
 
-/// #426: in Russian a series' five buttons are wider than a narrow window: Cancel and Save were
-/// drawn over Delete the series. They go on two lines instead, none over another, all in the
-/// window.
+/// #426: in Russian a series' buttons were wider than a narrow window: Cancel and Save were drawn
+/// over Delete the series. None is over another, all in the window; Delete and Print are on the
+/// toolbar over the title, as in the view it opens to, Cancel and Save alone at the foot (#517).
 #[test]
 fn a_forms_buttons_never_overlap_however_long_their_words() {
     for (lang, width) in [("ru", 620.0), ("ru", 1280.0), ("en", 620.0), ("de", 620.0)] {
         let (mut a, _) = meeting(&format!("buttons-{width}"), lang);
         let named = in_its_window(&mut a, egui::vec2(width, 900.0));
-        let labels = ["Print", "Delete this occurrence", "Delete the series", "Cancel", "Save"];
+        let labels = ["Delete", "Print", "Cancel", "Save"];
         let rects: Vec<egui::Rect> = labels.iter().map(|l| button(&named, l)).collect();
         crate::i18n::set_current(crate::i18n::Lang::EN);
+        assert!(rects[..2].iter().all(|r| r.bottom() < 100.0), "{lang} {width}: at the top: {rects:?}");
+        assert!(rects[2..].iter().all(|r| r.top() > 800.0), "{lang} {width}: at the foot: {rects:?}");
         for (i, r) in rects.iter().enumerate() {
             assert!(r.left() >= -0.5 && r.right() <= width + 0.5, "{lang} {width}: {} out of the window: {r:?}", labels[i]);
             for (j, o) in rects.iter().enumerate().skip(i + 1) {
@@ -243,4 +258,21 @@ fn a_guest_is_who_the_engine_says() {
     let when = |d: i64| format!("{} · {}", mailcraft_engine::model::dates::day_short(d.div_euclid(86_400), &a.session.clock), tl!("All day"));
     let said: Vec<&str> = named.iter().filter_map(Named::name).collect();
     assert!(said.contains(&when(second).as_str()), "{} in {said:?}", when(second));
+}
+
+/// One's own meeting saved with its guests as they were sends none: those a sync brought while
+/// the form was open (a guest put in from Outlook) stay, where the form's list took them off
+/// again on Exchange (found reviewing #522). Changed, they're sent.
+#[test]
+fn a_meetings_guests_go_with_it_only_when_changed() {
+    let (mut a, _) = app("event-window-guests-sent");
+    let p = json!({"summary": "Mix", "start": "2026-10-20T10:00", "end": "2026-10-20T11:00", "attendees": "Ana <ana@x.example>, bo@x.example"});
+    let uid = a.session.run("event.create", &p).unwrap()["uid"].as_str().unwrap().to_string();
+    let start = a.session.find_event(&uid).map(|(_, e)| e.event.start).expect("made");
+    let mut f = crate::pim_dialogs::EventForm::open(&a.session, None, &uid, start).expect("its form");
+    f.summary = "Mix, take two".into();
+    let p = f.save_params();
+    assert!(p.get("attendees").is_none() && p["summary"] == "Mix, take two", "{p}");
+    f.guests = format!("{}, cy@x.example", f.guests.trim().trim_end_matches([',', ';']));
+    assert!(f.save_params()["attendees"].as_str().is_some_and(|g| g.contains("cy@x.example")));
 }

@@ -27,6 +27,8 @@ const NAMES: &[(Field, &[&str])] = &[
         &[
             "From",
             "Von",
+            "Fra",
+            "Från",
             "De",
             "De la",
             "Da",
@@ -54,6 +56,8 @@ const NAMES: &[(Field, &[&str])] = &[
         &[
             "Sent",
             "Gesendet",
+            "Sendt",
+            "Skickat",
             "Envoyé",
             "Enviado",
             "Enviado el",
@@ -67,6 +71,7 @@ const NAMES: &[(Field, &[&str])] = &[
             "Elküldve",
             "Gönderildi",
             "Odoslané",
+            "Poslano",
             "Trimis",
             "送信日時",
             "보낸 날짜",
@@ -77,12 +82,14 @@ const NAMES: &[(Field, &[&str])] = &[
             "נשלח",
         ],
     ),
-    (Field::Date, &["Date", "Datum", "Fecha", "Data", "Tarih", "Дата", "Dátum", "日付", "날짜", "日期", "التاريخ", "תאריך"]),
+    (Field::Date, &["Date", "Datum", "Dato", "Fecha", "Data", "Tarih", "Дата", "Dátum", "日付", "날짜", "日期", "التاريخ", "תאריך"]),
     (
         Field::To,
         &[
             "To",
             "An",
+            "Til",
+            "Till",
             "À",
             "A",
             "Para",
@@ -92,6 +99,7 @@ const NAMES: &[(Field, &[&str])] = &[
             "Címzett",
             "Kime",
             "Komu",
+            "Za",
             "Către",
             "宛先",
             "받는 사람",
@@ -115,6 +123,7 @@ const NAMES: &[(Field, &[&str])] = &[
             "Másolatot kap",
             "Bilgi",
             "Kópia",
+            "Kopija",
             "참조",
             "抄送",
             "副本",
@@ -127,6 +136,8 @@ const NAMES: &[(Field, &[&str])] = &[
         &[
             "Subject",
             "Betreff",
+            "Emne",
+            "Ämne",
             "Objet",
             "Asunto",
             "Oggetto",
@@ -148,16 +159,56 @@ const NAMES: &[(Field, &[&str])] = &[
     ),
 ];
 
+/// The one line over the original in each language MailCraft writes it in, but English's (which
+/// other programs write too, told by its end).
+const WROTE: &[&str] = &[
+    "في {date}، كتب {name}:",
+    "Den {date} skrev {name}:",
+    "Am {date} schrieb {name}:",
+    "El {date}, {name} escribió:",
+    "Le {date}, {name} a écrit :",
+    "בתאריך {date}, מאת {name}:",
+    "Dana {date} {name} piše:",
+    "{name} ezt írta ({date}):",
+    "Il {date}, {name} ha scritto:",
+    "{date}、{name}さんが書きました：",
+    "{date}에 {name}님이 작성:",
+    "Op {date} schreef {name}:",
+    "Dnia {date} {name} pisze:",
+    "Em {date}, {name} escreveu:",
+    "Pe {date}, {name} a scris:",
+    "{date}, {name} пишет:",
+    "Dňa {date} {name} píše:",
+    "{date} tarihinde {name} şunu yazdı:",
+    "{name} 于 {date} 写道：",
+    "{name} 於 {date} 寫道：",
+];
+
 /// The marks of direction a right-to-left line may start with before its label.
 const DIRECTION_MARKS: [char; 3] = ['\u{200e}', '\u{200f}', '\u{61c}'];
 
+/// Strips `prefix` from `text` matching Unicode characters case-insensitively while preserving
+/// the exact byte slice offset into `text`.
+fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let mut text_chars = text.char_indices();
+    let mut matched_end = 0;
+    for pc in prefix.chars() {
+        let (idx, tc) = text_chars.next()?;
+        if !tc.to_lowercase().eq(pc.to_lowercase()) {
+            return None;
+        }
+        matched_end = idx + tc.len_utf8();
+    }
+    text.get(matched_end..)
+}
+
 /// The field whose label `line` starts with, and where the label ends (in bytes, its colon
-/// included). Letters are compared without ASCII case (`CC:`, `Cc:`).
+/// included). Letters are compared case-insensitively (`CC:`, `Cc:`, `FRÅN:`, `ämne:`).
 pub fn label(line: &str) -> Option<(Field, usize)> {
     let text = line.trim_start_matches(DIRECTION_MARKS);
     for (field, names) in NAMES {
         for name in *names {
-            let Some(rest) = text.get(..name.len()).filter(|head| head.eq_ignore_ascii_case(name)).and_then(|_| text.get(name.len()..)) else {
+            let Some(rest) = strip_prefix_ignore_case(text, name) else {
                 continue;
             };
             let spaced = rest.strip_prefix([' ', '\u{a0}', '\u{202f}']).unwrap_or(rest);
@@ -179,13 +230,34 @@ pub fn is(line: &str, field: Field) -> bool {
 pub(crate) fn quote_starts(line: &str) -> bool {
     let l = line.trim();
     let lower = l.to_ascii_lowercase();
-    l.starts_with('>') || lower.starts_with("-----original message") || (is(l, Field::From) && l.contains('@')) || says_wrote(l)
+    l.starts_with('>')
+        || lower.starts_with("-----original message")
+        || lower.starts_with("-----ursprungligt meddelande")
+        || (is(l, Field::From) && l.contains('@'))
+        || says_wrote(l)
 }
 
 /// A "… wrote:" line, which may head a quote, or be the writer's own ("Ana wrote: …").
-pub(crate) fn says_wrote(line: &str) -> bool {
-    let lower = line.trim().to_ascii_lowercase();
-    lower.ends_with("wrote:") && lower.len() < 200
+pub fn says_wrote(line: &str) -> bool {
+    let line = line.trim();
+    if line.chars().count() >= 200 {
+        return false;
+    }
+    line.to_ascii_lowercase().ends_with("wrote:") || WROTE.iter().any(|t| filled(line, t))
+}
+
+/// Whether `line` is `template` with something in place of each `{…}`.
+fn filled(line: &str, template: &str) -> bool {
+    let mut words = template.split('{').map(|p| p.split_once('}').map_or(p, |(_, after)| after));
+    let Some(mut rest) = words.next().and_then(|first| line.strip_prefix(first)) else { return false };
+    let words: Vec<&str> = words.collect();
+    for (i, word) in words.iter().enumerate() {
+        let at = if i + 1 == words.len() { rest.strip_suffix(word).map(str::len) } else { rest.find(word) };
+        // Something stands there, and a date has a figure in it.
+        let Some(at) = at.filter(|at| *at > 0) else { return false };
+        rest = rest.get(at + word.len()..).unwrap_or("");
+    }
+    line.chars().any(char::is_numeric)
 }
 
 #[cfg(test)]
@@ -200,6 +272,19 @@ mod tests {
         assert_eq!(label("De : Zoe"), Some((Field::From, 4)), "French, a space before the colon");
         assert_eq!(label("Envoyé\u{a0}: mercredi"), Some((Field::Sent, "Envoyé\u{a0}:".len())));
         assert_eq!(label("De la: Zoe"), Some((Field::From, 6)), "Romanian, not French's De");
+        assert_eq!(label("Fra: Zoe"), Some((Field::From, 4)), "Danish");
+        assert_eq!(["Sendt: x", "Til: x", "Emne: x"].map(|l| label(l).map(|(f, _)| f)), [Some(Field::Sent), Some(Field::To), Some(Field::Subject)]);
+        assert_eq!(label("Från: Zoe"), Some((Field::From, "Från:".len())), "Swedish");
+        assert_eq!(label("FRÅN: Zoe"), Some((Field::From, "FRÅN:".len())), "Swedish uppercase non-ASCII");
+        assert_eq!(
+            ["Skickat: x", "Till: x", "Kopia: x", "Ämne: x", "ämne: x"].map(|l| label(l).map(|(f, _)| f)),
+            [Some(Field::Sent), Some(Field::To), Some(Field::Cc), Some(Field::Subject), Some(Field::Subject)]
+        );
+        assert_eq!(
+            ["Od: x", "Poslano: x", "Za: x", "Kopija: x", "Predmet: x"].map(|l| label(l).map(|(f, _)| f)),
+            [Some(Field::From), Some(Field::Sent), Some(Field::To), Some(Field::Cc), Some(Field::Subject)],
+            "Croatian"
+        );
         assert_eq!(label("件名：Mix"), Some((Field::Subject, "件名：".len())), "a full-width colon");
         assert_eq!(label("CC: a@x"), Some((Field::Cc, 3)));
         assert_eq!(label("\u{200f}מאת: זואי"), Some((Field::From, "\u{200f}מאת:".len())), "after a direction mark");
@@ -209,11 +294,25 @@ mod tests {
     }
 
     #[test]
+    fn the_one_line_over_a_quote() {
+        for line in
+            ["On Monday, Zoe wrote:", "Am Mi 14.10.2026 12:00 schrieb Zoe Park:", "Zoe 于 2026-10-14 12:00 写道：", "Le 14/10/2026, Zoe a écrit :"]
+        {
+            assert!(says_wrote(line), "{line}");
+        }
+        for line in ["", "Am Montag schrieb ich Zoe.", "Am schrieb :", "Den er god:", "Am 14. schrieb :"] {
+            assert!(!says_wrote(line), "{line}");
+        }
+    }
+
+    #[test]
     fn what_isnt_a_label() {
         for line in ["", "From", "Fromage: x", "Dear Zoe:", "A note", "Sent", ":", "To", "von Zoe:", "\u{200f}", "日"] {
             assert_eq!(label(line), None, "{line:?}");
         }
         assert!(is("Betreff: x", Field::Subject) && !is("Betreff: x", Field::From));
+        assert!(quote_starts("-----Original Message-----"));
+        assert!(quote_starts("-----Ursprungligt meddelande-----"));
     }
 
     /// Mail is anyone's: every piece of every label, cut anywhere (in a letter too), is read

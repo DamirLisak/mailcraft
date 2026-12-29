@@ -7,12 +7,15 @@ mod automatic_replies;
 mod certificates;
 mod checking;
 pub(super) mod compacting;
+mod directories;
 mod fields_look;
 mod forms;
 mod held_keys;
 pub(super) mod importing;
+mod naming;
 mod offers;
 mod options_look;
+mod provider_help;
 mod send_receive;
 mod shared_mailboxes;
 
@@ -483,6 +486,38 @@ fn googles_app_password_is_asked_for_in_your_language() {
     let not_sent = crate::i18n::tfmt("Not sent: {error}", &[("error", &german)]);
     crate::i18n::set_current(crate::i18n::Lang::EN);
     assert!(texts.contains(&not_sent), "{not_sent}: {texts:?}");
+}
+
+/// Issue #549: a portable copy asks whether to keep a browser's sign-in here too, before the
+/// browser opens: it was asked for anew at each start. An installed copy goes straight to it.
+#[test]
+fn a_portable_copy_asks_whether_to_keep_a_browser_sign_in_here() {
+    let (mut a, _) = app("remember-browser");
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    a.session.oauth_available = vec!["microsoft".into()];
+    let mut config = mailcraft_engine::model::AccountConfig::guess("zoe@outlook.com");
+    config.oauth = Some("microsoft".into());
+    let id = a.session.add_account(config, None).unwrap();
+    let signs_in = |a: &mut MailApp| a.session.take_jobs().iter().any(|j| matches!(j, mailcraft_engine::model::Job::SignIn { .. }));
+    signs_in(&mut a);
+    a.sign_in_again(&id);
+    assert!(a.ui.dialog.is_none() && signs_in(&mut a), "installed: straight to the browser");
+
+    a.session.portable = true;
+    a.sign_in_again(&id);
+    for _ in 0..3 {
+        frame(&ctx, &mut a, vec![]);
+    }
+    assert!(matches!(a.ui.dialog, Some(Dialog::Password { browser: true, remember: false, .. })));
+    assert!(!signs_in(&mut a), "asked first");
+    click_named(&ctx, &mut a, "Remember on this computer");
+    assert!(matches!(a.ui.dialog, Some(Dialog::Password { remember: true, .. })));
+    let enter = egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    frame(&ctx, &mut a, vec![enter]);
+    frame(&ctx, &mut a, vec![]);
+    assert!(a.ui.dialog.is_none());
+    assert!(a.session.remembered.contains(&id), "kept on this computer");
 }
 
 /// Issue #260: a portable copy's password prompt has a box to keep the password on this

@@ -967,6 +967,7 @@ month	May	mai
 	Remove shared mailbox	Elimină căsuța poștală partajată
 	Opened by the server for your access to it	Deschisă de server pentru că ai acces la ea
 	Shared mailbox {address}, opened by {email}	Căsuță poștală partajată {address}, deschisă de {email}
+	Online archive of {email}	Arhiva online pentru {email}
 	The outgoing server has its own user name and password	Serverul de ieșire are propriul nume de utilizator și propria parolă
 	Sign in with	Autentifică-te cu
 	NTLM (Secure Password Authentication)	NTLM (autentificare securizată cu parolă)
@@ -991,7 +992,7 @@ month	May	mai
 	Close anyway	Închide oricum
 	Edit notes	Modifică notele
 	Getting them from the server…	Se aduc de pe server…
-	Messages download when you open them and are held in memory only: nothing is written to this computer. Changes made while offline, mail still waiting to be sent, and calendars, contacts and notes kept only in MailCraft are lost when it closes (you're asked first).	Mesajele se descarcă la deschidere și sunt păstrate doar în memorie: nimic nu este scris pe acest computer. Modificările făcute offline, mailurile încă în așteptarea trimiterii și calendarele, contactele și notele păstrate doar în MailCraft se pierd la închidere (ți se cere confirmarea înainte).
+	Messages download when you open them and are held in memory only: nothing is written to this computer. Changes made while offline, mail still waiting to be sent, and calendars, contacts, notes and tasks kept only in MailCraft are lost when it closes (you're asked first).	Mesajele se descarcă la deschidere și sunt păstrate doar în memorie: nimic nu este scris pe acest computer. Modificările făcute offline, mailurile încă în așteptarea trimiterii și calendarele, contactele, notele și activitățile păstrate doar în MailCraft se pierd la închidere (ți se cere confirmarea înainte).
 	Mail older than what's kept here is only on the server.	Mailurile mai vechi decât cele păstrate aici sunt doar pe server.
 	Search the server	Caută pe server
 	Searching the server…	Se caută pe server…
@@ -1104,6 +1105,7 @@ month	May	mai
 	Clear	Șterge
 	No results. Try fewer words.	Niciun rezultat. Încearcă cu mai puține cuvinte.
 	This update wasn't sent by the meeting's organizer, so it can't change your calendar.	Această actualizare nu a fost trimisă de organizatorul întâlnirii, deci nu poate modifica calendarul tău.
+	You don't organize this meeting, so this message can't change your calendar.	Nu organizezi această întâlnire, deci acest mesaj nu poate modifica calendarul tău.
 	This answer wasn't sent by the guest it's from, so it can't be recorded.	Acest răspuns nu a fost trimis de invitatul de la care provine, deci nu poate fi înregistrat.
 	This invitation is out of date: your calendar has a newer version.	Această invitație este depășită: calendarul tău are o versiune mai nouă.
 	Left out because they couldn't be read: {n}	Omise pentru că nu au putut fi citite: {n}
@@ -1394,8 +1396,8 @@ month	May	mai
 	Another signature has that name.	O altă semnătură are deja acest nume.
 	Add to the list	Adaugă în listă
 	All categories…	Toate categoriile…
-	Categories imported: {n} new, {changed} changed	Categorii importate: {n} noi, {changed} modificate
-	Categories imported: {n} new, {changed} changed, {skipped} left out (their keyword is another category's here)	Categorii importate: {n} noi, {changed} modificate, {skipped} omise (cuvântul lor cheie aparține aici altei categorii)
+	Categories imported: {n} new, {changed} changed	Categorii importate. Noi: {n}, modificate: {changed}
+	Categories imported: {n} new, {changed} changed, {skipped} left out (their keyword is another category's here)	Categorii importate. Noi: {n}, modificate: {changed}, omise: {skipped} (cuvântul lor cheie aparține aici altei categorii)
 	Categories saved in {file}: {n}	Categorii salvate în {file}: {n}
 	Each category is kept with the mail on the server as a keyword, which other mail programs see too.	Fiecare categorie este păstrată împreună cu mailul pe server ca cuvânt cheie, pe care îl văd și alte programe de mail.
 	Edit category	Modifică categoria
@@ -1777,6 +1779,11 @@ count	occurrences	apariții
 	Downloading: {n} of {total} ({done} of {all})	Se descarcă: {n} din {total} ({done} din {all})
 	Downloading: {n} of {total}	Se descarcă: {n} din {total}
 	Updating {folder} ({n} of {total})	Se actualizează {folder} ({n} din {total})
+	Updating {folder}: {listed} of {total} listed, {done} of {all} downloaded	Se actualizează {folder}: {listed} din {total} listate, {done} din {all} descărcate
+	Updating {folder}: {listed} of {total} listed	Se actualizează {folder}: {listed} din {total} listate
+	Updating {folder}: {done} of {all} downloaded	Se actualizează {folder}: {done} din {all} descărcate
+	Waiting: {folders}	În așteptare: {folders}
+	Waiting: {folders} and {n} more	În așteptare: {folders} și încă {n}
 	Checking for new mail…	Se verifică mailurile noi…
 	{account}: sending	{account}: se trimite
 	{account}: receiving	{account}: se primește
@@ -2037,13 +2044,9 @@ count	occurrences	apariții
 	What AI agents did	Ce au făcut agenții AI
 	{n} more waiting	Încă {n} în așteptare
 	Looked, changed nothing	A consultat, nu a modificat nimic
-	Ran	Rulat
 	You didn't allow it	Nu ai permis
 	Didn't run: {why}	Nu a rulat: {why}
 	Let AI agents ask to run commands	Permite agenților AI să ceară rularea de comenzi
-	Sending, moving, answering an invitation… each asked about here first, unless you always allow it. Off, agents only read.	Trimitere, mutare, răspuns la o invitație… fiecare ți se cere aici mai întâi, dacă nu o permiți întotdeauna. Dezactivat, agenții doar citesc.
-	Always allow every command	Permite întotdeauna orice comandă
-	Still asked about first: sending to other people, accounts and security, the web, saving files, and deleting for good.	Ți se cere totuși mai întâi: trimiterea către alte persoane, conturile și securitatea, web-ul, salvarea fișierelor și ștergerea definitivă.
 	Accounts AI agents read	Conturi citite de agenții AI
 	One turned off is left out of all they read, and they can't take pictures of the window	Un cont dezactivat este exclus din tot ce citesc, iar ei nu pot face capturi ale ferestrei
 	… and {n} more characters	… și încă alte caractere: {n}
@@ -2238,6 +2241,9 @@ count	occurrences	apariții
 	{n} seconds after it's shown	{n} s după ce este afișat
 	Messages kept from each folder	Mesaje păstrate din fiecare folder
 	Messages downloaded in full to read offline	Mesaje descărcate integral pentru citire offline
+	Size limit for messages downloaded ahead	Limită de dimensiune pentru mesajele descărcate în avans
+	Larger messages are downloaded when opened.	Mesajele mai mari se descarcă la deschidere.
+	No limit	Fără limită
 	Keep messages light in the dark theme	Menține mesajele deschise la culoare în tema întunecată
 	Top bar in the panes' colours	Bara de sus în culorile panourilor
 	Use a certificate on this computer	Folosește un certificat de pe acest computer
@@ -2709,3 +2715,480 @@ count	occurrences	apariții
 	Work time	Program de lucru
 	Write to a mailto: link	Scrie la un link mailto:
 	Your details for your organisation's signature	Datele tale pentru semnătura organizației tale
+	It's kept on this computer if you save it, and in Drafts only encrypted.	Dacă îl salvezi, este păstrat pe acest computer, iar în Ciorne doar criptat.
+	{n} messages are being written. They're kept in Drafts if you save them; those to be encrypted on this computer, and in Drafts only encrypted.	Se scriu {n} mesaje. Dacă le salvezi, sunt păstrate în Ciorne; cele de criptat pe acest computer, iar în Ciorne doar criptate.
+	The message is kept in Drafts, encrypted, if you save it.	Dacă îl salvezi, mesajul rămâne criptat în Ciorne.
+	The draft couldn't be encrypted, so it isn't saved on the server: it's kept on this computer, and the message stays open until its certificate or key can be used. A copy saved there before, or on its way, stays as it was.	Ciorna nu a putut fi criptată, așa că nu este salvată pe server: este păstrată pe acest computer, iar mesajul rămâne deschis până când certificatul sau cheia sa pot fi folosite. O copie salvată acolo înainte, sau pe drum, rămâne cum era.
+	This account has no certificate or OpenPGP key to encrypt the draft with, so it isn't saved on the server: it's kept on this computer. Set one up in File › Info › Security, or turn encryption off for this message. A copy saved there before, or on its way, stays as it was.	Acest cont nu are niciun certificat sau cheie OpenPGP cu care să cripteze ciorna, așa că nu este salvată pe server: este păstrată pe acest computer. Configurează unul în Fișier › Informații › Securitate sau dezactivează criptarea pentru acest mesaj. O copie salvată acolo înainte, sau pe drum, rămâne cum era.
+	With no certificate or key to encrypt it with, it isn't saved in Drafts: it's kept on this computer if you save it.	Fără un certificat sau o cheie cu care să fie criptat, nu se salvează în Ciorne: dacă îl salvezi, este păstrat pe acest computer.
+	The draft couldn't be encrypted, so it isn't saved on the server, and this computer couldn't keep it either. The message stays open: don't close it until it's saved or sent, or encryption is turned off for it.	Ciorna nu a putut fi criptată, așa că nu se salvează pe server, iar nici acest computer nu a putut-o păstra. Mesajul rămâne deschis: nu-l închide până nu e salvat sau trimis, sau până nu dezactivezi criptarea lui.
+	Drafts an earlier version kept unencrypted, still held on this computer and not saved on the server: {n}. MailCraft opens as many as there's room for each time it starts, once those already open are saved, sent or thrown away. One that can't be read stays held.	Ciorne pe care o versiune anterioară le-a păstrat necriptate, reținute încă pe acest computer și nesalvate pe server: {n}. MailCraft deschide câte încap la fiecare pornire, după ce cele deja deschise sunt salvate, trimise sau abandonate. O ciornă care nu poate fi citită rămâne reținută.
+	This account's certificate or OpenPGP key is still being set up, so the draft isn't saved on the server yet: it's kept on this computer. Save it again once it's ready. A copy saved there before, or on its way, stays as it was.	Certificatul sau cheia OpenPGP a acestui cont încă se configurează, așa că ciorna nu este încă salvată pe server: este păstrată pe acest computer. Salvați-o din nou când este gata. O copie salvată acolo înainte, sau pe drum, rămâne cum era.
+	From: {who}	De la: {who}
+	Bcc: {names}	Bcc: {names}
+	Subject: “{subject}”	Subiect: „{subject}”
+	Files: {names}	Fișiere: {names}
+	{server}, not encrypted	{server}, necriptat
+	Incoming server: {server}	Server de intrare: {server}
+	Outgoing server: {server}	Server de ieșire: {server}
+	Signs in as: {user}	Se conectează ca: {user}
+	Replies go to: {who}	Răspunsurile merg la: {who}
+	Sent no sooner than {when}	Trimis nu mai devreme de {when}
+	The message changed after you were asked. This is what Send sends now:	Mesajul s-a schimbat după ce ai fost întrebat. Iată ce trimite acum Trimite:
+	Forwards each message to: {who}	Redirecționează fiecare mesaj către: {who}
+	Trusts certificate {fingerprint}	Are încredere în certificatul {fingerprint}
+	Outgoing server signs in as: {user}	Serverul de ieșire se conectează ca: {user}
+	Sign-in: {method}	Conectare: {method}
+	Outgoing server's sign-in: {method}	Conectarea serverului de ieșire: {method}
+	Account's address: {email}	Adresa contului: {email}
+	What it acts on changed after you were asked. This is what it does now:	Lucrul asupra căruia acționează s-a schimbat după ce ai fost întrebat. Iată ce face acum:
+	Encrypted and signed	Criptat și semnat
+	Encrypted, not signed	Criptat, nesemnat
+	Not encrypted, signed	Necriptat, semnat
+	Not encrypted or signed	Nici criptat, nici semnat
+	every account	toate conturile
+	Rule “{name}”, for {whose}: {what}	Regula „{name}”, pentru {whose}: {what}
+	{rule} (turned off)	{rule} (dezactivată)
+	In place of every rule here:	În locul tuturor regulilor de aici:
+	Rules from {path}	Reguli din {path}
+	On the mail in the Inbox, and in Sent for rules for mail you send	Pe mesajele din Inbox și, pentru regulile mesajelor trimise, din Elemente trimise
+	On the messages in the list	Pe mesajele din listă
+	Rule “{name}”	Regula „{name}”
+	Turned on	Activată
+	Turned off	Dezactivată
+	Moved up	Mutată în sus
+	Moved down	Mutată în jos
+	Deleted	Ștearsă
+	Encryption no longer follows who can receive it	Criptarea nu mai depinde de cine o poate primi
+	Changed: {rule}	Modificată: {rule}
+	New: {rule}	Nouă: {rule}
+	Removed: {rule}	Eliminată: {rule}
+	Rules as they are: {n}	Reguli neschimbate: {n}
+	Invitation: “{name}”, {when}, from {organizer}	Invitație: „{name}”, {when}, de la {organizer}
+	Attachment: {name}	Atașament: {name}
+	Every attachment	Toate atașamentele
+	File: {path}	Fișier: {path}
+	Folder on this computer: {dir}	Folder pe acest computer: {dir}
+	Folder: {folder}	Folder: {folder}
+	For good, not to Deleted Items	Definitiv, nu în Elemente șterse
+	Was: {rule}	Înainte: {rule}
+	Outlook's own copy of these rules is removed, with its rules that are turned off or run only on its computer	Copia proprie Outlook a acestor reguli este eliminată, cu regulile lui dezactivate sau rulate doar pe computerul lui
+	The order of the rules changes	Ordinea regulilor se schimbă
+	OpenPGP key for {addresses}	Cheie OpenPGP pentru {addresses}
+	And {count} more	Și încă {count}
+	Whole conversations, every message in each	Conversații întregi, fiecare mesaj din fiecare
+	Actions: {actions}	Acțiuni: {actions}
+	Name: {name}	Nume: {name}
+	Calendar server: {url}	Server de calendare: {url}
+	Contacts server: {url}	Server de contacte: {url}
+	The account's mail password goes to them	Parola de e-mail a contului merge la ele
+	Address: {address}	Adresă: {address}
+	Signature: {name}	Semnătură: {name}
+	Text: {text}	Text: {text}
+	HTML: {code}	HTML: {code}
+	{name}: {value}	{name}: {value}
+	Mail is deleted from the POP server once it's downloaded	E-mailurile sunt șterse de pe serverul POP după descărcare
+	Mail is deleted from the POP server {days} days after it's downloaded	E-mailurile sunt șterse de pe serverul POP la {days} zile după descărcare
+	A copy of mail stays on the POP server	O copie a e-mailurilor rămâne pe serverul POP
+	Mail deleted here for good is deleted from the POP server	E-mailurile șterse definitiv aici sunt șterse de pe serverul POP
+	Root folder: {folder}	Folder rădăcină: {folder}
+	Keeps none of its mail on this computer	Nu păstrează niciun e-mail pe acest computer
+	Keeps its mail on this computer	Păstrează e-mailurile pe acest computer
+	The password it has goes to {server}	Parola salvată merge la {server}
+	The outgoing server's password it has goes to {server}	Parola salvată a serverului de ieșire merge la {server}
+	New mail is written from it	E-mailurile noi sunt scrise de la această adresă
+	Automatic replies turned on	Răspunsurile automate sunt activate
+	Automatic replies turned off	Răspunsurile automate sunt dezactivate
+	Reply: {text}	Răspuns: {text}
+	Reply to people outside the organization: {text}	Răspuns pentru persoanele din afara organizației: {text}
+	Everyone outside the organization gets one	O primesc toți cei din afara organizației
+	Only your contacts outside the organization get one	O primesc doar contactele tale din afara organizației
+	No one outside the organization gets one	Nimeni din afara organizației nu o primește
+	Action: {action}	Acțiune: {action}
+	{rule}; then stop processing more rules	{rule}; apoi oprește procesarea altor reguli
+	Added to each forward's subject: {words}	Adăugat la subiectul fiecărei redirecționări: {words}
+	Makes {sender} a safe sender: web pictures in their mail load, and their mail stays out of Junk	Face din {sender} un expeditor sigur: imaginile web din mesajele sale se încarcă, iar mesajele sale rămân în afara Mesajelor nedorite
+	Meeting room link: {link}	Linkul sălii de întâlnire: {link}
+	Default meeting room link: {link}	Linkul sălii de întâlnire implicite: {link}
+	Every new meeting with guests gets the default room's link: {link}	Fiecare întâlnire nouă cu invitați primește linkul sălii implicite: {link}
+	Online meeting in the invitations: {link}	Întâlnire online în invitații: {link}
+	Online meeting in the invitations: {room}, {link}	Întâlnire online în invitații: {room}, {link}
+	New messages, replies and forwards from {account} ask for a read receipt	Mesajele noi, răspunsurile și redirecționările de la {account} cer o confirmare de citire
+	Photos you attach are sent with where they were taken	Fotografiile pe care le atașați sunt trimise cu locul unde au fost făcute
+	Links you open reach their tracking first	Linkurile pe care le deschideți ajung mai întâi la urmărirea lor
+	Loads a picture from the web: {link}	Încarcă o imagine de pe web: {link}
+	Signature on new messages: {name}	Semnătura pentru mesaje noi: {name}
+	Signature on replies and forwards: {name}	Semnătura pentru răspunsuri și redirecționări: {name}
+	Saves {email} on the contact “{name}”: it's then treated as someone you write to	Salvează {email} în contactul „{name}”: apoi e tratat ca cineva căruia îi scrieți
+	Asks {domain} and the web for its mail server settings, sending {email}	Întreabă {domain} și webul despre setările serverului de e-mail, trimițând {email}
+	Replaces the template “{title}”	Înlocuiește șablonul „{title}”
+	Before: {text}	Înainte: {text}
+	After: {text}	După: {text}
+	Contact: “{name}”	Contact: „{name}”
+	Contact: “{name}”, {emails}	Contact: „{name}”, {emails}
+	Note: “{text}”	Notă: „{text}”
+	Template: “{title}”	Șablon: „{title}”
+	Deleted for good: it can't be undone	Șters definitiv: nu se poate anula
+	Tracking pictures, links that report clicks and hidden text are no longer pointed out	Imaginile de urmărire, linkurile care raportează clicurile și textul ascuns nu mai sunt semnalate
+	Sender addresses are never shown in the message list, not even a stranger's	Adresele expeditorilor nu sunt afișate niciodată în lista de mesaje, nici măcar ale necunoscuților
+	Mail from outside the organisation is no longer tagged	Mesajele din afara organizației nu mai sunt etichetate
+	Mail from {domains} is no longer tagged as from outside the organisation	Mesajele de la {domains} nu mai sunt etichetate ca venind din afara organizației
+	Messages you're writing are no longer saved in Drafts as you write	Mesajele pe care le scrieți nu mai sunt salvate în Ciorne în timp ce scrieți
+	Thrown away with what you wrote in it: it can't be undone	Aruncat împreună cu ce ați scris în el: nu se poate anula
+	Replaces what you wrote: {text}	Înlocuiește ce ați scris: {text}
+	With: {text}	Cu: {text}
+	Nothing goes in its place	Nimic nu îi ia locul
+	File taken out: {name}	Fișier scos: {name}
+	Not sent: it comes back to be written	Nu se trimite: revine pentru a fi scris
+	Links to {host} in invitations are shown as ways to join the meeting	Linkurile către {host} din invitații sunt afișate ca modalități de a intra în ședință
+	Notes, tasks, events and contacts kept only in MailCraft, held in memory as their accounts are online only: {n}. They're lost if MailCraft closes now: turn off Online only in the account's settings to keep them.	Note, activități, evenimente și contacte păstrate doar în MailCraft, ținute în memorie fiindcă conturile lor sunt doar online: {n}. Se pierd dacă MailCraft se închide acum: dezactivați Doar online în setările contului pentru a le păstra.
+	The whole series, every occurrence	Toată seria, fiecare apariție
+	Quick Step: “{name}”	Pas rapid: „{name}”
+	Search Folder: “{name}”	Dosar de căutare: „{name}”
+	Category: “{name}”	Categorie: „{name}”
+	Meeting host: {host}	Gazdă de ședințe: {host}
+	Shared mailbox: {address}	Cutie poștală partajată: {address}
+	Certificate trusted: {fingerprint}	Certificat de încredere: {fingerprint}
+	Messages being written from it go from {address} instead	Mesajele scrise de la această adresă pleacă în schimb de la {address}
+	Was: {text}	Înainte: {text}
+	Now: {text}	Acum: {text}
+	Sent at once	Trimis imediat
+	A read receipt is asked for	Se cere confirmare de citire
+	No read receipt is asked for	Nu se cere confirmare de citire
+	Mail is deleted for good with nothing asked first	Mailul este șters definitiv fără să se întrebe înainte
+	Microsoft's sign-in is asked for permission to read and send other people's mail	Conectarea Microsoft cere permisiunea de a citi și trimite mailul altor persoane
+	Goes into your message: {text}	Intră în mesajul dvs.: {text}
+	Messages attached: {names}	Mesaje atașate: {names}
+	Blocks {sender}: mail from it goes to Junk in every account	Blochează {sender}: mailul de la acesta ajunge în Mesaje nedorite în fiecare cont
+	Events moved to the server's calendar “{name}”: {n}	Evenimente mutate în calendarul „{name}” de pe server: {n}
+	The server may mail its guests an invitation: {who}	Serverul poate trimite invitaților o invitație: {who}
+	Everything in this account now is deleted: its mail, contacts, calendar, notes and tasks, with what was changed since they came in	Tot ce este acum în acest cont se șterge: mailul, contactele, calendarul, notele și sarcinile, cu ce s-a modificat de când au sosit
+	Read again from: {path}	Citit din nou din: {path}
+	Link: {link}	Link: {link}
+	Calendar group: “{name}”, {who}	Grup de calendare: „{name}”, {who}
+	Run safe commands without asking	Rulează comenzile sigure fără a întreba
+	Each command is asked about here first, but the safe ones you let run without asking. Off, agents only read.	Fiecare comandă este întâi întrebată aici, în afară de cele sigure pe care le lași să ruleze fără a întreba. Dezactivat, agenții doar citesc.
+	Reading, searching, moving around, how the window looks, and writing in messages they began. Everything else is always asked about first.	Citirea, căutarea, navigarea, aspectul ferestrei și scrisul în mesajele începute de ei. Pentru orice altceva se întreabă întotdeauna întâi.
+	Closed, and kept in Drafts	Închis și păstrat în Ciorne
+	On or off, the other way from how it is now	Activat sau dezactivat, invers față de acum
+	Reminder: {name}	Memento: {name}
+	Messages moved back to where they were: {count}	Mesaje mutate înapoi unde erau: {count}
+	Flags, categories and read marks put back as they were	Semnalizările, categoriile și marcajele de citire revin la cum erau
+	Folder put back: {folder}	Dosar pus la loc: {folder}
+	Put back in Favorites: {name}	Pus înapoi la Favorite: {name}
+	The message changed after you were asked. Look it over, then try again.	Mesajul s-a schimbat după ce ai fost întrebat. Revizuiește-l, apoi încearcă din nou.
+	An AI agent wrote it, and you haven't changed it.	L-a scris un agent AI, iar tu nu l-ai modificat.
+	Asks the directory of {emails} for the names typed	Caută numele tastate în directorul contului {emails}
+	Its guests are told by mail: {who}	Invitații sunt anunțați prin e-mail: {who}
+	The organizer is told by mail: {who}	Organizatorul este anunțat prin e-mail: {who}
+	The messages you chose aren't in the list any more.	Mesajele alese nu mai sunt în listă.
+	This rule changed after you opened it: open it again	Această regulă s-a schimbat după ce ai deschis-o: deschide-o din nou
+	This occurrence: “{name}”, {when}	Această apariție: „{name}”, {when}
+	It was to wait until {when}	Trebuia să aștepte până la {when}
+	Not encrypted any more: there's no certificate or OpenPGP key for {names}	Nu mai este criptat: nu există un certificat sau o cheie OpenPGP pentru {names}
+	Not encrypted any more	Nu mai este criptat
+	An AI agent has seen an encrypted message, and this one isn't encrypted	Un agent IA a văzut un mesaj criptat, iar acesta nu este criptat
+	This message is about more than one meeting, so it can't be answered or change your calendar.	Acest mesaj se referă la mai multe întâlniri, așa că nu i se poate răspunde și nu îți poate schimba calendarul.
+	its key came with mail and isn't confirmed	cheia sa a venit cu un mesaj și nu este confirmată
+	Its key's fingerprint is {fingerprint}: confirm it once you've compared it with the one its owner gives you.	Amprenta cheii este {fingerprint}: confirmați-o după ce ați comparat-o cu cea pe care v-o dă proprietarul ei.
+	Confirm key	Confirmați cheia
+	Their mail brought another key than the one you confirmed, {fingerprint}: it's used only once you confirm it.	Mesajele lor au adus o altă cheie decât cea pe care ați confirmat-o, {fingerprint}: este folosită doar după ce o confirmați.
+	Confirm this as {address}'s key	Confirmă drept cheia lui {address}
+	Their mail brought another key than the one you imported, {fingerprint}: it's used only once you confirm it.	Mesajele lor au adus o altă cheie decât cea pe care ați importat-o, {fingerprint}: este folosită doar după ce o confirmați.
+	Checking OpenPGP keys	Se verifică cheile OpenPGP
+	Importing your OpenPGP key	Se importă cheia dvs. OpenPGP
+	Saved. Make or change another, or close.	Salvată. Creează sau modifică alta, sau închide.
+	Every message	Fiecare mesaj
+	Every message: {action}	Fiecare mesaj: {action}
+	Every message you send: {action}	Fiecare mesaj pe care îl trimiți: {action}
+	copy to {folder}	copiază în {folder}
+	Add to calendar	Adaugă în calendar
+	In this calendar already, changed to what the file says: {n}	Deja în acest calendar, schimbate după fișier: {n}
+	In another calendar of this account, moved to this one: {n}	În alt calendar al acestui cont, mutate în acesta: {n}
+	Also in {calendar}, where they stay: {n}	Și în {calendar}, unde rămân: {n}
+	Tasks in it, added to the account's: {n}	Sarcini în el, adăugate la cele ale contului: {n}
+	Changed where they were, as they couldn't be moved: {n}	Schimbate acolo unde erau, fiindcă nu se puteau muta: {n}
+	Choose calendars	Alege calendarele
+	Choose calendars…	Alege calendarele…
+	Calendars shown	Calendare afișate
+	The calendars ticked are listed in Calendar. The others stay as they are on the server, and aren't shown.	Calendarele bifate apar în Calendar. Celelalte rămân pe server așa cum sunt și nu sunt afișate.
+	Left as they are, as the calendar has a later version: {n}	Lăsate așa cum sunt, fiindcă în calendar e o versiune mai nouă: {n}
+	Ask where an opened calendar file goes	Întreabă unde merge un fișier de calendar deschis
+	Off, its events go to the default calendar of the account you're in.	Dezactivat, evenimentele merg în calendarul implicit al contului deschis.
+	As many months as fit	Câte luni încap
+	The meeting changed before your answer could be given: answer its latest invitation	Întâlnirea s-a schimbat înainte ca răspunsul să poată fi dat: răspundeți la cea mai recentă invitație
+	Rename account…	Redenumește contul…
+	Rename account	Redenumește contul
+	The folder pane shows {email} by this name. Left empty, it shows the address.	Panoul de foldere afișează {email} cu acest nume. Lăsat gol, afișează adresa.
+	Account name	Numele contului
+	Rename…	Redenumește…
+	The folder pane shows its address.	Panoul de foldere afișează adresa lui.
+	The folder pane shows it as {name}.	Panoul de foldere îl afișează ca {name}.
+	Help from your mail service	Ajutor de la serviciul tău de e-mail
+	Your settings were damaged and have been reset. The damaged file is kept as {file}	Setările tale erau deteriorate și au fost resetate. Fișierul deteriorat este păstrat ca {file}
+	Your settings couldn't be read, so the defaults are used and changes to them won't be saved: {error}	Setările tale nu au putut fi citite, așa că se folosesc cele implicite, iar modificările lor nu vor fi salvate: {error}
+	Changes to your settings can't be saved: {error}	Modificările setărilor tale nu pot fi salvate: {error}
+	MailCraft's Flatpak can't open {file} where it is. Use Attach file in a message instead.	MailCraft ca Flatpak nu poate deschide {file} din locul în care se află. Folosește în schimb Atașează fișier într-un mesaj.
+	{file} is larger than {n} MB, the most that can be opened here	{file} depășește {n} MB, maximul care poate fi deschis aici
+	Close a message's window when replying or forwarding from it	Închide fereastra unui mesaj când răspunzi sau redirecționezi din ea
+	In the folder pane	În panoul de foldere
+	Show the number of unread messages	Afișează numărul de mesaje necitite
+	Show the number of all messages	Afișează numărul tuturor mesajelor
+	What the folder pane counts	Ce numără panoul de foldere
+	Looking through the Inbox…	Se caută în Inbox…
+	Your browser opens to sign in as {email}.	Se deschide browserul pentru conectare ca {email}.
+	Copy to new event	Copiază într-un eveniment nou
+	Add a directory	Adaugă un director
+	Add directory…	Adaugă director…
+	An LDAP directory, asked as you search	Un director LDAP, interogat pe măsură ce cauți
+	Asks the directory {name} at {server} for the names typed	Caută numele tastate în directorul {name} de pe {server}
+	Change a directory	Modifică un director
+	Check a directory	Verifică un director
+	Directories	Directoare
+	Directory server: {server}	Serverul directorului: {server}
+	Directory settings	Setările directorului
+	Directory: {name}	Director: {name}
+	LDAP directories, such as your organisation's, where people are looked up as you address mail	Directoare LDAP, cum este cel al organizației tale, în care se caută persoane când scrii destinatarii
+	People in it are found as you address mail, beside your contacts. MailCraft only reads it.	Persoanele din el apar când scrii destinatarii, alături de contactele tale. MailCraft doar îl citește.
+	Remove a directory	Elimină un director
+	Remove directory?	Elimini directorul?
+	People in “{name}” are no longer found from MailCraft. Nothing changes in the directory itself.	MailCraft nu mai găsește persoanele din „{name}”. În directorul propriu-zis nu se schimbă nimic.
+	Search base (optional)	Baza de căutare (opțional)
+	Search base: {base}	Baza de căutare: {base}
+	Left empty: where the server says people are	Lăsată goală: unde spune serverul că sunt persoanele
+	Directory server (LDAP)	Serverul directorului (LDAP)
+	Without encryption, others on the network can see whom you look up and change what the directory answers.	Fără criptare, alții din rețea pot vedea pe cine cauți și pot schimba ce răspunde directorul.
+	The directory answered, and people were found in it.	Directorul a răspuns și au fost găsite persoane în el.
+	The directory answered, but no one with an email address was found in it.	Directorul a răspuns, dar nu a fost găsit nimeni cu adresă de e-mail.
+	Searching the directory…	Se caută în director…
+	Type a name to search the directory.	Scrie un nume pentru a căuta în director.
+	Test	Testează
+	Shows the agent your directories: their servers, and whom each is signed in to as	Îi arată agentului directoarele tale: serverele lor și cu ce utilizator te conectezi la fiecare
+	Removes the directory, and forgets its password	Elimină directorul și îi uită parola
+	not encrypted	necriptat
+	not searched: your organisation requires encryption	nu se caută în el: organizația ta cere criptare
+	The directory doesn't say where its people are: fill in the search base	Directorul nu spune unde îi sunt persoanele: completează baza de căutare
+	give the server's name alone, such as ldap.example.org	Scrie doar numele serverului, de exemplu ldap.example.org
+	type the directory's password	scrie parola directorului
+	Type the user name the directory asks for	Scrie numele de utilizator cerut de director
+	Give a port from 1 to 65535	Indică un port de la 1 la 65535
+	your organisation requires encrypted connections: choose SSL/TLS or STARTTLS	organizația ta cere conexiuni criptate: alege SSL/TLS sau STARTTLS
+	there are ten directories already, the most there can be: remove one first	există deja zece directoare, numărul maxim: elimină mai întâi unul
+	its password isn't kept on this computer: type it again in File › Options › Mail	parola lui nu este păstrată pe acest computer: scrie-o din nou în Fișier › Opțiuni › Mail
+	A new password goes to {server}	O parolă nouă merge la {server}
+	the user name is too long for its password to be kept	numele de utilizator este prea lung ca parola lui să poată fi păstrată
+	Remove directory…	Elimină directorul…
+	Port	Port
+	Add feed	Adaugă un flux
+	News feeds	Fluxuri de știri
+	Open web page	Deschide pagina web
+	Refresh feeds	Reîmprospătează fluxurile
+	Remove feed	Elimină fluxul
+	Rename feed	Redenumește fluxul
+	Add feed…	Adaugă un flux…
+	Remove all feeds…	Elimină toate fluxurile…
+	Remove all feeds?	Elimini toate fluxurile?
+	Remove feed…	Elimină fluxul…
+	Remove feed?	Elimini fluxul?
+	Rename feed…	Redenumește fluxul…
+	Open website	Deschide site-ul web
+	Copy feed address	Copiază adresa fluxului
+	The last refresh failed: {error}	Ultima reîmprospătare nu a reușit: {error}
+	Reading the feed…	Se citește fluxul…
+	New items come into a folder of their own, kept on this computer. The feed is read again every hour, or less often if it asks for that.	Articolele noi ajung într-un folder propriu, păstrat pe acest computer. Fluxul este citit din nou la fiecare oră sau mai rar, dacă solicită acest lucru.
+	“{name}” and its items will be removed from MailCraft. This can't be undone.	„{name}” și articolele sale vor fi eliminate din MailCraft. Acțiunea nu poate fi anulată.
+	Every feed and its items will be removed from MailCraft. This can't be undone.	Toate fluxurile și articolele lor vor fi eliminate din MailCraft. Acțiunea nu poate fi anulată.
+	News feed…	Flux de știri…
+	News feed	Flux de știri
+	You follow no feed.	Nu urmărești niciun flux.
+	Feeds you follow: {n}	Fluxuri urmărite: {n}
+	you follow that feed already	urmărești deja acest flux
+	the feed is damaged: it can't be read	fluxul este deteriorat: nu poate fi citit
+	the feed is damaged: only the items before that were read	fluxul este deteriorat: au fost citite doar articolele dinainte
+	there's no feed at that address	nu există niciun flux la această adresă
+	the feed's server is busy: MailCraft tries again later	serverul fluxului este ocupat: MailCraft încearcă din nou mai târziu
+	RSS feeds	Fluxuri RSS
+	Follow the RSS and Atom feeds of websites: each new article comes into a folder beside your mail, under RSS feeds.	Urmărește fluxurile RSS și Atom ale site-urilor web: fiecare articol nou ajunge într-un folder lângă e-mailurile tale, sub Fluxuri RSS.
+	Feed name	Numele fluxului
+	Search filter (optional)	Filtru de căutare (opțional)
+	Only the people it fits are found	Sunt găsite doar persoanele care i se potrivesc
+	Sign-in	Conectare
+	Signed in with Kerberos, or NTLM where there's none: your password itself is never sent.	Conectarea se face cu Kerberos sau, unde nu există, cu NTLM: parola ta nu este trimisă niciodată.
+	User name and password	Nume de utilizator și parolă
+	Windows account	Cont Windows
+	Enter the password for {file}.	Scrie parola pentru {file}.
+	File password	Parola fișierului
+	Other servers	Alte servere
+	The directory is kept on these too. MailCraft asks only those you tick, and signs in to them as it does here.	Directorul se află și pe aceste servere. MailCraft le întreabă doar pe cele bifate și se conectează la ele la fel ca aici.
+	part of it is on other servers, not searched	o parte se află pe alte servere, în care nu se caută
+	not searched until you sign in	nu se caută în el până nu te conectezi
+	searched	se caută în el
+	Sign out	Deconectare
+	Sign in…	Conectare…
+	The directory has more people for this.	Directorul are mai multe persoane pentru această căutare.
+	The directory has more people than can be shown: type more of the name.	Directorul are mai multe persoane decât pot fi afișate: scrie mai mult din nume.
+	Search filter: {filter}	Filtru de căutare: {filter}
+	Other servers it asks and signs in to: {servers}	Alte servere pe care le întreabă și la care se conectează: {servers}
+	Reads the certificate and its key in {file}, to sign in to a directory with	Citește certificatul și cheia lui din {file}, pentru conectarea la un director
+	Certificate: {name}	Certificat: {name}
+	No certificate for signing in was found on this computer.	Pe acest computer nu s-a găsit niciun certificat pentru conectare.
+	Install the one your organisation or certificate authority gave you, or choose its file.	Instalează certificatul primit de la organizația ta sau de la autoritatea de certificare ori alege fișierul lui.
+	Choose a certificate to sign in with	Alege un certificat pentru conectare
+	choose the certificate the directory is signed in to with	alege certificatul cu care se face conectarea la director
+	a certificate signs in only over an encrypted connection: choose SSL/TLS or STARTTLS	un certificat permite conectarea doar printr-o conexiune criptată: alege SSL/TLS sau STARTTLS
+	type the user name of your Windows account	scrie numele de utilizator al contului tău Windows
+	that certificate isn't one for signing in to servers	acel certificat nu este pentru conectarea la servere
+	the search filter is too long	filtrul de căutare este prea lung
+	the search filter has too many brackets inside one another	filtrul de căutare are prea multe paranteze una în alta
+	the search filter's brackets don't match	parantezele filtrului de căutare nu se potrivesc
+	the search filter can't be read: each part of it is like (department=Sales)	filtrul de căutare nu poate fi citit: fiecare parte arată ca (department=Sales)
+	The directory has no one there: it names another server to ask. Allow that one in the directory's settings, or give it as the server	Directorul nu are pe nimeni acolo: indică alt server. Permite-l în setările directorului sau dă-l ca server
+	The certificate {name} is shown to {server}	Certificatul {name} este arătat serverului {server}
+	Signs out of the directory, and forgets its password	Se deconectează de la director și îi uită parola
+	its certificate's key isn't kept on this computer: choose it again in File › Options › Mail	cheia certificatului său nu este păstrată pe acest computer: alege-l din nou în Fișier › Opțiuni › Mail
+	Address of a feed or a website	Adresa unui flux sau a unui site web
+	Choose a feed	Alege un flux
+	Choose a feed…	Alege un flux…
+	Download file	Descarcă fișierul
+	Downloaded {name}	{name} a fost descărcat
+	Downloading… {done}	Se descarcă… {done}
+	Downloading… {done} of {total}	Se descarcă… {done} din {total}
+	Export feeds	Exportă fluxuri
+	Export feeds…	Exportă fluxuri…
+	Feeds added: {n}	Fluxuri adăugate: {n}
+	Feeds saved in {file}: {n}	Fluxuri salvate în {file}: {n}
+	Follow	Urmărește
+	Followed already: {n}	Urmărite deja: {n}
+	Group	Grup
+	Import feeds	Importă fluxuri
+	Import feeds…	Importă fluxuri…
+	Items of {feed}	Articole din {feed}
+	Its feeds stay: they move out of it.	Fluxurile lui rămân: sunt mutate în afara grupului.
+	Left out: {n}	Omise: {n}
+	Move to group…	Mută în grup…
+	New group…	Grup nou…
+	Remove group…	Elimină grupul…
+	Remove the group “{name}”?	Elimini grupul „{name}”?
+	Rename group…	Redenumește grupul…
+	Run it now on the items already here	Rulează acum pe articolele care sunt deja aici
+	Save the list of your feeds in a file (OPML), to keep it or to follow them in another reader.	Salvează lista fluxurilor tale într-un fișier (OPML), ca să o păstrezi sau ca să le urmărești în alt cititor.
+	Sign in to a feed	Autentificare la un flux
+	Stop download	Oprește descărcarea
+	The feeds you follow in another reader, from the file it exports (OPML).	Fluxurile pe care le urmărești în alt cititor, din fișierul pe care îl exportă (OPML).
+	This feed's address isn't encrypted (http): anyone on the way can read your password.	Adresa acestui flux nu este criptată (http): oricine de pe traseu îți poate citi parola.
+	This feed's server asks for a user name and a password.	Serverul acestui flux cere un nume de utilizator și o parolă.
+	This website has several feeds: choose the one to follow.	Acest site web are mai multe fluxuri: alege-l pe cel pe care vrei să-l urmărești.
+	{site} asks for a user name and a password. They're sent to that server alone.	{site} cere un nume de utilizator și o parolă. Sunt trimise numai acelui server.
+	{site} has several feeds. Which one do you want to follow?	{site} are mai multe fluxuri. Pe care vrei să-l urmărești?
+	New group	Grup nou
+	Rename group	Redenumește grupul
+	that address gives a web page that names no feed: look on it for a link called RSS, Atom or feed	adresa duce la o pagină web care nu indică niciun flux: caută pe ea un link numit RSS, Atom sau feed
+	that address doesn't give a feed	adresa nu oferă un flux
+	the feed's server wants a sign-in of a kind MailCraft doesn't have	serverul fluxului cere un tip de autentificare pe care MailCraft nu îl are
+	the feed's address gives a web page now	adresa fluxului duce acum la o pagină web
+	the feed's server doesn't let MailCraft read it	serverul fluxului nu lasă MailCraft să îl citească
+	the feed couldn't be read	fluxul nu a putut fi citit
+	that file isn't a list of feeds (OPML)	fișierul nu este o listă de fluxuri (OPML)
+	that file lists no feeds	fișierul nu conține niciun flux
+	the file isn't there any more	fișierul nu mai este acolo
+	the file's server wants a sign-in	serverul fișierului cere autentificare
+	that can't be a user name for a feed: it's empty, too long, or has a colon in it	acesta nu poate fi un nume de utilizator pentru un flux: este gol, prea lung sau conține două puncte
+	a password is needed	este nevoie de o parolă
+	choose which of the site's feeds it is first	alege mai întâi care dintre fluxurile site-ului este
+	a file is being downloaded there already	un fișier se descarcă deja acolo
+	a group can't be moved into itself	un grup nu poate fi mutat în el însuși
+	the feed's server didn't take the user name and password	serverul fluxului nu a acceptat numele de utilizator și parola
+	you follow the feeds of that site already	urmărești deja fluxurile acelui site
+	groups can't go any deeper	grupurile nu pot fi imbricate mai adânc
+	no more groups can be made	nu se mai pot crea grupuri
+	no more feeds can be followed	nu se mai pot urmări alte fluxuri
+	too many files are being downloaded: wait for one, or stop it	se descarcă prea multe fișiere: așteaptă unul sau oprește-l
+	the feed's address leads to another server that wants a sign-in: follow the feed by its address there	adresa fluxului duce la alt server, care cere autentificare: urmărește fluxul la adresa lui de pe acel server
+	news feeds' items can only be marked read, flagged, pinned, categorized or deleted, and no mail goes among them	articolele fluxurilor pot fi doar marcate ca citite, semnalizate, fixate, clasificate sau șterse, iar e-mailurile nu ajung printre ele
+	Is from the feed	Este din fluxul
+	is from the feed “{feed}”	este din fluxul „{feed}”
+	A feed you no longer follow	Un flux pe care nu îl mai urmărești
+	An address made for you alone, as a paid podcast's, is in it too.	Conține și adresele create doar pentru tine, cum ar fi cea a unui podcast plătit.
+	Its sign-in from the browser goes to {server}	Conectarea din browser merge la {server}
+	Ran, you allowed it	Rulat, cu permisiunea dvs.
+	Ran without asking you	Rulat fără să vă întrebe
+	Kept for 30 days on this computer, without the text they wrote or read	Păstrat 30 de zile pe acest computer, fără textul pe care l-au scris sau citit
+	Since MailCraft started, {when}	De la pornirea MailCraft, {when}
+	{when}, with MailCraft closed	{when}, cu MailCraft închis
+	Your organisation set this account up for you.	Organizația dvs. a configurat acest cont pentru dvs.
+	Move to another heading	Mută sub alt antet
+	Redo (Ctrl+Y)	Refacere (Ctrl+Y)
+	Ctrl+Z	Ctrl+Z
+	Ctrl+Y	Ctrl+Y
+	On {date}, {name} wrote:	Pe {date}, {name} a scris:
+	One line above the original in replies	Un singur rând deasupra originalului în răspunsuri
+	Replies say when the message was sent and who wrote it, in place of From, Sent, To and Subject.	Răspunsurile spun când a fost trimis mesajul și cine l-a scris, în loc de De la, Trimis, Către și Subiect.
+	Mark the original in replies	Marchează originalul în răspunsuri
+	The original has a line at its left. Press Enter in it to write between its paragraphs.	Originalul are o linie în stânga. Apăsați Enter în el pentru a scrie între paragrafe.
+	Turn off reminders	Dezactivează mementourile
+	Turn on reminders	Activează mementourile
+	Send a copy of every message to me	Trimite-mi o copie a fiecărui mesaj
+	Each message you send also goes to the address it's from, in Bcc	Fiecare mesaj trimis ajunge și la adresa de la care pleacă, în Bcc
+	Keep replies with the message they answer	Păstrează răspunsurile cu mesajul la care răspund
+	A reply to a message in one of your folders goes in that folder, not in Sent Items. Replies to mail in the Inbox stay in Sent Items.	Răspunsul la un mesaj dintr-unul din dosarele dvs. merge în acel dosar, nu în Elemente trimise. Răspunsurile la mesajele din Inbox rămân în Elemente trimise.
+	Save draft as PDF	Salvează ciorna ca PDF
+	Hide empty calendars and contacts on this computer	Ascunde calendarele și persoanele de contact goale de pe acest computer
+	An account whose server keeps no calendar or contacts lists its own once something is in them, or if no account keeps them on a server.	Un cont al cărui server nu păstrează calendar sau persoane de contact le afișează pe ale sale când conțin ceva sau dacă niciun cont nu le păstrează pe un server.
+	Add an address book…	Adăugați o agendă de adrese…
+	Copy to another account…	Copiază în alt cont…
+	Copy folder to another account	Copiază folderul în alt cont
+	Stop copying a folder	Oprește copierea unui folder
+	Copy “{folder}” to	Copiază „{folder}” în
+	Copying {folder} to {account}	Se copiază {folder} în {account}
+	Microsoft 365 shows mail copied there as drafts, in Outlook too.	Microsoft 365 afișează mesajele copiate acolo ca ciorne, și în Outlook.
+	The folders in it are copied too, and stay here. Messages already there aren't copied twice.	Se copiază și folderele din el, iar totul rămâne și aici. Mesajele care sunt deja acolo nu se copiază de două ori.
+	Calendar, People, Tasks or Notes in a window	Calendar, Persoane, Sarcini sau Note într-o fereastră
+	“{agent}”, an AI agent, wants to: {command}	Agentul AI „{agent}” dorește: {command}
+	Microsoft didn't give MailCraft access. If its page said Need admin approval, your organisation's administrator has to approve MailCraft first.	Microsoft nu a dat acces aplicației MailCraft. Dacă pagina spunea că este necesară aprobarea administratorului, administratorul organizației trebuie să aprobe mai întâi MailCraft.
+	Sign-in needed	Este necesară autentificarea
+	{email}: the directory can't be searched: {error}	{email}: nu se poate căuta în director: {error}
+	1 task	1 sarcină
+	1 note	1 notă
+	Saved 1 attachment in {folder}	1 atașament salvat în {folder}
+	Kept for 1 day	Zile de păstrare: 1
+	Kept for 1 day, or until deleted from Deleted Items	Zile de păstrare: 1 sau până la ștergerea din Elemente șterse
+	1 item in 1 folder	Elemente: 1, foldere: 1
+	{items} items in 1 folder	Elemente: {items}, foldere: 1
+	1 item in {folders} folders	Elemente: 1, foldere: {folders}
+	1 message in 1 folder ({time})	Mesaje: 1, foldere: 1 ({time})
+	{messages} messages in 1 folder ({time})	Mesaje: {messages}, foldere: 1 ({time})
+	1 message in {folders} folders ({time})	Mesaje: 1, foldere: {folders} ({time})
+	1 message couldn't be read	Mesaje care nu au putut fi citite: 1
+	1 message couldn't be put back together	Mesaje care nu au putut fi recompuse: 1
+	1 message couldn't be saved	Mesaje care nu au putut fi salvate: 1
+	1 folder's list couldn't be saved (its mail is kept, unlisted)	Foldere ale căror liste nu au putut fi salvate (mailurile lor sunt păstrate, dar nelistate): 1
+	1 attachment couldn't be read	Atașamente care nu au putut fi citite: 1
+	1 attachment was too big to bring in	Atașamente prea mari pentru a fi importate: 1
+	1 attachment was only a link to a file elsewhere	Atașamente care erau doar linkuri către fișiere din altă parte: 1
+	1 attached message couldn't be read	Mesaje atașate care nu au putut fi citite: 1
+	1 attached message lost some of its files	Mesaje atașate care și-au pierdut unele fișiere: 1
+	1 message was attached too deep inside others	Mesaje atașate prea adânc în interiorul altora: 1
+	1 recipient had no address	Destinatari fără adresă: 1
+	1 message text couldn't be converted	Mesaje al căror text nu a putut fi convertit: 1
+	1 message text was in a character set MailCraft can't read	Mesaje al căror text era într-un set de caractere pe care MailCraft nu îl poate citi: 1
+	1 folder couldn't be read	Foldere care nu au putut fi citite: 1
+	1 folder was nested too deep	Foldere imbricate prea adânc: 1
+	1 folder of a kind MailCraft has no place for	Foldere de un tip pentru care MailCraft nu are loc: 1
+	1 item in such a folder	Elemente în acele foldere: 1
+	1 contact, calendar item, task or note couldn't be read	Contacte, elemente de calendar, sarcini sau note care nu au putut fi citite: 1
+	1 item couldn't be used (such as an empty note)	Elemente care nu au putut fi folosite (cum ar fi o notă goală): 1
+	1 item for another reason	Elemente din alte motive: 1
+	Every minute	În fiecare minut
+	Every day, old mail is archived by each folder's settings.	În fiecare zi, mailurile vechi sunt arhivate conform setărilor fiecărui folder.
+	Still reading 1 message…	Se mai citesc mesaje: 1…
+	1 message so far	Mesaje până acum: 1
+	1 second after it's shown	1 s după ce este afișat
+	Mail is deleted from the POP server 1 day after it's downloaded	E-mailurile sunt șterse de pe serverul POP la o zi după descărcare
+	Files and links come from the mail on this computer: 1 of these messages isn't downloaded.	Fișierele și linkurile provin din mailurile de pe acest computer; mesaje de aici care nu sunt descărcate: 1.
+	Group of 1 person	Persoane în grup: 1
+	… and 1 more character	… și încă un caracter
+	{done} of 1 subtask done	Subsarcini finalizate: {done} din 1
+	1 unread	Necitite: 1
+	1 overdue	Întârziate: 1
+	Rules imported: {n} (1 turned off, as its account isn't on this computer)	Reguli importate: {n}; 1 dezactivată, deoarece contul ei nu este pe acest computer
+	Categories imported: {n} new, {changed} changed, 1 left out (its keyword is another category's here)	Categorii importate. Noi: {n}, modificate: {changed}, omise: 1 (cuvântul ei cheie aparține aici altei categorii)

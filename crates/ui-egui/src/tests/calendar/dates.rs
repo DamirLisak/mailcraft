@@ -158,6 +158,8 @@ fn the_month_view_shows_every_week_in_a_small_window() {
 #[test]
 fn month_views_show_iso_week_numbers() {
     let (mut a, _) = app("month-week-numbers");
+    // One month beside the calendar: a second has week 44 as well.
+    a.session.prefs.months_fit = false;
     let ctx = egui::Context::default();
     frame(&ctx, &mut a, vec![]);
     a.run("view.module", json!({"name": "calendar"}));
@@ -214,6 +216,8 @@ fn a_month_in_a_date_and_a_weekday_heading() {
     assert_eq!(crate::i18n::heading(tl!("Monday")), "Понедельник");
     lang("sk");
     assert_eq!(crate::calendar::long_date(dec17), "štvrtok 17. decembra 2026");
+    lang("hr");
+    assert_eq!(crate::calendar::long_date(dec17), "četvrtak, 17. prosinca 2026.");
     lang("tr");
     assert_eq!(crate::i18n::heading("ikindi"), "İkindi");
     for code in ["fr", "es", "nl", "pt-br", "it"] {

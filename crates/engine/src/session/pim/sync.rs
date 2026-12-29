@@ -43,6 +43,14 @@ impl Session {
             }
             None => sync,
         };
+        let accepted;
+        let sync = match self.with_accepted(account, sync) {
+            Some(a) => {
+                accepted = a;
+                &accepted
+            }
+            None => sync,
+        };
         // The answers given here to invitations put on this computer, before the server's copy
         // of the same meeting (CalDAV scheduling) takes their place (issue #30).
         let answered = self.answered_here(account);
@@ -53,6 +61,7 @@ impl Session {
         p.new_task_lists.retain(|n| !sync.made_task_lists.contains(n));
         p.caldav_home = sync.caldav_home.clone().or_else(|| Some(String::new()));
         p.carddav_home = sync.carddav_home.clone().or_else(|| Some(String::new()));
+        (p.caldav_found_at, p.carddav_found_at) = (sync.caldav_found_at.clone(), sync.carddav_found_at.clone());
         if !sync.homes_kept || p.dav_checked.is_none() {
             p.dav_checked = Some(sync.checked);
         }
@@ -68,6 +77,12 @@ impl Session {
         }
         let deleted: HashSet<&str> = sync.deleted.iter().map(String::as_str).collect();
         p.deleted.retain(|t| !deleted.contains(t.href.as_str()));
+        // Copies a change left on the server as the connection was lost: deleted at the next sync.
+        for href in &sync.left_behind {
+            if !p.deleted.iter().any(|t| &t.href == href) {
+                p.deleted.push(mailcraft_model::pim::Tombstone { href: href.clone(), ..Default::default() });
+            }
+        }
         let told: HashSet<(&str, i64)> = sync.answered.iter().map(|(uid, at)| (uid.as_str(), *at)).collect();
         p.reminder_answers.retain(|a| !told.contains(&(a.uid.as_str(), a.occurrence)));
         // Answers the server couldn't give on its copy (Exchange's, the user's own there): mailed.
@@ -83,6 +98,9 @@ impl Session {
         for e in p.events.iter_mut().filter(|e| refused.contains(e.event.uid.as_str())) {
             e.dirty = false;
         }
+        for c in p.cards.iter_mut().filter(|c| !c.href.is_empty() && refused.contains(c.card.uid.as_str())) {
+            c.dirty = false;
+        }
         // A changed occurrence made here that the server never stored (Exchange refusing a field
         // of it, issue #312): no copy of it comes back, and it stayed, as if stored, for good.
         p.events.retain(|e| {
@@ -91,6 +109,11 @@ impl Session {
                 && e.event.recurrence_id.is_some()
                 && mailcraft_model::pim::is_server_calendar(&e.calendar))
         });
+        for uid in &sync.guest_copies {
+            if !p.guest_copies.contains(uid) {
+                p.guest_copies.push(uid.clone());
+            }
+        }
         // What was stored: its address and version, and no longer to send (unless it changed
         // again meanwhile).
         for x in &sync.pushed_events {
@@ -99,18 +122,31 @@ impl Session {
             // until then, and an event moved had the version before: it stayed on the server,
             // and came back at the next read. One whose item holds another part still here (a
             // series kept in one item, one occurrence of it deleted) is written again instead.
-            if !x.href.is_empty()
-                && !p.events.iter().any(|e| e.href == x.href || (e.event.uid == x.event.uid && e.event.recurrence_id == x.event.recurrence_id))
-            {
+            let going = !x.href.is_empty() && p.deleted.iter().any(|g| g.href == x.href);
+            // The one stored, wherever it is by now: never the copy another calendar has of it,
+            // which is the event once the one stored was deleted (found in review: it took the
+            // other's place on the server).
+            let its = |e: &StoredEvent| {
+                e.event.uid == x.event.uid
+                    && e.event.recurrence_id == x.event.recurrence_id
+                    && (e.href.is_empty() || e.href == x.href || e.calendar == x.calendar || (e.dirty && !going))
+            };
+            if !x.href.is_empty() && !p.events.iter().any(|e| e.href == x.href || its(e)) {
                 match p.deleted.iter_mut().find(|g| g.href == x.href) {
                     Some(g) => g.etag = x.etag.clone(),
                     None => {
-                        p.deleted.push(mailcraft_model::pim::Tombstone { href: x.href.clone(), etag: x.etag.clone(), calendar: x.calendar.clone() })
+                        let guest_uid = if sync.guest_copies.contains(&x.event.uid) { x.event.uid.clone() } else { String::new() };
+                        p.deleted.push(mailcraft_model::pim::Tombstone {
+                            href: x.href.clone(),
+                            etag: x.etag.clone(),
+                            calendar: x.calendar.clone(),
+                            guest_uid,
+                        })
                     }
                 }
                 continue;
             }
-            for e in p.events.iter_mut().filter(|e| e.event.uid == x.event.uid && e.event.recurrence_id == x.event.recurrence_id) {
+            for e in p.events.iter_mut().filter(|e| its(e)) {
                 e.href = x.href.clone();
                 e.etag = x.etag.clone();
                 // Moved to another calendar while it was stored (issue #279): where it's stored
@@ -124,6 +160,7 @@ impl Session {
                 e.dirty &= e.event != x.event;
             }
         }
+        let renamed = occurrences_follow(p, &sync.events);
         // Notes stored on the server: their item there, and no longer to send.
         for x in &sync.pushed_notes {
             for n in p.notes.iter_mut().filter(|n| n.note.uid == x.note.uid) {
@@ -131,13 +168,18 @@ impl Session {
                 n.etag = x.etag.clone();
                 n.dirty &= n.note != x.note;
             }
+            // Deleted while it was being stored, as a task is (issue #521).
+            if !p.notes.iter().any(|n| n.note.uid == x.note.uid || n.href == x.href) {
+                still_to_delete(p, &x.href, &x.etag);
+            }
         }
         // The server's notes, by their item there; those changed here (and those never sent)
-        // stay.
+        // stay, and those deleted here since it was read don't come back.
         if let Some(server) = &sync.notes {
+            let tombstones = still_going(p);
             p.notes.retain(|n| n.dirty || n.href.is_empty());
             let mut here: HashSet<String> = p.notes.iter().filter(|n| !n.href.is_empty()).map(|n| n.href.clone()).collect();
-            for x in server {
+            for x in server.iter().filter(|x| !tombstones.contains(&item(&x.href))) {
                 if x.href.is_empty() || here.insert(x.href.clone()) {
                     p.notes.push(x.clone());
                 }
@@ -158,20 +200,21 @@ impl Session {
             }
             // Moved to another list, or deleted, while it was being stored: the item stored is
             // deleted, with the version just stored (the one before is refused, 412); without
-            // that, it came back as a task of its own at the next read of that list.
-            if !found && !x.list.is_empty() {
-                match p.deleted.iter_mut().find(|g| g.href == x.href) {
-                    Some(g) => g.etag = x.etag.clone(),
-                    None => p.deleted.push(mailcraft_model::pim::Tombstone { href: x.href.clone(), etag: x.etag.clone(), ..Default::default() }),
-                }
+            // that, it came back as a task of its own at the next read of that list, Exchange's
+            // too (issue #521).
+            if !found && !p.tasks.iter().any(|t| !t.href.is_empty() && t.href == x.href) {
+                still_to_delete(p, &x.href, &x.etag);
             }
         }
         // CalDAV task lists (issue #201), as calendars are.
         if let Some(lists) = &sync.task_lists {
             merge_task_lists(p, lists, sync, &kept, &refused);
         }
-        let mut unsent = false;
+        let mut unsent = !renamed.is_empty();
         if let Some(server) = &sync.tasks {
+            // One deleted here since this sync read the server (issue #521), its copy read before
+            // the deletion went: it came back, not done, until a later sync.
+            let tombstones = still_going(p);
             p.tasks.retain(|t| t.dirty || t.href.is_empty());
             // Made here before the server kept them (or while it couldn't be reached): sent now.
             for t in p.tasks.iter_mut().filter(|t| t.href.is_empty() && !t.dirty) {
@@ -179,7 +222,7 @@ impl Session {
                 unsent = true;
             }
             let mut here: HashSet<String> = p.tasks.iter().filter(|t| !t.href.is_empty()).map(|t| t.href.clone()).collect();
-            for x in server {
+            for x in server.iter().filter(|x| !tombstones.contains(&item(&x.href))) {
                 if x.href.is_empty() || here.insert(x.href.clone()) {
                     p.tasks.push(x.clone());
                 }
@@ -196,7 +239,7 @@ impl Session {
         if let Some(server) = &sync.calendars {
             // The calendar on this computer goes once the server has calendars, unless it holds
             // events (they stay there), or none of the server's can be written to (issue #61).
-            let keep_local = server.iter().all(|c| c.read_only) || p.events.iter().any(|e| e.calendar == LOCAL);
+            let keep_local = server.iter().all(|c| c.read_only) || p.events.iter().chain(&p.twins).any(|e| e.calendar == LOCAL);
             let mut list: Vec<mailcraft_model::pim::CalendarInfo> = server.clone();
             if keep_local && let Some(l) = p.calendars.iter().find(|c| c.id == LOCAL) {
                 list.push(l.clone());
@@ -209,6 +252,7 @@ impl Session {
             list.extend(p.calendars.iter().filter(|c| !on_list.contains(&c.id) && opened_by_hand(&p.shared, &c.id)).cloned());
             let listed: HashSet<String> = list.iter().map(|c| c.id.clone()).collect();
             p.events.retain(|e| e.calendar == LOCAL || listed.contains(&e.calendar) || e.dirty);
+            p.twins.retain(|e| e.calendar == LOCAL || listed.contains(&e.calendar));
             // A colour chosen for a calendar that's gone goes with it (issue #337).
             p.chosen_colors.retain(|id, _| listed.contains(id));
             // The user's own copy of a meeting comes before a colleague's: SOGo lists the
@@ -220,42 +264,60 @@ impl Session {
             // A colleague's is one listed as theirs, or one of the server's the user may only
             // read (a server that doesn't say whose it is), as where an invitation is put takes
             // it (`Pim::is_theirs`): taken out there, it would come back here.
-            let theirs = |c: &mailcraft_model::pim::CalendarInfo| (c.foreign || c.read_only) && !mailcraft_model::pim::is_web_calendar(&c.id);
+            // Where one calendar is the user's before the others (Google's), all the others are so.
+            let theirs = |c: &mailcraft_model::pim::CalendarInfo| {
+                let after = sync.own_calendar.as_ref().is_some_and(|own| *own != c.id && c.id != LOCAL);
+                (c.foreign || c.read_only || after) && !mailcraft_model::pim::is_web_calendar(&c.id)
+            };
             let foreign_ids: HashSet<&str> = list.iter().filter(|c| theirs(c)).map(|c| c.id.as_str()).collect();
             let foreign = |id: &str| foreign_ids.contains(id);
             let mine = |e: &StoredEvent| !foreign(&e.calendar) && !web(e);
             let part = |e: &StoredEvent| (e.event.uid.clone(), e.event.recurrence_id);
+            // An event with no guests in another of the calendars too (a holiday list put in
+            // several, issue #569) shows in each: its other copies are kept apart, as what's done
+            // to an event is done to the one copy. A meeting's other copy is a guest's: not shown.
+            let twin = |e: &StoredEvent| e.event.attendees.is_empty() && !e.dirty && !e.href.is_empty();
             let events = as_kept(&p.events, &sync.events);
             // Deleted here since this sync read the server (issue #317): its copy, read before
             // the deletion went, isn't taken in; the deletion goes with the next sync. It came
             // back until a later one.
-            let tombstones: HashSet<String> = p.deleted.iter().map(|t| t.href.clone()).collect();
+            let tombstones = still_going(p);
             let mut order: Vec<&String> = sync.synced_calendars.iter().collect();
             order.sort_by_key(|c| foreign(c));
             for cal in order {
                 p.events.retain(|e| &e.calendar != cal || e.dirty || e.href.is_empty() || kept.contains(e.href.as_str()));
+                // (One unchanged there isn't sent again: it stays, as the events do.)
+                p.twins.retain(|e| &e.calendar != cal || kept.contains(e.href.as_str()));
                 // The user's own copies of each part, and the uids changed here (they stay as
                 // they are), as they are now: the calendars before this one are merged.
                 let own: HashSet<(String, Option<i64>)> = p.events.iter().chain(events.iter()).filter(|e| mine(e)).map(part).collect();
-                let changed_here: HashSet<&str> = p.events.iter().filter(|e| e.dirty).map(|e| e.event.uid.as_str()).collect();
+                let changed_here: HashSet<&str> =
+                    p.events.iter().filter(|e| e.dirty && !renamed.contains(&e.event.uid)).map(|e| e.event.uid.as_str()).collect();
                 // What the server sent for this calendar takes the place of what's here of the
                 // same part (the last it sent of one, if it sent one twice).
                 let mut taken: Vec<&StoredEvent> = Vec::new();
                 let mut parts: HashSet<(String, Option<i64>)> = HashSet::new();
-                for x in events.iter().filter(|x| &x.calendar == cal && !tombstones.contains(&x.href)).rev() {
+                for x in events.iter().filter(|x| &x.calendar == cal && !tombstones.contains(&item(&x.href))).rev() {
                     if foreign(&x.calendar) && own.contains(&part(x)) {
+                        p.twins.extend(twin(x).then(|| x.clone()));
                         continue;
                     }
                     if !changed_here.contains(x.event.uid.as_str()) && parts.insert(part(x)) {
                         taken.push(x);
                     }
                 }
-                p.events.retain(|e| web(e) || e.dirty || !parts.contains(&part(e)));
+                let stays = |e: &StoredEvent| web(e) || e.dirty || !parts.contains(&part(e));
+                p.twins.extend(p.events.iter().filter(|e| !stays(e) && &e.calendar != cal && twin(e)).cloned());
+                p.events.retain(stays);
                 p.events.extend(taken.into_iter().rev().cloned());
             }
             // A colleague's copy read before the user's own came (or was put here) goes now.
             let own_uids: std::collections::HashSet<String> = p.events.iter().filter(|e| mine(e)).map(|e| e.event.uid.clone()).collect();
-            p.events.retain(|e| !(foreign(&e.calendar) && own_uids.contains(&e.event.uid)));
+            let stays = |e: &StoredEvent| !(foreign(&e.calendar) && own_uids.contains(&e.event.uid));
+            p.twins.extend(p.events.iter().filter(|e| !stays(e) && twin(e)).cloned());
+            p.events.retain(stays);
+            // One whose other copy went (its calendar closed, say) is the event now.
+            super::series::settle_copies(p);
             p.calendars = list;
         }
         if let Some(server) = &sync.books {
@@ -269,6 +331,8 @@ impl Session {
             }
             let listed: HashSet<String> = list.iter().map(|b| b.id.clone()).collect();
             p.cards.retain(|c| c.book == LOCAL || listed.contains(&c.book) || c.dirty);
+            // As the events: one still to be deleted on the server isn't taken in.
+            let tombstones = still_going(p);
             for book in &sync.synced_books {
                 p.cards.retain(|c| &c.book != book || c.dirty || c.href.is_empty() || kept.contains(c.href.as_str()));
                 // As the events: what the server sent takes the place of the same contact
@@ -276,7 +340,7 @@ impl Session {
                 let changed_here: HashSet<&str> = p.cards.iter().filter(|c| c.dirty).map(|c| c.card.uid.as_str()).collect();
                 let mut taken: Vec<&StoredCard> = Vec::new();
                 let mut uids: HashSet<&str> = HashSet::new();
-                for x in sync.cards.iter().filter(|x| &x.book == book).rev() {
+                for x in sync.cards.iter().filter(|x| &x.book == book && !tombstones.contains(&item(&x.href))).rev() {
                     if !changed_here.contains(x.card.uid.as_str()) && uids.insert(x.card.uid.as_str()) {
                         taken.push(x);
                     }
@@ -313,6 +377,13 @@ impl Session {
         // Invitations put on this computer meanwhile move to the server's calendar, those held
         // go in (issue #30).
         self.calendars_found(account, &answered);
+        // Answers given before the server's copy of their meeting was here (issue #385), once the
+        // calendar it goes to was read: not on what a pass sends before it reads, nor a pass
+        // that read other things.
+        let own = self.pim.get(account).and_then(|p| p.server_calendar()).map(|c| c.id.clone());
+        if !sync.sent_only && own.is_some_and(|id| sync.synced_calendars.contains(&id) || sync.unchanged_calendars.contains(&id)) {
+            self.give_awaited(account);
+        }
         // Groups opened as someone's calendar: their people's instead (issue #320).
         self.open_found_groups(account, &sync.groups);
     }
@@ -347,6 +418,30 @@ impl Session {
     }
 }
 
+/// The item at `href`, however its address is written: MailCraft stores an event at
+/// `…/id@mailcraft.ics`, and a server may list it as `…/id%40mailcraft.ics` (Radicale). Its parts,
+/// so an encoded slash isn't one between folders.
+fn item(href: &str) -> Vec<Vec<u8>> {
+    href.split('/').map(mailcraft_model::mailto::percent_decode_bytes).collect()
+}
+
+/// The items deleted here and still to go from the server ([`item`]).
+fn still_going(p: &Pim) -> HashSet<Vec<Vec<u8>>> {
+    p.deleted.iter().map(|t| item(&t.href)).collect()
+}
+
+/// The item `href` a sync just stored, deleted here meanwhile: deleted on the server by the next
+/// one, with the version just stored (`etag`; the one before is refused).
+fn still_to_delete(p: &mut mailcraft_model::pim::Pim, href: &str, etag: &str) {
+    if href.is_empty() {
+        return;
+    }
+    match p.deleted.iter_mut().find(|g| g.href == href) {
+        Some(g) => g.etag = etag.to_string(),
+        None => p.deleted.push(mailcraft_model::pim::Tombstone { href: href.into(), etag: etag.into(), ..Default::default() }),
+    }
+}
+
 /// What a sync found of the CalDAV task lists (issue #201), merged as calendars' events are:
 /// the lists as the server has them; for each read in full, the server's tasks in place of
 /// what's here, unless changed here (and sent next time); a task the server refused for good
@@ -358,7 +453,8 @@ fn merge_task_lists(
     kept: &HashSet<&str>,
     refused: &HashSet<&str>,
 ) {
-    for t in p.tasks.iter_mut().filter(|t| !t.list.is_empty() && refused.contains(t.task.uid.as_str())) {
+    // Not one moved to another list since: it has no item there yet, and is still to be made.
+    for t in p.tasks.iter_mut().filter(|t| !t.list.is_empty() && !t.href.is_empty() && refused.contains(t.task.uid.as_str())) {
         t.dirty = false;
     }
     let listed: HashSet<&str> = lists.iter().map(|l| l.id.as_str()).collect();
@@ -370,6 +466,7 @@ fn merge_task_lists(
         t.href.clear();
         t.etag.clear();
     }
+    let tombstones: HashSet<&str> = p.deleted.iter().map(|t| t.href.as_str()).collect();
     for list in &sync.synced_task_lists {
         // Changed here and not yet stored, though the server has it in this list (stored by a
         // sync taken in after this one began): its item there, to send the change over it.
@@ -384,7 +481,7 @@ fn merge_task_lists(
         let changed_here: HashSet<String> = p.tasks.iter().filter(|t| t.dirty && &t.list == list).map(|t| t.task.uid.clone()).collect();
         let mut taken: Vec<&mailcraft_model::pim::StoredTask> = Vec::new();
         let mut uids: HashSet<&str> = HashSet::new();
-        for x in sync.list_tasks.iter().filter(|x| &x.list == list).rev() {
+        for x in sync.list_tasks.iter().filter(|x| &x.list == list && !tombstones.contains(x.href.as_str())).rev() {
             if !changed_here.contains(&x.task.uid) && uids.insert(x.task.uid.as_str()) {
                 taken.push(x);
             }
@@ -418,4 +515,36 @@ fn as_kept<'a>(here: &[StoredEvent], server: &'a [StoredEvent]) -> std::borrow::
         }
     }
     std::borrow::Cow::Owned(server)
+}
+
+/// A series just stored that the server names by a uid of its own (Exchange does): its changed
+/// occurrences still to send take that uid, as they go to the server by their series. Under the
+/// old one they had none any more, and were never sent (found testing issue #506 on grommunio).
+/// The uids taken, of series that have nothing else to send.
+fn occurrences_follow(p: &mut mailcraft_model::pim::Pim, server: &[StoredEvent]) -> HashSet<String> {
+    let waiting = |e: &StoredEvent| e.dirty && e.href.is_empty() && e.event.recurrence_id.is_some() && e.calendar != LOCAL;
+    let old: HashSet<&str> = p.events.iter().filter(|e| waiting(e)).map(|e| e.event.uid.as_str()).collect();
+    let mut renamed = HashSet::new();
+    if old.is_empty() {
+        return renamed;
+    }
+    let series = |e: &&StoredEvent| e.event.recurrence_id.is_none() && !e.href.is_empty() && !e.event.uid.is_empty();
+    let theirs: std::collections::HashMap<&str, &str> = server.iter().filter(series).map(|e| (e.href.as_str(), e.event.uid.as_str())).collect();
+    // The old uid and the calendar: the new uid.
+    let mut to: std::collections::HashMap<(String, String), String> = std::collections::HashMap::new();
+    for e in p.events.iter().filter(series).filter(|e| !e.dirty && old.contains(e.event.uid.as_str())) {
+        if let Some(uid) = theirs.get(e.href.as_str()).filter(|uid| **uid != e.event.uid) {
+            to.insert((e.event.uid.clone(), e.calendar.clone()), (*uid).to_string());
+        }
+    }
+    if to.is_empty() {
+        return renamed;
+    }
+    for e in &mut p.events {
+        if let Some(uid) = to.get(&(e.event.uid.clone(), e.calendar.clone())) {
+            e.event.uid.clone_from(uid);
+            renamed.insert(uid.clone());
+        }
+    }
+    renamed
 }

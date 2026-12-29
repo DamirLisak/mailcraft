@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The most guests a meeting is saved with: Exchange's three lists, each read up to 500.
+const GUESTS_MAX: usize = 1500;
+
 /// An event from command params, starting from `e` (what's not given stays).
 pub(crate) fn event_from(s: &Session, v: &Value, mut e: mailcraft_model::ical::CalEvent) -> Result<mailcraft_model::ical::CalEvent, CmdError> {
     let when = |k: &str| -> Result<Option<(i64, bool)>, CmdError> {
@@ -55,10 +58,22 @@ pub(crate) fn event_from(s: &Session, v: &Value, mut e: mailcraft_model::ical::C
     }
     if let Some(list) = p::str(v, "attendees") {
         let people = mailcraft_model::addr::parse_list(list).map_err(|bad| CmdError::Params(format!("not an email address: {bad}")))?;
+        // As many as Exchange's lists are read with (500 each): cut to fewer, those past the cut
+        // were taken off the meeting on the server too.
+        if people.len() > GUESTS_MAX {
+            return Err(CmdError::Params(format!("at most {GUESTS_MAX} guests")));
+        }
+        // Those of them invited as optional, for guests it hasn't yet.
+        let optional: Vec<String> = p::str(v, "optional")
+            .map(|l| mailcraft_model::addr::parse_list(l).map_err(|bad| CmdError::Params(format!("not an email address: {bad}"))))
+            .transpose()?
+            .unwrap_or_default()
+            .into_iter()
+            .map(|a| a.email.to_ascii_lowercase())
+            .collect();
         let before = std::mem::take(&mut e.attendees);
         e.attendees = people
             .into_iter()
-            .take(200)
             .map(|a| {
                 let known = before.iter().find(|b| b.email.eq_ignore_ascii_case(&a.email));
                 // A room or equipment stays one; one a server listed is invited as one (issue
@@ -69,7 +84,7 @@ pub(crate) fn event_from(s: &Session, v: &Value, mut e: mailcraft_model::ical::C
                     rsvp: known.is_none_or(|k| k.rsvp),
                     cutype: cutype.unwrap_or_default(),
                     // An optional guest stays one when the meeting is saved again (issue #429).
-                    optional: known.is_some_and(|k| k.optional),
+                    optional: known.map_or_else(|| optional.contains(&a.email.to_ascii_lowercase()), |k| k.optional),
                     role: known.map(|k| k.role.clone()).unwrap_or_default(),
                     email: a.email,
                     name: a.name,
@@ -120,7 +135,7 @@ pub(crate) fn event_from(s: &Session, v: &Value, mut e: mailcraft_model::ical::C
     if let Some(x) = p::str(v, "showAs") {
         let show = mailcraft_model::ical::ShowAs::from_code(x)
             .ok_or_else(|| CmdError::Params(format!("`{x}` is not free, workingElsewhere, tentative, busy or oof")))?;
-        mailcraft_model::ical::set_show_as(&mut e, show);
+        mailcraft_model::ical::choose_show_as(&mut e, show);
     }
     match repeat_param(v)? {
         // No repeat: none of a file's added dates either.

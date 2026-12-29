@@ -293,7 +293,7 @@ impl Session {
         let orphans: Vec<(String, String)> = self
             .accounts
             .iter()
-            .filter(|a| a.is_data_file() && a.folders.is_empty())
+            .filter(|a| a.is_data_file() && !a.is_feeds() && a.folders.is_empty())
             .filter(|a| !self.importing.sources.contains_key(&a.config.id) && !self.importing.held(&a.config.id))
             .map(|a| (a.config.id.clone(), a.config.email.clone()))
             .collect();
@@ -345,7 +345,7 @@ impl Session {
         let state = ImportState { file: file_name(path), path: path.to_string(), live: true, resumed: resume, ..ImportState::default() };
         self.importing.running.insert(account.to_string(), state);
         if let Some(a) = self.account_mut(account) {
-            a.status = SyncStatus::Syncing { folder: String::new() };
+            a.status = SyncStatus::Syncing { folder: String::new(), progress: None, waiting: Vec::new() };
         }
         self.jobs.push(Job::ImportPst { account: account.to_string(), path: path.to_string(), resume });
     }
@@ -408,12 +408,13 @@ impl Session {
         self.accounts.push(AccountState {
             config,
             folders: Vec::new(),
-            status: SyncStatus::Syncing { folder: String::new() },
+            status: SyncStatus::Syncing { folder: String::new(), progress: None, waiting: Vec::new() },
             quota: None,
             vacation: VacationState::Unknown,
             server_rules: Default::default(),
             shared_refused: Vec::new(),
         });
+        self.feeds_go_last();
         self.save_accounts();
     }
 
@@ -530,7 +531,7 @@ impl Session {
         let folder = p.folder.clone();
         self.import_started(account);
         if let Some(a) = self.account_mut(account) {
-            a.status = SyncStatus::Syncing { folder };
+            a.status = SyncStatus::Syncing { folder, progress: None, waiting: Vec::new() };
         }
     }
 
@@ -620,10 +621,13 @@ impl Session {
                             _ => false,
                         };
                         let then = if kept { "" } else { " Import the file again to keep it." };
-                        self.notice(format!("{name}: {messages} messages imported{more}, but the last of it could not be saved: {e}.{then}"), true);
+                        self.notice(
+                            format!("{name}: {} imported{more}, but the last of it could not be saved: {e}.{then}", messages_said(messages)),
+                            true,
+                        );
                     }
                     None => {
-                        self.notice(format!("{name}: {messages} messages imported{more}"), false);
+                        self.notice(format!("{name}: {} imported{more}", messages_said(messages)), false);
                         // The window shows what it came to.
                         self.importing.finished.retain(|a| a != account);
                         self.importing.finished.push(account.to_string());
@@ -655,7 +659,7 @@ impl Session {
             row.report = report.cloned();
         }
         self.import_waits(account);
-        self.notice(format!("{name}: importing stopped with {messages} messages imported; it can go on later"), false);
+        self.notice(format!("{name}: importing stopped with {} imported; it can go on later", messages_said(messages)), false);
     }
 
     /// The import stops where it got to, and waits to go on or to be kept as it is.

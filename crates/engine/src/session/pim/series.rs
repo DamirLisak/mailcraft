@@ -1,6 +1,7 @@
 //! A recurring event changed as a whole: its taken-out and changed occurrences go with it. And
 //! one occurrence changed on its own (issue #241), as Outlook's "this occurrence": kept as a
-//! changed occurrence (`RECURRENCE-ID`) of the same event, the series' others as they are.
+//! changed occurrence (`RECURRENCE-ID`) of the same event, the series' others as they are. And an
+//! event that's in two calendars ([`Pim::twins`], issue #569): which of its copies is acted on.
 
 use super::*;
 
@@ -84,34 +85,6 @@ pub(super) fn carry_occurrences(
     remote
 }
 
-/// The part of the series `uid` (in `calendar`) for its occurrence `at` on its own: the one kept
-/// already, or one made now from the series (its details, at that occurrence's time, in no item
-/// of its own yet: CalDAV keeps it in the series' item, Exchange makes it from the series' own).
-/// Its place among the events, and whether it was made now; `None` when the series has no
-/// occurrence at `at`.
-pub(super) fn occurrence_part(p: &mut Pim, calendar: &str, uid: &str, at: i64) -> Option<(usize, bool)> {
-    let same = |e: &StoredEvent| e.event.uid == uid && e.calendar == calendar;
-    if let Some(i) = p.events.iter().position(|e| same(e) && e.event.recurrence_id == Some(at)) {
-        return Some((i, false));
-    }
-    let master = p.events.iter().find(|e| same(e) && e.event.recurrence_id.is_none())?;
-    if !ical::is_occurrence(&master.event, at) {
-        return None;
-    }
-    let len = master.event.end.saturating_sub(master.event.start);
-    let event = CalEvent {
-        recurrence_id: Some(at),
-        start: at,
-        end: at.saturating_add(len),
-        rrule: None,
-        rdates: Vec::new(),
-        exdates: Vec::new(),
-        ..master.event.clone()
-    };
-    p.events.push(StoredEvent { calendar: calendar.to_string(), href: String::new(), etag: String::new(), event, dirty: false });
-    Some((p.events.len() - 1, true))
-}
-
 impl Session {
     /// Change the occurrence `at` of the series `uid` on its own (issue #241): `at` is when it
     /// starts as the series has it, which names it however it's moved. It stays that occurrence
@@ -119,19 +92,28 @@ impl Session {
     /// left as they are. An event that doesn't repeat is changed whole. Saved unchanged, nothing
     /// is kept for it.
     pub fn update_occurrence(&mut self, uid: &str, at: i64, change: impl FnOnce(&mut CalEvent)) -> CmdResult {
-        let (account, calendar, repeats, guest) = self
+        let (account, calendar, repeats) = self
             .find_event(uid)
-            .map(|(a, e)| (a.to_string(), e.calendar.clone(), e.event.rrule.is_some() || !e.event.rdates.is_empty(), self.guest_in(a, &e.event)))
+            .map(|(a, e)| (a.to_string(), e.calendar.clone(), e.event.repeats()))
             .ok_or_else(|| CmdError::Params(format!("no event `{uid}`")))?;
         if !repeats {
             return self.update_event(uid, change);
         }
-        let mine = self.addresses_in(&account);
-        let p = self.pim_mut(&account);
+        let one = self.occurrence_event(uid, at).ok_or_else(|| CmdError::Params(format!("the series has no occurrence at {at}")))?;
+        self.change_occurrence(&account, &calendar, &one, change)
+    }
+
+    /// [`Session::update_occurrence`], of the occurrence `one` as it was found in `account`'s
+    /// `calendar`.
+    pub(super) fn change_occurrence(&mut self, account: &str, calendar: &str, one: &CalEvent, change: impl FnOnce(&mut CalEvent)) -> CmdResult {
+        let (uid, at) = (one.uid.as_str(), one.recurrence_id);
+        let guest = self.guest_in(account, one);
+        let mine = self.addresses_in(account);
+        let p = self.pim_mut(account);
         if p.calendars.iter().any(|c| c.id == calendar && c.read_only) {
             return Err(CmdError::Params("this calendar can't be changed".into()));
         }
-        let (i, made) = occurrence_part(p, &calendar, uid, at).ok_or_else(|| CmdError::Params(format!("the series has no occurrence at {at}")))?;
+        let (i, made) = super::invite::occurrence_placed(p, calendar, one);
         let Some(part) = p.events.get_mut(i) else { return Err(CmdError::Params(format!("no event `{uid}`"))) };
         // Only its time came (see `update_event`): nothing of it is the user's to change.
         let hidden = ical::details_hidden(&part.event);
@@ -140,7 +122,7 @@ impl Session {
         change(&mut e);
         // Still that one occurrence of the series, whatever the change said.
         e.uid = old.uid.clone();
-        e.recurrence_id = Some(at);
+        e.recurrence_id = at;
         e.rrule = None;
         e.rdates.clear();
         e.exdates.clear();
@@ -165,7 +147,7 @@ impl Session {
         let remote = calendar != LOCAL;
         part.event = e;
         part.dirty |= remote;
-        self.after_pim_change(&account, remote);
+        self.after_pim_change(account, remote);
         Ok(serde_json::json!({"uid": uid, "occurrence": at}))
     }
 
@@ -200,5 +182,86 @@ impl Session {
                 ..m.clone()
             }
         })
+    }
+}
+
+/// Of an event in several calendars, the parts of one calendar's copy alone are among the events
+/// (the one changed here, else the series' own) and the others' are kept apart ([`Pim::twins`]);
+/// where none is left there, another copy is the event now. Whole copies, never part by part: with
+/// one calendar's series beside an occurrence another has changed, what's done to the series was
+/// done to the other's item too (found in review: deleting it deleted both).
+pub(super) fn settle_copies(p: &mut Pim) {
+    if p.twins.is_empty() {
+        return;
+    }
+    let web = |e: &StoredEvent| mailcraft_model::pim::is_web_calendar(&e.calendar);
+    let rank = |e: &StoredEvent| if e.dirty { 0 } else { 1 + u8::from(e.event.recurrence_id.is_some()) };
+    let mut chosen: std::collections::HashMap<String, Option<(u8, String)>> = p.twins.iter().map(|e| (e.event.uid.clone(), None)).collect();
+    for e in p.events.iter().filter(|e| !web(e)) {
+        if let Some(c) = chosen.get_mut(&e.event.uid)
+            && c.as_ref().is_none_or(|(r, _)| rank(e) < *r)
+        {
+            *c = Some((rank(e), e.calendar.clone()));
+        }
+    }
+    for e in &p.twins {
+        if let Some(c) = chosen.get_mut(&e.event.uid)
+            && c.as_ref().is_none_or(|(r, _)| rank(e) + 3 < *r)
+        {
+            *c = Some((rank(e) + 3, e.calendar.clone()));
+        }
+    }
+    let its = |e: &StoredEvent| chosen.get(&e.event.uid).and_then(Option::as_ref).is_none_or(|(_, c)| *c == e.calendar);
+    let saved = |e: &StoredEvent| !e.dirty && (!e.href.is_empty() || e.calendar == LOCAL);
+    let (stay, apart): (Vec<_>, Vec<_>) = std::mem::take(&mut p.events).into_iter().partition(|e| its(e) || web(e) || !saved(e));
+    let (now, twins): (Vec<_>, Vec<_>) = std::mem::take(&mut p.twins).into_iter().partition(its);
+    p.events = stay;
+    p.twins = twins;
+    p.twins.extend(apart);
+    let part = |e: &StoredEvent| (e.event.uid.clone(), e.event.recurrence_id, e.calendar.clone());
+    let have: std::collections::HashSet<_> = p.events.iter().map(part).collect();
+    p.events.extend(now.into_iter().filter(|e| !have.contains(&part(e))));
+}
+
+impl Session {
+    /// Whether the event `uid` shown in `calendar` is a copy of one that's in another calendar
+    /// too, which is the one commands act on until [`Session::act_on_copy`].
+    pub fn is_other_copy(&self, account: &str, calendar: &str, uid: &str) -> bool {
+        self.pim.get(account).is_some_and(|p| p.twins.iter().any(|e| e.calendar == calendar && e.event.uid == uid))
+    }
+
+    /// Have commands act on the copy of the event `uid` in `calendar`: a holiday deleted from
+    /// one calendar went from the other (found in review). An error while the other has changes
+    /// still to be sent.
+    pub fn act_on_copy(&mut self, account: &str, calendar: &str, uid: &str) -> Result<(), CmdError> {
+        if !self.is_other_copy(account, calendar, uid) {
+            return Ok(());
+        }
+        let Some(p) = self.pim.get_mut(account) else { return Ok(()) };
+        let other = |e: &StoredEvent| e.event.uid == uid && e.calendar != calendar && !mailcraft_model::pim::is_web_calendar(&e.calendar);
+        if p.events.iter().any(|e| other(e) && (e.dirty || (e.href.is_empty() && e.calendar != LOCAL))) {
+            return Err(CmdError::Failed("the event was changed in another calendar: try again once that is saved".into()));
+        }
+        let (mut this, twins): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut p.twins).into_iter().partition(|e| e.calendar == calendar && e.event.uid == uid);
+        p.twins = twins;
+        let (others, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut p.events).into_iter().partition(other);
+        p.twins.extend(others);
+        this.extend(rest);
+        p.events = this;
+        Ok(())
+    }
+}
+
+impl Session {
+    /// `shownIn`, the window's own word for which calendar the event was opened in. Not an
+    /// agent's: it's asked about the copy commands act on.
+    pub(crate) fn on_copy_shown(&mut self, params: &serde_json::Value) -> Result<(), CmdError> {
+        let text = |k: &str| params.get(k).and_then(serde_json::Value::as_str).map(str::to_string);
+        let (Some(calendar), Some(uid), Some(account)) = (text("shownIn"), text("uid"), text("account")) else { return Ok(()) };
+        if self.for_agent.get() {
+            return Err(CmdError::Params("`shownIn` is MailCraft's own".into()));
+        }
+        self.act_on_copy(&account, &calendar, &uid)
     }
 }

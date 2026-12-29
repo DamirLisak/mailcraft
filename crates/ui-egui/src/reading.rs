@@ -102,24 +102,16 @@ pub fn show(s: &mut Session, st: &mut UiState, ui: &mut Ui, acts: &mut Vec<Actio
     });
 }
 
-/// A message in a window of its own. What it asks for applies to that message: it becomes the
-/// open one first.
+/// A message in a window of its own. What it asks for applies to that message, which stands in
+/// for the open one as it's done ([`Action::InWindow`]): the main window stays as it is, and
+/// needn't have the message in its list.
 pub fn window(s: &mut Session, st: &mut UiState, ui: &mut Ui, w: mailcraft_engine::Reading, acts: &mut Vec<Action>) {
     let key = w.key.clone();
-    let saved = s.reading.replace(w);
+    st.read_aside = Some(s.reading.replace(w));
     let mut mine = Vec::new();
     message(s, st, ui, &mut mine, true);
-    s.reading = saved;
-    if mine.is_empty() {
-        return;
-    }
-    // An opened file is in no list to open it from: it stands in as the open message instead.
-    if s.opened_file_name(&key).is_some() {
-        acts.extend(mine.into_iter().map(|a| Action::InWindow(key.clone(), Box::new(a))));
-    } else {
-        acts.push(Action::Open(key));
-        acts.extend(mine);
-    }
+    s.reading = st.read_aside.take().flatten();
+    acts.extend(mine.into_iter().map(|a| Action::InWindow(key.clone(), Box::new(a))));
 }
 
 /// One message's "Show as plain text", in its More actions (⋯): here rather than over the text,
@@ -149,7 +141,7 @@ struct Open<'a> {
 fn message(s: &mut Session, st: &mut UiState, ui: &mut Ui, acts: &mut Vec<Action>, in_window: bool) {
     let t = st.tokens;
     let Some(r) = s.reading.clone() else { return };
-    let summary = s.summary(&r.key).cloned();
+    let summary = if in_window { s.known_summary(&r.key) } else { s.summary(&r.key) }.cloned();
     // Being read and parsed on the reading lane (a frame or a few): its subject and a spinner.
     let getting_ready = s.body_waiting(&r.key);
     // A chip clicked a moment ago: its preview, unless that click became a double-click.
@@ -166,6 +158,8 @@ fn message(s: &mut Session, st: &mut UiState, ui: &mut Ui, acts: &mut Vec<Action
     }
     let viewing = viewing.filter(|_| st.attachment_view.is_some());
     let locked = r.security.as_ref().is_some_and(security::still_locked);
+    let shown = (in_window, r.key.to_id());
+    text_selection::scrolling::pressed(st, ui, ui.available_rect_before_wrap(), &shown);
     // The header stays at the top while the text scrolls, as Outlook's (issue #151), in a pane
     // with room for it: half of it at most, as it was last drawn; else all of it scrolls.
     let head_id = egui::Id::unique(("reading-head", in_window, r.key.to_id()));
@@ -186,17 +180,14 @@ fn message(s: &mut Session, st: &mut UiState, ui: &mut Ui, acts: &mut Vec<Action
         ui.painter().line_segment([egui::pos2(line.left() + 24.0, edge), egui::pos2(line.right() - 24.0, edge)], egui::Stroke::new(1.0, t.border));
     }
     egui::ScrollArea::vertical().auto_shrink(false).id_salt(("reading", in_window, r.key.to_id(), viewing)).show(ui, |ui| {
-        // Scrolled by a key of the user's own (issue #414); a page keeps a line or two in sight. At
-        // once: a press while egui still animated the last one cut that one short.
+        // Scrolled by a key of the user's own (issue #414).
         if !in_window && let Some((_, steps, pages)) = s.reading_scroll.take().filter(|(k, ..)| *k == r.key) {
-            let page = (ui.clip_rect().height() - 40.0).max(60.0);
-            let by = steps as f32 * 60.0 + pages as f32 * page;
-            ui.scroll_with_delta_animation(vec2(0.0, -by), egui::style::ScrollAnimation::none());
+            text_selection::scrolling::by(ui, steps as f32, pages as f32);
         }
         let top = if pinned.is_some() { 12 } else { READING_TOP };
         egui::Frame::new().inner_margin(Margin { left: 24, right: 24, top, bottom: 24 }).show(ui, |ui| {
             let Some(p) = &r.parsed else {
-                not_ready(ui, &t, &r, summary.as_ref(), getting_ready, acts);
+                not_ready(ui, &t, &r, summary.as_ref(), getting_ready, in_window, acts);
                 return;
             };
             let o = Open { r: &r, p, summary: summary.as_ref(), in_window };
@@ -204,6 +195,7 @@ fn message(s: &mut Session, st: &mut UiState, ui: &mut Ui, acts: &mut Vec<Action
                 let below_edge = ui.cursor().top();
                 header::header(s, st, ui, &o, header::Part::Scrolled, acts);
                 message_text(s, st, ui, &o, shown_formatted(s, st, &r.key, p), Some(below_edge), acts);
+                text_selection::scrolling::scroll(st, ui, &shown, false);
                 return;
             }
             // Previewing an attachment: back to the message, and what can be done with the file.
@@ -233,16 +225,26 @@ fn message(s: &mut Session, st: &mut UiState, ui: &mut Ui, acts: &mut Vec<Action
                 ui.painter().line_segment([sep.left_top(), sep.right_top()], egui::Stroke::new(1.0, t.border));
                 ui.add_space(12.0);
                 attachment_preview(s, st, ui, &r.key, p, a, acts);
+                text_selection::scrolling::scroll(st, ui, &shown, true);
                 return;
             }
             message_text(s, st, ui, &o, formatted, None, acts);
+            text_selection::scrolling::scroll(st, ui, &shown, false);
         });
     });
 }
 
 /// A message not read yet: why it couldn't be (and Try again), or its subject and a spinner while
 /// it's read and parsed, or downloaded.
-fn not_ready(ui: &mut Ui, t: &Tokens, r: &mailcraft_engine::Reading, summary: Option<&Summary>, getting_ready: bool, acts: &mut Vec<Action>) {
+fn not_ready(
+    ui: &mut Ui,
+    t: &Tokens,
+    r: &mailcraft_engine::Reading,
+    summary: Option<&Summary>,
+    getting_ready: bool,
+    in_window: bool,
+    acts: &mut Vec<Action>,
+) {
     if !getting_ready {
         ui.add_space(30.0);
     }
@@ -254,7 +256,8 @@ fn not_ready(ui: &mut Ui, t: &Tokens, r: &mailcraft_engine::Reading, summary: Op
                 ui.label(RichText::new(tf!("This message couldn't be downloaded: {error}", error = e)).color(t.dim));
             });
             if ui.button(tl!("Try again")).clicked() {
-                acts.push(Action::Open(r.key.clone()));
+                // In its window, read again there.
+                acts.push(if in_window { Action::Run("message.popOut", json!({"key": r.key.to_id()})) } else { Action::Open(r.key.clone()) });
             }
         }
         None if getting_ready => {
@@ -290,6 +293,8 @@ fn attachments_strip(s: &Session, st: &mut UiState, ui: &mut Ui, o: &Open<'_>, f
     };
     let files: Vec<_> =
         p.attachments.iter().filter(|a| (!a.inline || a.kind() == AttachmentKind::Image) && !in_place(a) && !is_invite_file(a)).cloned().collect();
+    // What a news feed's item comes with is on the web, not in it.
+    feed_files::strip(s, &t, ui, &r.key, acts);
     if files.is_empty() {
         return;
     }
@@ -312,7 +317,7 @@ fn attachments_strip(s: &Session, st: &mut UiState, ui: &mut Ui, o: &Open<'_>, f
     // Wrapped into rows, scrolling past three, as Outlook's are.
     widgets::chip_grid(ui, egui::Id::unique(("attachments", r.key.to_id())), files.len(), 240.0, 400.0, CHIP_H, 3, |ui, i, w| {
         if let Some(a) = files.get(i) {
-            attachment_card(s, st, ui, &r.key, a, w, acts);
+            attachment_card(st, ui, &r.key, a, w, acts);
         }
     });
     ui.add_space(10.0);

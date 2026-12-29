@@ -69,7 +69,7 @@ impl Session {
             // Let go of since (a change saved to disk read it again): built again from disk.
             let Some(st) = self.cache.get(&(a.to_string(), f.to_string())) else { return false };
             for m in st.messages.iter().filter(|m| uids.contains(&m.key.uid)) {
-                match self.index_of(&m.key) {
+                match self.place_of(&m.key) {
                     Some(i) => changed.push((i, SharedSummary::clone(m))),
                     // Let in by the filter now: where it goes is the list's to work out.
                     None if filtered && !m.flags.deleted && self.filter_keeps(filter, m) => return false,
@@ -77,12 +77,12 @@ impl Session {
                 }
             }
         }
-        let reading = self.reading.as_ref().map(|r| r.key.clone());
+        let reading: Vec<MessageKey> = self.read_in_pane().cloned().collect();
         let mut gone = Vec::new();
         for (i, now) in &changed {
             let Some(m) = self.list.get_mut(*i) else { continue };
             m.clone_from(now);
-            if filtered && !self.list.get(*i).is_some_and(|m| self.filter_keeps(filter, m) || reading.as_ref() == Some(&m.key)) {
+            if filtered && !self.list.get(*i).is_some_and(|m| self.filter_keeps(filter, m) || reading.contains(&m.key)) {
                 gone.push(*i);
             }
         }

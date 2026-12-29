@@ -26,7 +26,7 @@ pub struct QuickStepForm {
     /// A category to add (empty: none).
     pub category: String,
     pub move_to: StepMove,
-    /// The folders to offer: each account's own, by path, once.
+    /// The folders to offer: each account's own, by path, once, in the order of their names.
     pub folders: Vec<String>,
     pub error: Option<String>,
 }
@@ -34,14 +34,14 @@ pub struct QuickStepForm {
 impl QuickStepForm {
     pub(crate) fn folders(s: &Session) -> Vec<String> {
         let mut v: Vec<String> = s
-            .accounts
-            .iter()
+            .mail_accounts()
             .flat_map(|a| a.folders.iter())
             .filter(|f| matches!(f.role, FolderRole::Other | FolderRole::Inbox) && f.mailbox.is_none())
             .map(|f| f.path.clone())
             .collect();
         v.sort();
         v.dedup();
+        v.sort_by_cached_key(|p| folder_path_label(s, p).to_lowercase());
         v.truncate(500);
         v
     }
@@ -67,6 +67,8 @@ impl QuickStepForm {
                 // Another account's folder (made by a command: the form offers its own account's):
                 // shown by its path.
                 RuleAction::MoveTo(p) | RuleAction::MoveToAccount { folder: p, .. } => f.move_to = StepMove::Folder(p.clone()),
+                // None is made with one.
+                RuleAction::CopyTo { .. } => {}
                 RuleAction::MoveToRole(r) => f.move_to = StepMove::Role(*r),
                 RuleAction::Delete => f.move_to = StepMove::Role(FolderRole::Trash),
             }
@@ -118,14 +120,13 @@ impl QuickStepForm {
         !self.forward_to.trim().is_empty() || !self.actions().is_empty()
     }
 
-    pub(crate) fn move_label(m: &StepMove) -> String {
+    /// What **Then move to** calls it.
+    pub(crate) fn move_label(s: &Session, m: &StepMove) -> String {
         match m {
             StepMove::Stay => tl!("Don't move").to_string(),
-            StepMove::Role(FolderRole::Archive) => tl!("Archive").to_string(),
-            StepMove::Role(FolderRole::Trash) => tl!("Deleted Items").to_string(),
-            StepMove::Role(FolderRole::Junk) => tl!("Junk Email").to_string(),
-            StepMove::Role(r) => r.label().unwrap_or("").to_string(),
-            StepMove::Folder(p) => p.clone(),
+            // As the folder pane names it: the Archive folder, not the Archive command.
+            StepMove::Role(r) => crate::i18n::tc("folder", r.label().unwrap_or("")).to_string(),
+            StepMove::Folder(p) => folder_path_label(s, p),
         }
     }
 }

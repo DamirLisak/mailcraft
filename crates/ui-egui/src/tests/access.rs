@@ -4,6 +4,7 @@ use egui::accesskit::{Action, Node, Role};
 
 use super::*;
 
+mod calendar;
 mod keyboard;
 mod said;
 
@@ -13,12 +14,21 @@ fn unnamed(ctx: &egui::Context, a: &mut MailApp) -> Vec<String> {
     let input = RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))), ..Default::default() };
     let mut out = ctx.run_ui(input, |ui| a.ui(ui));
     out.textures_delta.clear();
-    let tree = out.platform_output.accesskit_update.expect("AccessKit is on");
+    nameless_in(&out, |_| true)
+}
+
+/// The controls [`unnamed`] is about, in a frame already drawn: those `within` where it says.
+fn nameless_in(out: &egui::FullOutput, within: impl Fn(egui::Rect) -> bool) -> Vec<String> {
+    let tree = out.platform_output.accesskit_update.as_ref().expect("AccessKit is on");
     let name = |n: &Node| n.label().filter(|l| !l.trim().is_empty()).or(n.value()).map(str::to_string);
     tree.nodes
         .iter()
         // egui's own scroll bars are named by what they scroll.
         .filter(|(_, n)| n.supports_action(Action::Click) && n.role() != Role::ScrollBar)
+        .filter(|(_, n)| {
+            let at = n.bounds().map(|b| egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32)));
+            within(at.unwrap_or(egui::Rect::EVERYTHING))
+        })
         .filter(|(_, n)| n.role() == Role::Unknown || (name(n).is_none() && n.labelled_by().is_empty()))
         .map(|(_, n)| format!("{:?}: {} at {:?}", n.role(), name(n).unwrap_or_else(|| "?".into()), n.bounds()))
         .collect()
@@ -147,10 +157,10 @@ fn a_question_is_read_as_an_alert_by_its_title() {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     for (d, role, title) in [
-        (Dialog::ConfirmDelete { count: 2, one: None }, Role::AlertDialog, "Delete permanently?"),
+        (Dialog::ConfirmDelete { count: 2, keys: Vec::new(), one: None, window: false }, Role::AlertDialog, "Delete permanently?"),
         (Dialog::SaveOnClose(1), Role::AlertDialog, "Save the message you're writing?"),
-        (Dialog::MoveTo { filter: String::new(), copy: false, chosen: None }, Role::Dialog, "Move to folder"),
-        (Dialog::MoveTo { filter: String::new(), copy: true, chosen: None }, Role::Dialog, "Copy to folder"),
+        (Dialog::move_to(), Role::Dialog, "Move to folder"),
+        (Dialog::copy_to(), Role::Dialog, "Copy to folder"),
     ] {
         a.ui.dialog = Some(d);
         for _ in 0..3 {
@@ -330,7 +340,7 @@ fn the_empty_reading_pane_is_translated_once() {
 
 /// The text boxes a frame tells a screen reader of with nothing to say what they're for: no name
 /// of their own (a hint counts: egui gives it as the name), no label they're named by.
-fn unnamed_text_boxes(ctx: &egui::Context, a: &mut MailApp) -> Vec<String> {
+pub(super) fn unnamed_text_boxes(ctx: &egui::Context, a: &mut MailApp) -> Vec<String> {
     let input = RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))), ..Default::default() };
     let mut out = ctx.run_ui(input, |ui| a.ui(ui));
     out.textures_delta.clear();

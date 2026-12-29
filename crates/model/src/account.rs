@@ -6,7 +6,14 @@ use serde::{Deserialize, Serialize};
 
 use super::*;
 
+mod help;
+mod ldap;
 pub mod signature;
+
+pub use help::{MAX_PROVIDER_HELP, ProviderHelp};
+pub use ldap::{
+    FILTER_BRACKETS, FILTER_CONDITION, FILTER_MAX, FILTER_TOO_DEEP, FILTER_TOO_LONG, LdapCertificate, LdapDirectory, LdapFilter, LdapSignIn,
+};
 
 /// How an address's servers are looked for (issue #245: an organisation can turn each way off,
 /// and name its own autoconfig file, asked first). Every way, by default.
@@ -122,6 +129,10 @@ pub struct AccountConfig {
     pub id: String,
     /// The name shown on mail you send.
     pub name: String,
+    /// The name the folder pane and the lists show the account by (issue #450, Outlook's Account
+    /// name): "Work", say. Empty: by its address (a data file's, by its own name).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub account_name: String,
     pub email: String,
     /// Login name; usually the email address.
     pub username: String,
@@ -228,6 +239,10 @@ pub struct AccountConfig {
     /// address on its own, or one that wants a password of its own (an app password).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dav: Option<DavSettings>,
+    /// It holds the news feeds followed ([`crate::feed`], issue #543), on this computer: a folder
+    /// for each. MailCraft makes it with the first feed, and there's one at most.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub feeds: bool,
     /// The User-Agent its Exchange (EWS) requests name instead of MailCraft's (issue #9), for a
     /// server that lets in only the clients it knows. Checked by [`user_agent`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -253,6 +268,25 @@ pub struct AccountConfig {
     /// only when the organisation's changes, so one the person changed or removed stays so.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub org_signature: String,
+    /// The pages of help its mail service gives for it (issue #486), from the configuration file
+    /// its own domain or organisation served as it was added: shown in File › Info.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub provider_help: Vec<ProviderHelp>,
+}
+
+/// Where an account's mail comes in from ([`AccountConfig::incoming_server`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IncomingServer<'a> {
+    /// Microsoft Graph, at this address.
+    Graph(&'a str),
+    /// A POP3 server.
+    Pop(&'a ServerConfig),
+    /// Exchange Web Services, at this address (or found with Autodiscover).
+    Ews(&'a str),
+    /// A JMAP session, at this address.
+    Jmap(&'a str),
+    /// An IMAP server.
+    Imap(&'a ServerConfig),
 }
 
 impl AccountConfig {
@@ -275,7 +309,9 @@ impl AccountConfig {
             // What shows the account, or goes into what it writes: not how it connects.
             id: _,
             name: _,
+            account_name: _,
             color: _,
+            provider_help: _,
             signatures: _,
             signature_new: _,
             signature_reply: _,
@@ -309,6 +345,7 @@ impl AccountConfig {
             check_every,
             check_by_hand,
             dav,
+            feeds,
             user_agent,
             trusted_certificates,
             trusted_authorities,
@@ -317,7 +354,7 @@ impl AccountConfig {
             (email, username, imap, smtp, pop),
             (jmap, graph, ews, smtp_username, oauth, oauth_user, (sign_in, smtp_sign_in)),
             (pop_delete, pop_keep_days, pop_delete_with_trash, shared_mailboxes, online_only, (check_every, check_by_hand)),
-            (dav, user_agent, trusted_certificates, trusted_authorities),
+            (dav, feeds, user_agent, trusted_certificates, trusted_authorities),
         )
     }
 }
@@ -364,11 +401,10 @@ pub const EWS_AUTODISCOVER: &str = "autodiscover";
 /// Microsoft Graph's address, for Exchange Online accounts.
 pub const GRAPH_URL: &str = "https://graph.microsoft.com/v1.0";
 
-/// Whether the outgoing server at `smtp_host` files a copy of what it sends in Sent itself, as
-/// Gmail's do: Google's own domains and their servers only, never a host that merely ends in
-/// the same letters (`smtp.notgmail.com`).
-pub fn files_sent_mail_itself(smtp_host: &str) -> bool {
-    let h = smtp_host.trim().trim_end_matches('.').to_ascii_lowercase();
+/// Whether `host` is one of Gmail's mail servers: Google's own domains and their servers only,
+/// never a host that merely ends in the same letters (`smtp.notgmail.com`).
+fn gmails_own_server(host: &str) -> bool {
+    let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
     ["gmail.com", "googlemail.com"].iter().any(|d| lookalike::is_under(&h, d))
 }
 
@@ -407,6 +443,12 @@ pub const MICROSOFT_IMAP_CLOSED: &str = "Microsoft signed you in, but its mail s
 /// #403). The error starts with this, Microsoft's own words after it, so the window can offer
 /// Microsoft Graph, which sends without SMTP.
 pub const MICROSOFT_SMTP_CLOSED: &str = "Microsoft won't take mail to send from this account over SMTP: its organisation has turned that off";
+
+/// Why a sign-in with Microsoft came back refused, for an account that may be an organisation's
+/// (issue #582): its people meet **Need admin approval** there, and going back from it was said to
+/// be a sign-in they had cancelled. The error starts with this, so it can be translated.
+pub const MICROSOFT_ACCESS_REFUSED: &str =
+    "Microsoft didn't give MailCraft access. If its page said Need admin approval, your organisation's administrator has to approve MailCraft first.";
 
 /// Where Google's mail servers' app passwords are made.
 pub const GOOGLE_APP_PASSWORDS: &str = "https://myaccount.google.com/apppasswords";
@@ -531,10 +573,35 @@ impl AccountConfig {
         !self.is_local() && !self.is_api() && self.pop.is_none()
     }
 
+    /// Whether Gmail files what the account sends in the Sent it shows: its mail goes out through
+    /// Gmail's server and comes from Gmail's over IMAP. With POP, or an IMAP server elsewhere,
+    /// Gmail's own Sent is never seen here (issue #581: Sent Items had none of the mail sent).
+    pub fn gmail_files_sent(&self) -> bool {
+        self.is_imap() && gmails_own_server(&self.smtp.host) && gmails_own_server(&self.imap.host)
+    }
+
     /// Whether the account works through a web API (JMAP, Graph or EWS) rather than IMAP and
     /// SMTP.
     pub fn is_api(&self) -> bool {
         self.jmap.is_some() || self.graph.is_some() || self.ews.is_some()
+    }
+
+    /// The server its mail comes in from, as it connects and as its settings are checked: the
+    /// one choice both make, and what's said of it (found in the thirteenth review: an agent's
+    /// question named a JMAP address set on a POP account, as it chose JMAP first, while the
+    /// check signed in to the POP server, as it chose POP first).
+    pub fn incoming_server(&self) -> IncomingServer<'_> {
+        if let Some(url) = &self.graph {
+            IncomingServer::Graph(url)
+        } else if let Some(pop) = &self.pop {
+            IncomingServer::Pop(pop)
+        } else if let Some(url) = &self.ews {
+            IncomingServer::Ews(url)
+        } else if let Some(url) = &self.jmap {
+            IncomingServer::Jmap(url)
+        } else {
+            IncomingServer::Imap(&self.imap)
+        }
     }
 
     /// Whether it has a part in Send / Receive as Outlook's window shows it: a POP or IMAP
@@ -566,12 +633,18 @@ mod tests {
     /// and its account's sent mail kept nowhere.
     #[test]
     fn only_gmails_own_servers_file_sent_mail_themselves() {
+        let at = |host: &str| ServerConfig { host: host.into(), port: 1, security: Security::Tls };
+        let files = |smtp: &str| AccountConfig { smtp: at(smtp), imap: at("imap.gmail.com"), ..Default::default() }.gmail_files_sent();
         for h in ["smtp.gmail.com", "SMTP.Gmail.COM", " smtp.googlemail.com ", "smtp.gmail.com.", "gmail.com"] {
-            assert!(files_sent_mail_itself(h), "{h}");
+            assert!(files(h), "{h}");
         }
         for h in ["smtp.notgmail.com", "mail.xgmail.com", "gmail.com.example", "smtp.googlemail.co", "", "."] {
-            assert!(!files_sent_mail_itself(h), "{h}");
+            assert!(!files(h), "{h}");
         }
+        // Issue #581: only where the account's folders are Gmail's.
+        let gmail = AccountConfig { smtp: at("smtp.gmail.com"), imap: at("imap.gmail.com"), ..Default::default() };
+        assert!(!AccountConfig { pop: Some(at("pop.gmail.com")), ..gmail.clone() }.gmail_files_sent());
+        assert!(!AccountConfig { imap: at("imap.studio.example"), ..gmail }.gmail_files_sent());
     }
 
     #[test]

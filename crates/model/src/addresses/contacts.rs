@@ -103,8 +103,14 @@ impl ContactBook {
     }
 
     /// Count a message. `mine` are the user's own addresses: a message from one of them is one
-    /// you sent, so its recipients are people you write to.
+    /// you sent, so its recipients are people you write to. A draft isn't counted: never sent,
+    /// its recipients aren't people you write to (found in review, GHSA-j6hp-9m89-5m2c: a draft
+    /// to a lookalike address, saved, made its domain one the user writes to, and mail to and
+    /// from it was neither held nor warned of).
     pub fn add(&mut self, m: &Summary, mine: &[String]) {
+        if m.flags.draft {
+            return;
+        }
         let from_me = mine.iter().any(|e| e.eq_ignore_ascii_case(m.from.email.trim()));
         if from_me {
             for a in m.to.iter().chain(&m.cc) {
@@ -195,6 +201,16 @@ pub fn complete(field: &str, a: &EmailAddress) -> String {
     format!("{keep}{a}, ")
 }
 
+/// `field` with the address typed last ended, so it's a recipient of its own (issue #540: at
+/// Enter, Tab, or on leaving the box). `None` when nothing is typed after the others, or what is
+/// isn't an address: it stays as typed.
+pub fn settle(field: &str) -> Option<String> {
+    let (_, at) = super::addr::split_entries(field);
+    let typed = field.get(at..)?.trim();
+    let list = super::addr::parse_list(typed).ok()?;
+    (!list.is_empty()).then(|| format!("{}{typed}; ", field.get(..at).unwrap_or_default()))
+}
+
 /// Backspace right after a whole recipient (`Name <address>`, or one ended by `,` or `;`):
 /// the field without it and where the cursor goes (characters), as Outlook takes a resolved name
 /// away in one go. `None` when the cursor is inside a half-typed address (an ordinary backspace).
@@ -246,6 +262,16 @@ pub fn remove_recipient(field: &str, cursor: usize) -> Option<(String, usize)> {
 mod tests {
     use super::*;
     use crate::MessageKey;
+
+    /// Issue #540: the address typed last is ended; what isn't one, or nothing, stays as it is.
+    #[test]
+    fn a_typed_address_is_settled() {
+        assert_eq!(settle("zoe@x.example").as_deref(), Some("zoe@x.example; "));
+        assert_eq!(settle("Ana <ana@x.example>;  zoe@x.example ").as_deref(), Some("Ana <ana@x.example>;  zoe@x.example; "));
+        for stays in ["", "Zoe", "ana@x.example; ", "ana@x.example, Zoe"] {
+            assert_eq!(settle(stays), None, "{stays:?}");
+        }
+    }
 
     /// Issue #1: a wrong address picked from the suggestions goes with one Backspace.
     #[test]

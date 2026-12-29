@@ -7,6 +7,8 @@
 //! header and body sizes are capped and every number is checked.
 
 use std::io::{self, Read, Write};
+use std::net::TcpStream;
+use std::time::Instant;
 
 use mailcraft_model::domain::valid_domain;
 
@@ -14,7 +16,10 @@ use crate::stream::{self, Stream, Timeouts};
 use crate::{NetError, Result};
 
 mod body;
+pub(crate) mod digest;
+pub(crate) mod errand;
 mod streamed;
+pub(crate) use mailcraft_model::site::same_site;
 pub use streamed::{exchange_into, get_into};
 
 /// Longest header block accepted.
@@ -201,59 +206,6 @@ pub fn send_public(req: &Request) -> Result<Response> {
     send_to(req, true)
 }
 
-/// Whether hosts `a` and `b` are one site's: the same, one under the other, or two under one
-/// name that isn't a registry's (`api.example.com` and `www.example.com`; not `a.co.uk` and
-/// `b.co.uk`, whose shared name is taken for a registry's: two letters after three at most).
-pub(crate) fn same_site(a: &str, b: &str) -> bool {
-    let (a, b) = (a.trim_end_matches('.').to_ascii_lowercase(), b.trim_end_matches('.').to_ascii_lowercase());
-    let under = |host: &str, parent: &str| host.strip_suffix(parent).is_some_and(|h| h.ends_with('.'));
-    // An address is itself and no other's neighbour.
-    if a == b {
-        return true;
-    }
-    if a.parse::<std::net::IpAddr>().is_ok() || b.parse::<std::net::IpAddr>().is_ok() {
-        return false;
-    }
-    // One under the other, when the upper one is someone's (not `uk`, `co.uk`, `github.io`).
-    if (under(&a, &b) && !registry(&b)) || (under(&b, &a) && !registry(&a)) {
-        return true;
-    }
-    let parent = |host: &str| host.split_once('.').map(|(_, p)| p.to_string());
-    match (parent(&a), parent(&b)) {
-        (Some(pa), Some(pb)) if pa == pb => !registry(&pa),
-        _ => false,
-    }
-}
-
-/// Whether `name` is one anyone can have a name under, as far as can be told without the list
-/// of them: a top-level name, a country's second level (`co.uk`, `com.au`: two letters after
-/// three at most), or one of the widely used ones that give out names to all comers.
-pub(crate) fn registry(name: &str) -> bool {
-    const SHARED: [&str; 16] = [
-        "github.io",
-        "gitlab.io",
-        "pages.dev",
-        "workers.dev",
-        "herokuapp.com",
-        "azurewebsites.net",
-        "cloudfront.net",
-        "amazonaws.com",
-        "duckdns.org",
-        "dyndns.org",
-        "no-ip.org",
-        "netlify.app",
-        "vercel.app",
-        "web.app",
-        "firebaseapp.com",
-        "blogspot.com",
-    ];
-    let name = name.trim_end_matches('.').to_ascii_lowercase();
-    match name.rsplit_once('.') {
-        None => true,
-        Some((label, tld)) => (tld.len() == 2 && label.len() <= 3 && !label.contains('.')) || SHARED.contains(&name.as_str()),
-    }
-}
-
 /// `req` as it goes on to `next` after a redirect from `from`: without its sign-in when that's
 /// another site (the password or token went along to wherever a redirect led).
 pub(crate) fn redirected(req: &Request, from: &Url, next: &Url) -> Option<Request> {
@@ -287,20 +239,33 @@ pub(crate) fn next_hop(url: &Url, resp: &Response) -> Result<Option<Url>> {
 
 /// `req` sent by `once` (a connection of its own each time), then, for a GET or HEAD, on to
 /// where up to [`MAX_REDIRECTS`] redirects lead, without its sign-in once that's another site.
-fn follow(req: &Request, mut once: impl FnMut(&Request, &Url) -> Result<Response>) -> Result<Response> {
+fn follow(req: &Request, once: impl FnMut(&Request, &Url) -> Result<Response>) -> Result<Response> {
+    follow_noting(req, once).map(|(resp, _)| resp)
+}
+
+/// [`follow`], with the host the request went on to without its sign-in, if it did.
+fn follow_noting(req: &Request, mut once: impl FnMut(&Request, &Url) -> Result<Response>) -> Result<(Response, Option<String>)> {
     let mut url = Url::parse(&req.url)?;
     let mut bare: Option<Request> = None;
     let follows = req.method == "GET" || req.method == "HEAD";
     for _ in 0..=MAX_REDIRECTS {
         let now = bare.as_ref().unwrap_or(req);
         let resp = once(now, &url)?;
-        let Some(next) = (if follows { next_hop(&url, &resp)? } else { None }) else { return Ok(resp) };
+        let Some(next) = (if follows { next_hop(&url, &resp)? } else { None }) else {
+            return Ok((resp, bare.is_some().then(|| url.host.clone())));
+        };
         if let Some(without) = redirected(now, &url, &next) {
             bare = Some(without);
         }
         url = next;
     }
     Err(NetError::Protocol("too many redirects".into()))
+}
+
+/// [`send`], saying the host the request went on to without its sign-in when a redirect led to
+/// another site: a refusal there is no refusal of the password, which never went.
+pub fn send_noting(req: &Request) -> Result<(Response, Option<String>)> {
+    follow_noting(req, |req, url| exchange(&mut connect(url, false)?, req, url))
 }
 
 fn send_to(req: &Request, public_only: bool) -> Result<Response> {
@@ -435,8 +400,12 @@ pub fn get(url: &str, max: usize) -> Result<Response> {
 /// A connection to `url`'s server: to the internet only when `public_only`
 /// ([`stream::tcp_public`]), and through TLS for `https`.
 fn connect(url: &Url, public_only: bool) -> Result<Stream> {
-    let sock = if public_only { stream::tcp_public(&url.host, url.port)? } else { stream::tcp(&url.host, url.port)? };
+    let sock = tcp_to(url, public_only)?;
     if url.https { stream::tls(sock, &url.host) } else { Ok(Stream::Plain(sock)) }
+}
+
+fn tcp_to(url: &Url, public_only: bool) -> Result<TcpStream> {
+    if public_only { stream::tcp_public(&url.host, url.port) } else { stream::tcp(&url.host, url.port) }
 }
 
 /// Write the request and read the response on an open connection.
@@ -513,15 +482,18 @@ impl Conn {
     /// certificate), which a sign-in over it carries for a server that checks it (EWS, issue
     /// #249); `None` in the clear.
     pub fn channel_binding(&self) -> Option<Vec<u8>> {
-        match &self.s {
-            Stream::Tls(t) => t.conn.peer_certificates()?.first().map(|c| crate::stream::binding::end_point(c)),
-            Stream::Plain(_) => None,
-        }
+        self.s.binding()
     }
 
     /// Whether another request can go on it.
     pub fn usable(&self) -> bool {
         !self.closing
+    }
+
+    /// [`Conn::usable`], and the server hasn't closed it since the last answer: for a connection
+    /// kept a while, before a request that can't be sent twice.
+    pub fn still_open(&mut self) -> bool {
+        !self.closing && self.s.quiet()
     }
 
     /// Send a request to this server and read its answer.

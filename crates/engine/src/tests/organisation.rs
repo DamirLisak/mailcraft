@@ -145,6 +145,7 @@ fn encrypted_connections_only_and_no_certificate_exceptions() {
     assert!(s.take_jobs().is_empty());
     assert_eq!(s.account(&id).unwrap().status, mailcraft_model::SyncStatus::default());
     assert!(s.run("calendar.subscribe", &json!({"url": "http://lab.example/holidays.ics"})).is_err());
+    assert!(s.run("feed.add", &json!({"url": "http://lab.example/feed.xml"})).is_err());
 }
 
 #[test]
@@ -266,6 +267,9 @@ fn the_disclaimer_goes_once_under_everything_sent() {
         &json!({"to": "ann@soundlab.example", "subject": "Plans", "body": "See you\n\n> Earlier\n> Confidential to Studio Example."}),
     )
     .unwrap();
+    // Printed before it goes, it has it too (issue #323; found in review).
+    let printed = crate::tests::writing::files::pdf_text(&s.compose_pdf().unwrap());
+    assert_eq!(printed.matches(DISCLAIMER).count(), 2, "{printed}");
     s.run("compose.send", &json!({})).unwrap();
     let (send_id, raw, from, recipients) = send(&mut s).unwrap();
     assert_eq!(disclaimers(&raw, DISCLAIMER), 1, "{}", String::from_utf8_lossy(&raw));
@@ -351,6 +355,7 @@ fn the_directory_fills_the_details_once_online() {
         email: "Ana@studio.example".into(),
         title: "Sound editor".into(),
         department: "Post production".into(),
+        ..Default::default()
     };
     s.apply(Event::Directory { account: id.clone(), query: "ana@studio.example".into(), people: vec![ana], error: None, consent: false });
     let text = s.account(&id).and_then(|a| a.config.signature_named("Studio")).map(|g| g.text.clone());
@@ -407,4 +412,119 @@ fn every_setting_a_command_changes_an_organisation_sets() {
         .map(|(id, k)| format!("{id}: {k}"))
         .collect();
     assert!(missing.is_empty(), "{missing:?}");
+}
+
+/// An organisation keeps every message offline as `account.keepMail` says it (`"all"`), and a
+/// size limit past what it takes is taken as its most (64 MB). `"all"` was refused as not a
+/// value the setting takes, and 500 kept as it was, which no choice in Options is.
+#[test]
+fn an_organisation_keeps_every_message_offline() {
+    let mut s = sample_session("org-offline");
+    s.set_organisation(org(json!({"settings": {"keepOffline": "all", "keepOfflineMb": 500, "compact": true}})));
+    assert!(s.org.notes.is_empty(), "{:?}", s.org.notes);
+    assert_eq!((s.prefs.keep_offline, s.prefs.keep_offline_mb, s.prefs.compact), (mailcraft_model::OFFLINE_ALL, 64, true));
+    let jobs = s.take_jobs();
+    assert!(jobs.iter().any(|j| matches!(j, Job::SetSync { offline: mailcraft_model::OFFLINE_ALL, offline_mb: 64, .. })), "{jobs:?}");
+    // Kept as a number, read back as All.
+    let saved = serde_json::to_value(&s.prefs).unwrap();
+    assert_eq!(serde_json::from_value::<crate::Prefs>(saved).unwrap().keep_offline, mailcraft_model::OFFLINE_ALL);
+    // Not a count: refused, said.
+    s.set_organisation(org(json!({"settings": {"keepOfflineMb": -1, "keepOffline": "lots"}})));
+    assert_eq!(s.org.notes.len(), 2, "{:?}", s.org.notes);
+    // Nor a part of one: half a megabyte was taken as 0, no limit.
+    s.set_organisation(org(json!({"settings": {"keepOfflineMb": 0.5, "keepOffline": 40.5}})));
+    assert_eq!(s.org.notes.len(), 2, "{:?}", s.org.notes);
+    assert_eq!(s.prefs.keep_offline_mb, 64, "left as it was");
+    s.set_organisation(org(json!({"settings": {"keepOfflineMb": 5.0}})));
+    assert_eq!(s.prefs.keep_offline_mb, 5, "a whole number written with a point");
+}
+
+/// Found in review: a profile that locks how much mail is kept, and not the size limit that came
+/// after, leaves the size limit the person's, and how much is kept still read. In one command,
+/// both were refused.
+#[test]
+fn a_lock_on_the_mail_kept_leaves_the_size_limit() {
+    let mut s = sample_session("org-keep-locked");
+    s.set_organisation(org(json!({"settings": {"keepMessages": {"value": 5000, "locked": true}, "keepOffline": {"value": 200, "locked": true}}})));
+    assert_eq!(s.run("account.keepMail", &json!({})).unwrap()["messages"], 5000);
+    assert!(s.run("account.keepMail", &json!({"offline": "all"})).is_err());
+    assert!(s.command_locked("account.offlineSizeLimit").is_none(), "its control isn't held");
+    assert_eq!(s.run("account.offlineSizeLimit", &json!({"mb": 5})).unwrap()["mb"], 5);
+    assert_eq!(s.prefs.keep_offline_mb, 5);
+}
+
+/// Found in review: a change refused leaves what was queued before it, though how much mail is
+/// kept goes ahead of the queue (cut back to its length, the sync asked before was lost).
+#[test]
+fn a_change_refused_keeps_what_was_queued() {
+    let mut s = sample_session("org-refused-queue");
+    s.set_organisation(org(json!({"settings": {"keepOfflineMb": {"value": 2, "locked": true}}})));
+    s.take_jobs();
+    s.jobs_push_for_test(Job::SyncAll { account: "sample".into() });
+    assert!(s.run("account.offlineSizeLimit", &json!({"mb": 0})).is_err());
+    assert_eq!(s.prefs.keep_offline_mb, 2);
+    assert_eq!(s.take_jobs(), vec![Job::SyncAll { account: "sample".into() }]);
+}
+
+/// Issue #479: what the organisation knows of the person fills its signature where they gave
+/// nothing, and over theirs where it's locked; changed, the signature follows.
+#[test]
+fn the_organisations_details_fill_its_signature() {
+    let mut s = sample_session("org-known-details");
+    let text = |s: &Session| s.account("sample").unwrap().config.signature_named("Contoso").map(|g| g.text.clone()).unwrap_or_default();
+    let profile = |title: &str, locked: bool| {
+        org(
+            json!({"signature": {"name": "Contoso", "text": "{title}\n{phone}\n{office}", "locked": locked}, "details": {"title": title, "phone": "555"}}),
+        )
+    };
+    s.set_organisation(profile("Editor", false));
+    assert_eq!(text(&s), "Editor\n555");
+    s.run("account.details", &json!({"account": "sample", "title": "Producer"})).unwrap();
+    assert_eq!(text(&s), "Producer\n555", "the person's own first");
+    let c = s.account("sample").unwrap().config.clone();
+    assert_eq!((s.org_detail(&c, "title"), s.org_detail(&c, "office")), (Some(("Editor", false)), None));
+    s.set_organisation(profile("Editor", true));
+    assert_eq!(text(&s), "Editor\n555", "locked, the organisation's");
+    s.set_organisation(profile("Chief editor", false));
+    s.run("account.details", &json!({"account": "sample", "title": ""})).unwrap();
+    assert_eq!(text(&s), "Chief editor\n555");
+    // One the person changed is theirs until the organisation's changes.
+    let mine = json!({"account": "sample", "name": "Contoso", "signature": "Mine"});
+    s.run("account.setSignature", &mine).unwrap();
+    s.set_organisation(profile("Chief editor", false));
+    assert_eq!(text(&s), "Mine");
+    s.set_organisation(profile("Publisher", false));
+    assert_eq!(text(&s), "Publisher\n555");
+}
+
+/// Issue #478: the person's account is offered once, while its domain has none; locked, it
+/// stays, at its address.
+#[test]
+fn the_persons_account_is_offered_once_and_a_locked_one_stays() {
+    let mut s = sample_session("org-preset");
+    let profile = |address: &str| {
+        org(
+            json!({"accounts": {"preset": {"address": address, "name": "Zoe Park", "locked": true}, "servers": {"contoso.example": {"imap": "mail.contoso.example"}}}}),
+        )
+    };
+    s.set_organisation(profile("zoe@contoso.example"));
+    assert_eq!(s.offer_preset().map(|p| p.address).as_deref(), Some("zoe@contoso.example"));
+    s.set_organisation(profile("zoe@contoso.example"));
+    assert!(s.offer_preset().is_none() && s.preset_account().is_some(), "not again by itself, and still there for the form");
+    let id = s.run("account.add", &json!({"email": "zoe@contoso.example", "password": "pw"})).unwrap()["account"].as_str().unwrap().to_string();
+    assert!(s.preset_account().is_none());
+    for (command, params) in [("account.remove", json!({"account": id})), ("account.update", json!({"account": id, "email": "sam@contoso.example"}))]
+    {
+        let refused = s.run(command, &params).unwrap_err().to_string();
+        assert!(refused.contains("Set by your organisation"), "{command}: {refused}");
+    }
+    s.run("account.update", &json!({"account": id, "name": "Zoe P."})).unwrap();
+    // Any account of the domain will do, and another address is offered anew.
+    s.set_organisation(profile("sam@contoso.example"));
+    assert!(s.offer_preset().is_none());
+    s.run("account.remove", &json!({"account": id})).unwrap();
+    assert_eq!(s.offer_preset().map(|p| p.address).as_deref(), Some("sam@contoso.example"));
+    // Nothing left to fill in by whoever is here (the browser): never offered.
+    s.set_organisation(profile("{user}@contoso.example"));
+    assert!(s.offer_preset().is_none());
 }

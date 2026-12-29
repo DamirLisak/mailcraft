@@ -9,14 +9,14 @@ use super::*;
 pub(super) fn info(
     s: &Session,
     t: &Tokens,
-    (has_files, agents): (bool, &crate::app::Agents),
+    (has_files, agents): (bool, &crate::app::agents::noted::Noted),
     ui: &mut Ui,
     b: &mut Backstage,
     acts: &mut Vec<Action>,
 ) {
     heading(ui, t, "Account information");
     ui.set_max_width(ui.available_width().min(760.0));
-    let Some(a) = b.account.as_deref().and_then(|id| s.account(id)).or_else(|| s.accounts.first()) else {
+    let Some(a) = b.account.as_deref().and_then(|id| s.account(id)).filter(|a| !a.is_feeds()).or_else(|| s.mail_accounts().next()) else {
         ui.label(RichText::new(tl!("Add an email account")).color(t.dim));
         if ui.button(tl!("Add account…")).clicked() {
             acts.push(Action::Dialog(Dialog::add_account()));
@@ -36,19 +36,7 @@ pub(super) fn info(
     rules(s, t, ui, a, acts);
     data_file::mailbox(s, t, has_files, ui, a, b, acts);
     if !a.is_data_file() {
-        let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 36.0), egui::Sense::click());
-        crate::widgets::named(ui, &resp, tl!("Security"), true, Some(b.security_open));
-        if resp.hovered() {
-            ui.painter().rect_filled(rect, crate::sizes::CONTROL_RADIUS, t.hover_row);
-        }
-        let m = crate::bidi::Mirror::new(rect);
-        let chevron = if b.security_open { crate::icons::Icon::ChevronDown } else { m.closed() };
-        let icon = m.rect(egui::Rect::from_center_size(egui::pos2(rect.left() + 12.0, rect.center().y), egui::vec2(14.0, 14.0)));
-        crate::icons::paint(ui.painter(), icon, chevron, t.dim);
-        let name = crate::widgets::one_line(ui, tl!("Security"), crate::theme::semibold(crate::sizes::SUBTITLE), t.text, rect.width() - 40.0);
-        let at = m.rect(egui::Rect::from_min_size(egui::pos2(rect.left() + 28.0, rect.center().y - name.size().y / 2.0), name.size()));
-        ui.painter().galley(at.min, name, t.text);
-        if resp.clicked() {
+        if disclosure(ui, t, tl!("Security"), b.security_open, crate::sizes::SUBTITLE) {
             b.security_open = !b.security_open;
         }
         if b.security_open {
@@ -64,7 +52,7 @@ pub(super) fn info(
     // The organisation's profile, and the details its signature takes (issue #245).
     super::organisation::show(s, t, a, ui, acts);
     // What AI agents asked lately, whichever account (issue #255).
-    super::options::agents_log(s, t, agents, ui);
+    super::options::agents_log(s, t, agents, &mut b.agents_log, ui);
 }
 
 /// The account picker. In a narrow window the list is as wide as the page and the button goes
@@ -79,7 +67,7 @@ fn account_picker(s: &Session, t: &Tokens, ui: &mut Ui, a: &AccountState, b: &mu
             .selected_text(current)
             .truncate()
             .show_choices(ui, |ui| {
-                for x in &s.accounts {
+                for x in s.mail_accounts() {
                     if ui.selectable_label(&x.config.id == id, account_label(x)).clicked() {
                         b.account = Some(x.config.id.clone());
                     }
@@ -87,7 +75,7 @@ fn account_picker(s: &Session, t: &Tokens, ui: &mut Ui, a: &AccountState, b: &mu
             })
             .response
             .accessible_name(tl!("Account"));
-        let ids: Vec<&String> = s.accounts.iter().map(|x| &x.config.id).collect();
+        let ids: Vec<&String> = s.mail_accounts().map(|x| &x.config.id).collect();
         let mut at = id;
         crate::drop_down::keys(ui, &r, &mut at, &ids);
         if at != id {
@@ -146,6 +134,16 @@ fn account_settings(s: &Session, t: &Tokens, ui: &mut Ui, a: &AccountState, acts
                 acts.push(Action::Dialog(Dialog::edit_account(&a.config)));
             }
         });
+        // What the folder pane shows it by (issue #450).
+        let shown = match a.config.account_name.trim() {
+            "" => tl!("The folder pane shows its address.").to_string(),
+            named => tf!("The folder pane shows it as {name}.", name = named),
+        };
+        setting_row(ui, t, false, name(t, tl!("Account name")), Some(note(t, &shown)), |ui| {
+            if ui.button(tl!("Rename…")).clicked() {
+                acts.push(Action::Dialog(Dialog::rename_account(&a.config)));
+            }
+        });
         // Its other addresses (issue #81): the same mailbox's, to send from. Not a data file's,
         // which sends nothing.
         if !a.is_data_file() {
@@ -161,11 +159,32 @@ fn account_settings(s: &Session, t: &Tokens, ui: &mut Ui, a: &AccountState, acts
         if !cfg!(target_arch = "wasm32") && a.config.has_server() && a.config.graph.is_none() && a.config.ews.is_none() {
             calendars(s, t, ui, a, acts);
         }
+        // Which of its calendars Calendar lists (issue #496), Exchange's too.
+        if crate::dialogs::can_choose(s, id) {
+            setting_row(ui, t, false, name(t, tl!("Calendars shown")), None, |ui| {
+                if ui.button(tl!("Choose calendars…")).clicked() {
+                    acts.push(Action::Dialog(Dialog::ChooseCalendars { account: id.clone() }));
+                }
+            });
+        }
         setting_row(ui, t, false, name(t, tl!("Signature")), None, |ui| {
             if ui.button(tl!("Signature…")).clicked() {
                 acts.push(Action::EditSignature { account: id.clone(), insert: false });
             }
         });
+        // The pages of help its mail service gives for it (issue #486), its own words in the
+        // window's language where it gave them, and where each goes.
+        for h in &a.config.provider_help {
+            let about = match h.about_in(crate::i18n::current().code()) {
+                Some(text) => format!("{text} · {}", h.host()),
+                None => h.host().to_string(),
+            };
+            setting_row(ui, t, false, name(t, tl!("Help from your mail service")), Some(note(t, &about)), |ui| {
+                if ui.button(tl!("Open")).on_hover_text(&h.url).clicked() {
+                    acts.push(Action::OpenUrl(h.url.clone()));
+                }
+            });
+        }
         setting_row(ui, t, false, name(t, tl!("Remove account")), None, |ui| {
             if ui.button(RichText::new(tl!("Remove account…")).color(t.danger)).clicked() {
                 acts.push(Action::Dialog(Dialog::RemoveAccount { account: id.clone(), email: a.config.email.clone() }));

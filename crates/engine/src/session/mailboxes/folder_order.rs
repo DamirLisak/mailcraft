@@ -6,13 +6,20 @@
 use super::*;
 use mailcraft_model::{is_orderable, pane_order};
 
+use crate::session::accounts::feeds::SNOOZED_ITEMS;
+
 impl Session {
     /// An account's folders in the folder pane's order: the user's own, else A to Z.
     pub fn pane_folders<'a>(&self, a: &'a AccountState) -> Vec<&'a Folder> {
-        match self.prefs.folder_order.get(&a.config.id).filter(|o| !o.is_empty()) {
+        let mut folders: Vec<&Folder> = match self.prefs.folder_order.get(&a.config.id).filter(|o| !o.is_empty()) {
             Some(order) => pane_order(&a.folders, order).into_iter().filter_map(|i| a.folders.get(i)).collect(),
             None => a.folders.iter().collect(),
+        };
+        // The feeds first, what their items share (Deleted Items, Snoozed) after them.
+        if a.is_feeds() {
+            folders.sort_by_key(|f| f.is_fixed() || f.path == SNOOZED_ITEMS);
         }
+        folders
     }
 
     /// Whether an account's folders are in an order of the user's own.

@@ -6,17 +6,22 @@ use super::*;
 /// A field's label, over it: one style for every dialog's fields (there were five: grey words
 /// ending in a colon, small bold, small grey, the body's size, and a hint inside the box alone,
 /// gone once something was typed).
-pub(crate) fn label_over(ui: &mut Ui, t: &Tokens, text: &str) {
-    ui.label(RichText::new(tl!(text)).size(crate::sizes::BODY).color(t.text));
+/// Its id, for what it names (`labelled_by`).
+pub(crate) fn label_over(ui: &mut Ui, t: &Tokens, text: &str) -> egui::Id {
+    ui.label(RichText::new(tl!(text)).size(crate::sizes::BODY).color(t.text)).id
 }
 
 /// What's wrong, under what it's about: translated where it's known, as a sentence ("no access"
 /// and "already open" were shown as the mail engine said them), in the danger colour, wrapped.
 pub(crate) fn field_error(ui: &mut Ui, t: &Tokens, e: &str) {
+    ui.add(egui::Label::new(RichText::new(sentence(e)).color(t.danger).small()).wrap());
+}
+
+/// An error in the user's language, begun as a sentence.
+pub(crate) fn sentence(e: &str) -> String {
     let said = crate::i18n::error(e);
     let mut chars = said.chars();
-    let sentence: String = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
-    ui.add(egui::Label::new(RichText::new(sentence).color(t.danger).small()).wrap());
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
 /// A dialog's title: a subtitle of the type ramp, with room under it.
@@ -210,11 +215,21 @@ pub(super) fn buttons_also(ui: &mut Ui, t: &Tokens, ok: &str, ok_enabled: bool, 
         res.1 = also.is_some_and(|also| widgets::secondary_button(ui, also, t, true).clicked());
         res.0 = widgets::dialog_button(ui, widgets::ButtonKind::Primary, ok, t, ok_enabled).clicked();
     });
-    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-    if enter && ok_enabled && ui.memory(|m| m.focused().is_none()) {
+    if enter_pressed(ui) && ok_enabled && ui.memory(|m| m.focused().is_none()) {
         res.0 = true;
     }
     res
+}
+
+/// Whether Enter was pressed in this frame, for a dialog's main button: not the Enter still held
+/// from the question before (it answered the next one too, so a message went out past the warning
+/// that came after "Send without a subject?"), nor the Ctrl+Enter that brought the dialog up.
+pub(crate) fn enter_pressed(ui: &Ui) -> bool {
+    ui.input(|i| {
+        i.events.iter().any(|e| {
+            matches!(e, egui::Event::Key { key: egui::Key::Enter, pressed: true, repeat: false, modifiers, .. } if !modifiers.command && !modifiers.alt)
+        })
+    })
 }
 
 fn pair(ui: &mut Ui, t: &Tokens, kind: widgets::ButtonKind, ok: &str, ok_enabled: bool) -> (bool, bool) {
@@ -231,8 +246,7 @@ fn pair_named(ui: &mut Ui, t: &Tokens, kind: widgets::ButtonKind, ok: &str, othe
         res.0 = widgets::dialog_button(ui, kind, ok, t, ok_enabled).clicked();
     });
     // Enter: the main button of a question (nothing in it has the keys), never one that deletes.
-    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-    if enter && ok_enabled && kind == widgets::ButtonKind::Primary && ui.memory(|m| m.focused().is_none()) {
+    if enter_pressed(ui) && ok_enabled && kind == widgets::ButtonKind::Primary && ui.memory(|m| m.focused().is_none()) {
         res.0 = true;
     }
     res
@@ -306,6 +320,16 @@ pub(crate) fn form_width(ui: &Ui, natural: f32) -> f32 {
     if in_a_window(ui) { ui.available_width() } else { natural }
 }
 
+/// How tall a dialog's body can be before it scrolls: for one with parts that scroll on their own.
+pub(crate) fn body_room(ui: &Ui) -> Option<f32> {
+    let id = body_room_id(ui);
+    ui.data(|d| d.get_temp(id))
+}
+
+fn body_room_id(ui: &Ui) -> egui::Id {
+    egui::Id::unique(("dialog-body-room", ui.ctx().viewport_id()))
+}
+
 /// Whether a form is drawn in a window of its own ([`show_in_window`]).
 pub(crate) fn in_a_window(ui: &Ui) -> bool {
     let id = in_window_id(ui);
@@ -349,14 +373,19 @@ fn laid_out(ui: &mut Ui, id: egui::Id, role: egui::accesskit::Role, max: f32, fi
             // Its scroll bar beside what scrolls, not over it (floating, it covered the edge of a
             // field or a framed part, as Add account's server settings).
             crate::theme::solid_scroll_bars(ui);
+            let here = body_room_id(ui);
+            ui.data_mut(|d| d.insert_temp(here, room));
             // In a window of its own, the whole of it: the form as wide as the window, its
             // buttons at the window's bottom however tall the form is.
-            let scrolled = egui::ScrollArea::vertical()
-                .id_salt("dialog-body")
-                .auto_shrink([!fill, !fill])
-                .max_height(room)
-                .min_scrolled_height(room)
-                .show(ui, |ui| from_start(ui, id, body));
+            let scrolled =
+                egui::ScrollArea::vertical().id_salt("dialog-body").auto_shrink([!fill, !fill]).max_height(room).min_scrolled_height(room).show(
+                    ui,
+                    |ui| {
+                        let out = from_start(ui, id, body);
+                        follow_focus(ui, id, foot_was);
+                        out
+                    },
+                );
             // Its buttons' place, taken by its row: laid out again when it moves (as it opens,
             // or grows), so they're never drawn a frame out of place.
             let taken = ui.data(|data| data.get_temp::<Footer>(footer_id())).is_some_and(|f| f.taken);
@@ -385,6 +414,30 @@ fn laid_out(ui: &mut Ui, id: egui::Id, role: egui::accesskit::Role, max: f32, fi
         .inner;
     ui.data_mut(|data| data.remove::<Footer>(footer_id()));
     shown
+}
+
+/// The part of a dialog that scrolls, moved to the control the keyboard went to when it's out of
+/// sight: Tab reached a check box below the fold of a short window, and Space changed it unseen.
+/// The buttons under it (`foot`) are always in sight. A click's focus is under the pointer already.
+fn follow_focus(ui: &Ui, id: egui::Id, foot: Option<Rect>) {
+    let last = id.with("focus-followed");
+    let focused = ui.memory(|m| m.focused());
+    if ui.data(|d| d.get_temp::<Option<egui::Id>>(last)).flatten() == focused {
+        return;
+    }
+    ui.data_mut(|d| d.insert_temp(last, focused));
+    if ui.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
+        return;
+    }
+    let Some(r) = focused.and_then(|f| ui.ctx().read_response(f)).filter(|r| r.layer_id == ui.layer_id()) else { return };
+    // Out of sight, its part in view is nothing, wherever it is; a button under the form is whole.
+    let seen = r.interact_rect;
+    if seen.is_positive() && foot.is_some_and(|f| f.expand(3.0).contains_rect(seen)) {
+        return;
+    }
+    if !seen.is_positive() || seen.height() < r.rect.height() - 1.0 {
+        ui.scroll_to_rect(r.rect.expand(8.0), None);
+    }
 }
 
 /// A dialog's body from where the interface's text starts: its title, labels and rows from the

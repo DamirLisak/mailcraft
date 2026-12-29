@@ -10,7 +10,9 @@ pub(super) mod addresses;
 mod checking;
 pub(super) mod dav;
 mod editing;
+pub(super) mod feeds;
 mod forms;
+pub(super) mod ldap;
 pub(super) mod trust;
 
 use adding::add_account;
@@ -22,12 +24,14 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &
     match d {
         Dialog::AddAccount(f) if f.calendar_only => super::dav::add_calendar_only(ui, f, t, acts),
         Dialog::AddAccount(f) => add_account(ui, f, s, t, acts),
-        Dialog::Password { account, email, user, password, remember } => {
+        Dialog::Password { account, email, user, password, remember, browser } => {
             ui.set_width(crate::sizes::DIALOG_S);
             title(ui, t, "Sign in again");
             // An account that signs in with a user name of its own says so: asked for "the
             // password for" its address, it read as signing in with the address (issue #88).
-            let about = if user.is_empty() {
+            let about = if *browser {
+                tf!("Your browser opens to sign in as {email}.", email = email)
+            } else if user.is_empty() {
                 tf!("Enter the password for {email}.", email = email)
             } else {
                 tf!("Enter the password for {email}, which signs in as {user}.", email = email, user = user)
@@ -38,31 +42,31 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &
                 google_app_password(ui, t, acts, refused);
             }
             ui.add_space(8.0);
-            label_over(ui, t, "Password");
-            let r = widgets::password_field(ui, password, "");
-            // Before the focus request below, which would hide the Enter that ended input.
-            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            // The one thing to type: ready for it.
-            if ui.memory(|m| m.focused().is_none()) {
-                r.request_focus();
-            }
-            // A portable copy holds it in memory unless asked to keep it here (issue #260).
-            if s.portable {
-                ui.add_space(6.0);
-                widgets::checkbox_wrapped(ui, remember, tl!("Remember on this computer"));
-                if *remember {
-                    let about =
-                        tl!("Kept in this computer's system keychain, not in the MailCraft folder: on another computer, it's asked for again.");
-                    ui.add(egui::Label::new(RichText::new(about).color(t.faint).small()).wrap());
+            let enter = if *browser {
+                super::frame::enter_pressed(ui)
+            } else {
+                label_over(ui, t, "Password");
+                let r = widgets::password_field(ui, password, "");
+                // Before the focus request below, which would hide the Enter that ended input.
+                let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                // The one thing to type: ready for it.
+                if ui.memory(|m| m.focused().is_none()) {
+                    r.request_focus();
                 }
-            }
-            let (ok, cancel) = buttons(ui, t, "Sign in", !password.is_empty());
-            if (ok || enter) && !password.is_empty() {
-                let mut v = json!({"account": account, "password": password});
+                enter
+            };
+            remember_here(ui, s, t, remember);
+            let ready = *browser || !password.is_empty();
+            let (ok, cancel) = buttons(ui, t, "Sign in", ready);
+            if (ok || enter) && ready {
+                let mut v = json!({"account": account});
                 if s.portable {
                     v["remember"] = json!(*remember);
                 }
-                acts.push(Action::Run("account.setPassword", v));
+                if !*browser {
+                    v["password"] = json!(password);
+                }
+                acts.push(Action::Run(if *browser { "account.signIn" } else { "account.setPassword" }, v));
                 return false;
             }
             !cancel
@@ -93,6 +97,30 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &
             if ok {
                 acts.push(Action::Run("account.remove", json!({"account": account})));
                 return false;
+            }
+            !cancel
+        }
+        Dialog::RenameAccount { account, name, error } => {
+            ui.set_width(crate::sizes::DIALOG_S);
+            title(ui, t, "Rename account");
+            let email = s.account(account).map(|a| a.config.email.clone()).unwrap_or_default();
+            let about = tf!("The folder pane shows {email} by this name. Left empty, it shows the address.", email = email);
+            ui.add(egui::Label::new(RichText::new(about).color(t.dim)).wrap());
+            ui.add_space(4.0);
+            label_over(ui, t, "Account name");
+            let r = ui.add(crate::widgets::line_edit(name).hint_text(email.as_str()).desired_width(f32::INFINITY));
+            // As it opens: the name it has selected, so what's typed replaces it.
+            let mut opening = ui.memory(|m| m.focused().is_none());
+            crate::look::fields::focus_selecting_all(ui, &r, name, &mut opening);
+            // One field: Enter means OK wherever the focus is.
+            let enter = super::frame::enter_pressed(ui);
+            if let Some(e) = error {
+                field_error(ui, t, e);
+            }
+            let (ok, cancel) = buttons(ui, t, "Rename", true);
+            if ok || enter {
+                *error = None;
+                acts.push(Action::Submit("account.rename", json!({"account": account, "name": name.trim()})));
             }
             !cancel
         }
@@ -176,9 +204,9 @@ pub(super) fn draw(ui: &mut Ui, d: &mut Dialog, s: &Session, t: &Tokens, acts: &
 }
 
 /// A field's name, small and strong above it.
-fn field_label(ui: &mut Ui, s: &str) {
+fn field_label(ui: &mut Ui, s: &str) -> egui::Id {
     let t = Tokens::of(ui);
-    label_over(ui, &t, s);
+    label_over(ui, &t, s)
 }
 
 /// A part of a dialog that opens and closes (`open`), its name after a chevron; closed, `note`
@@ -231,6 +259,7 @@ enum Server {
     Imap,
     Pop,
     Smtp,
+    Ldap,
 }
 
 impl Server {
@@ -240,6 +269,7 @@ impl Server {
             Server::Imap => ("Incoming mail (IMAP)", "imap.example.com", "993", "imapsec"),
             Server::Pop => ("Incoming mail (POP)", "pop.example.com", "995", "popsec"),
             Server::Smtp => ("Outgoing mail (SMTP)", "smtp.example.com", "465", "smtpsec"),
+            Server::Ldap => ("Directory server (LDAP)", "ldap.example.org", "636", "sec"),
         }
     }
 }
@@ -253,22 +283,48 @@ fn server_row(ui: &mut Ui, w: f32, server: Server, id: &str, host: &mut String, 
     // The host takes what the port and the security leave: the row ends where the fields above
     // it do (it ended 22 to 64 points short).
     let gap = ui.spacing().item_spacing.x;
-    let host_w = (w - PORT_W - SECURITY_W - 2.0 * gap).max(140.0);
-    field_label(ui, name);
+    let security_w = security_width(ui);
+    let host_w = (w - PORT_W - security_w - 2.0 * gap).max(140.0);
+    let label = field_label(ui, name);
     let mut edited = false;
     ui.horizontal(|ui| {
-        edited |= ui.add_sized([host_w, crate::sizes::CONTROL_H], crate::widgets::line_edit(host).hint_text(host_hint)).changed();
+        edited |= ui.add_sized([host_w, crate::sizes::CONTROL_H], crate::widgets::line_edit(host).hint_text(host_hint)).labelled_by(label).changed();
         edited |= ui
             .add_sized([PORT_W, crate::sizes::CONTROL_H], crate::widgets::line_edit(port).hint_text(port_hint).align(egui::Align2::CENTER_CENTER))
+            .accessible_name(tl!("Port"))
             .changed();
-        security_combo(ui, &format!("{id}{security_id}"), security, plain);
+        security_combo(ui, &format!("{id}{security_id}"), security_w, security, plain);
     });
     edited
 }
 
-/// A server row's port, and its security's drop-down.
+/// A server row's port, and the least its security's drop-down takes.
 const PORT_W: f32 = 64.0;
 const SECURITY_W: f32 = 128.0;
+
+/// How wide the security's drop-down is: its longest words, whichever is chosen, so that the row
+/// fits the window in every language (longer than the box, they made the whole window grow) and
+/// the host's box stays as it is when another is chosen.
+fn security_width(ui: &Ui) -> f32 {
+    // egui draws a drop-down's words in the body's style, not a button's.
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let words = ui.painter().layout_no_wrap(tl!("None (unsafe)").to_string(), font, egui::Color32::PLACEHOLDER).size().x;
+    let s = ui.spacing();
+    (words + s.icon_spacing + s.icon_width + 2.0 * s.button_padding.x).ceil().max(SECURITY_W)
+}
+
+/// A portable copy holds a password in memory unless asked to keep it here (issue #260).
+fn remember_here(ui: &mut Ui, s: &Session, t: &Tokens, remember: &mut bool) {
+    if !s.portable {
+        return;
+    }
+    ui.add_space(6.0);
+    widgets::checkbox_wrapped(ui, remember, tl!("Remember on this computer"));
+    if *remember {
+        let about = tl!("Kept in this computer's system keychain, not in the MailCraft folder: on another computer, it's asked for again.");
+        ui.add(egui::Label::new(RichText::new(about).color(t.faint).small()).wrap());
+    }
+}
 
 /// Said under servers that don't encrypt: the password would cross the network readable.
 fn clear_text_warning(ui: &mut Ui, t: &Tokens, incoming: Security, outgoing: Security) {
@@ -313,15 +369,15 @@ pub(super) fn online_only(ui: &mut Ui, t: &Tokens, on: &mut bool) {
 /// What online only means, said where it's chosen.
 pub(crate) fn online_only_about() -> &'static str {
     tl!(
-        "Messages download when you open them and are held in memory only: nothing is written to this computer. Changes made while offline, mail still waiting to be sent, and calendars, contacts and notes kept only in MailCraft are lost when it closes (you're asked first)."
+        "Messages download when you open them and are held in memory only: nothing is written to this computer. Changes made while offline, mail still waiting to be sent, and calendars, contacts, notes and tasks kept only in MailCraft are lost when it closes (you're asked first)."
     )
 }
 
-pub(super) fn security_combo(ui: &mut Ui, id: &str, v: &mut Security, plain: bool) {
-    // Its own width (the whole of it, arrow and all): the room it takes in a server's row is
-    // counted (`SECURITY_W`).
+pub(super) fn security_combo(ui: &mut Ui, id: &str, w: f32, v: &mut Security, plain: bool) {
+    // `w` is the whole of it, arrow and all: the room it takes in a server's row is counted
+    // (`security_width`).
     let r = egui::ComboBox::from_id_salt(id)
-        .width(SECURITY_W)
+        .width(w)
         .selected_text(match v {
             Security::Tls => "SSL/TLS",
             Security::StartTls => "STARTTLS",

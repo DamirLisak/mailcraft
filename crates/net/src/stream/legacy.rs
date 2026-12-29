@@ -6,9 +6,10 @@
 
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// How long the second hello waits, to connect and for each answer: it only adds to a failure.
+/// How long the second hello waits, to connect and then for the whole answer (a server sending a
+/// byte now and then held it for hours): it only adds to a failure.
 const PATIENCE: Duration = Duration::from_secs(8);
 /// How much of the server's answer is read at most: its hello, certificates and key.
 const MOST: usize = 128 * 1024;
@@ -70,7 +71,7 @@ pub(crate) fn ask(at: SocketAddr, host: &str) -> Option<Choice> {
     sock.set_read_timeout(Some(PATIENCE)).ok()?;
     sock.set_write_timeout(Some(PATIENCE)).ok()?;
     sock.write_all(&hello(host)).ok()?;
-    answer(&mut sock)
+    answer(&mut super::Until { s: sock, end: Instant::now() + PATIENCE, stop: None })
 }
 
 /// The ClientHello (RFC 5246 §7.4.1.2), in a record: TLS 1.2 at most, every suite of

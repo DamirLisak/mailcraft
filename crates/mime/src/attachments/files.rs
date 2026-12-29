@@ -16,22 +16,42 @@ const FALLBACK_NAME: &str = "attachment";
 /// refuses in names become `_`. Characters that disguise a name are dropped: a right-to-left
 /// override turns `invoice\u{202E}fdp.exe` into what looks like `invoiceexe.pdf`. A name Windows
 /// reserves for a device (`CON`, `nul.txt`, `COM1`) gets a leading `_`, since no such file can be
-/// created there. An empty result becomes `attachment`.
+/// created there. One too long is cut before its extension, which says what opens it. An empty
+/// result becomes `attachment`.
 pub fn sanitize_filename(raw: &str) -> String {
     let last_part = raw.split(['/', '\\']).next_back().unwrap_or_default();
     let mapped: String = last_part.chars().filter_map(plain_char).collect();
     // Leading and trailing spaces and dots go; Windows drops them silently anyway.
-    let mapped = mapped.trim();
-    let mapped = mapped.trim_matches('.');
-    let mapped = mapped.trim();
-    let mut name: String = mapped.chars().take(LONGEST_NAME).collect();
+    let dropped = |c: char| c.is_whitespace() || c == '.';
+    let mapped = mapped.trim_matches(dropped);
+    // Again where it's cut, so that a name made safe stays as it is when it's made safe again.
+    let cut = |most: usize| {
+        let ending = mapped.rfind('.').filter(|_| has_extension(mapped) && mapped.chars().count() > most);
+        let (name, ending) = mapped.split_at(ending.unwrap_or(mapped.len()));
+        let kept: String = name.chars().take(most.saturating_sub(ending.chars().count())).collect();
+        kept.trim_end_matches(dropped).to_string() + ending
+    };
+    let mut name = cut(LONGEST_NAME);
     if reserved_by_windows(&name) {
-        name.insert(0, '_');
+        name = format!("_{}", cut(LONGEST_NAME - 1));
     }
     if name.is_empty() {
         name.push_str(FALLBACK_NAME);
     }
     name
+}
+
+/// `name`, made safe already, with `ending` after it: within the longest a name can be, or saving
+/// it would cut the ending off again.
+pub(crate) fn with_ending(name: &str, ending: &str) -> String {
+    // With room for the `_` a name Windows reserves gets.
+    let kept: String = name.chars().take(LONGEST_NAME.saturating_sub(ending.len() + 1)).collect();
+    sanitize_filename(&(kept + ending))
+}
+
+/// [`title_filename`] with `ending` after it, however long the title is.
+pub fn title_filename_as(title: &str, ending: &str) -> String {
+    with_ending(&title_filename(title), ending)
 }
 
 /// A file name made from a title (a message's subject, an event's or a contact's name): as
@@ -56,7 +76,7 @@ fn plain_char(c: char) -> Option<char> {
 }
 
 /// Characters with no glyph of their own that alter how the text around them reads.
-fn disguises(c: char) -> bool {
+pub fn disguises(c: char) -> bool {
     match c {
         // Zero-width space, non-joiner and joiner; left-to-right and right-to-left marks.
         '\u{200B}'..='\u{200F}' => true,
@@ -95,24 +115,33 @@ const EXECUTABLE_EXTENSIONS: &[&[&str]] = &[
     // Windows: programs and the things that load into them.
     &["exe", "com", "pif", "scr", "dll", "ocx", "cpl", "msc", "sys", "drv", "gadget", "xll"],
     // Windows: installers, app packages and click-to-run deployments.
-    &["msi", "msp", "mst", "msix", "msixbundle", "appx", "appxbundle", "appinstaller"],
+    &["msi", "msp", "mst", "msu", "cab", "msix", "msixbundle", "appx", "appxbundle", "appinstaller"],
     &["application", "appref-ms", "xbap", "vsix"],
     // Windows: batch files, PowerShell and the Windows Script Host.
     &["bat", "cmd", "ps1", "psm1", "psd1", "ps1xml", "psc1"],
-    &["vb", "vbs", "vbe", "js", "jse", "wsf", "wsc", "wsh", "hta", "sct"],
+    &["vb", "vbs", "vbe", "js", "jse", "wsf", "wsc", "wsh", "ws", "hta", "sct"],
+    // Office: add-ins, and the queries and sheets that have Excel fetch or run something. (A
+    // document that may hold macros isn't here: Office asks before it runs them.)
+    &["xla", "xlam", "ppa", "ppam", "wll", "iqy", "oqy", "dqy", "rqy", "odc", "slk"],
     // Windows: registry and setup files, help files, Access databases with code in them.
     &["reg", "inf", "ins", "isp", "chm", "hlp"],
-    &["mde", "mda", "mdz", "ade", "adp", "accde"],
+    &["mde", "mda", "mdz", "ade", "adp", "accde", "accda"],
     // Windows: shortcuts, links and shell files that launch something.
-    &["lnk", "url", "website", "scf", "library-ms", "searchconnector-ms", "settingcontent-ms", "diagcab"],
+    &["lnk", "url", "website", "scf", "library-ms", "searchconnector-ms", "settingcontent-ms", "search-ms"],
+    // Windows: a connection to a remote desktop, a sandbox's settings, troubleshooters, themes.
+    &["rdp", "wsb", "diagcab", "diagpkg", "theme", "themepack", "shb", "shs"],
     // Windows: disk images that mount and run.
     &["iso", "img", "vhd", "vhdx"],
     // macOS: app bundles, disk images, installers, AppleScript and Automator.
-    &["app", "dmg", "pkg", "mpkg", "applescript", "scpt", "workflow", "action", "command", "tool"],
+    &["app", "dmg", "sparseimage", "sparsebundle", "pkg", "mpkg", "xip"],
+    &["applescript", "scpt", "scptd", "workflow", "action", "command", "tool", "terminal", "shortcut"],
+    // macOS: what adds to the system or its settings, and files that only lead somewhere else.
+    &["kext", "prefpane", "saver", "osax", "qlgenerator", "mdimporter", "mobileconfig", "configprofile"],
+    &["fileloc", "webloc", "inetloc", "ftploc", "afploc", "atloc", "mailloc", "newsloc", "vncloc"],
     // Linux and other Unix systems: packages, self-running images, launchers and shells.
-    &["deb", "rpm", "appimage", "run", "bin", "desktop", "sh", "bash", "zsh", "csh", "ksh"],
+    &["deb", "rpm", "flatpakref", "flatpakrepo", "snap", "appimage", "run", "bin", "desktop", "sh", "bash", "zsh", "csh", "ksh"],
     // Anywhere: interpreters and runtimes that an operating system may set up to open.
-    &["jar", "apk", "py", "pyw", "pl", "rb", "php", "lua"],
+    &["jar", "jnlp", "apk", "py", "pyw", "pyz", "pyzw", "pl", "rb", "php", "lua"],
 ];
 
 /// The extension of the picture or PDF that `data` is, from its first bytes: for one sent as just
@@ -145,10 +174,19 @@ pub(crate) fn attachment_name(given: Option<&str>, mime: &str, data: &[u8], inde
     match given {
         Some(g) => {
             let name = sanitize_filename(g);
-            if ext.is_empty() || has_extension(&name) { name } else { format!("{name}{ext}") }
+            if ext.is_empty() || has_extension(&name) { name } else { with_ending(&name, ext) }
         }
         None => format!("attachment-{}{ext}", index.saturating_add(1)),
     }
+}
+
+/// The ending a video attachment is given to a decoder with: its name's when that's a video's,
+/// otherwise `mp4`. Whatever a sender calls a video, it never goes to one as another kind of file.
+pub fn video_extension(name: &str) -> &'static str {
+    const VIDEOS: [&str; 19] =
+        ["mp4", "m4v", "mov", "qt", "webm", "mkv", "avi", "wmv", "asf", "flv", "mpg", "mpeg", "m2v", "ts", "mts", "m2ts", "3gp", "3g2", "ogv"];
+    let ending = name.rsplit_once('.').map(|(_, e)| e.trim().to_ascii_lowercase()).unwrap_or_default();
+    VIDEOS.into_iter().find(|v| *v == ending).unwrap_or("mp4")
 }
 
 /// Whether opening this attachment would run code: a program, script, installer, shortcut, disk
@@ -255,11 +293,8 @@ pub(crate) fn picture_name(name: &str, mime: &str) -> Option<String> {
     if name.trim().is_empty() {
         return None;
     }
-    let mut name = sanitize_filename(name);
-    if !has_extension(&name) {
-        name.push_str(ext_for_mime(mime));
-    }
-    Some(name)
+    let name = sanitize_filename(name);
+    Some(if has_extension(&name) { name } else { with_ending(&name, ext_for_mime(mime)) })
 }
 
 #[cfg(test)]
@@ -332,6 +367,37 @@ mod tests {
         }
         let long = "y".repeat(400) + ".txt";
         assert_eq!(sanitize_filename(&long).chars().count(), LONGEST_NAME);
+        // Made safe again, it stays as it is, wherever it was cut.
+        let odd = ["a. .".to_string(), "a . .b".into(), format!("CON.{long}"), format!("{} {long}", "y".repeat(LONGEST_NAME - 1))];
+        for raw in cases.iter().map(|(raw, _)| raw.to_string()).chain(odd) {
+            let once = sanitize_filename(&raw);
+            assert_eq!(sanitize_filename(&once), once, "{raw:?}");
+            assert!(once.chars().count() <= LONGEST_NAME, "{raw:?}");
+        }
+    }
+
+    /// The ending of what a file is stays on a name as long as can be, or longer.
+    #[test]
+    fn an_ending_stays_on_the_longest_name() {
+        for long in ["é".repeat(400), "y".repeat(LONGEST_NAME), "y. ".repeat(100), format!("CON{}x", " ".repeat(176))] {
+            let named = attachment_name(Some(&long), "image/webp", b"", 0);
+            assert!(named.ends_with(".webp") && named.chars().count() <= LONGEST_NAME, "{named}");
+            assert_eq!(sanitize_filename(&named), named);
+            assert_eq!(picture_name(&long, "image/webp").as_ref(), Some(&named));
+        }
+        // A file's own, however it's cut.
+        for (long, ending) in [
+            ("y".repeat(200) + ".docx", ".docx"),
+            (format!("CON.{}.txt", "y".repeat(172)), ".txt"),
+            (format!("CON{}x.jpg", " ".repeat(200)), ".jpg"),
+            ("y. ".repeat(100) + ".é", ".é"),
+        ] {
+            let name = sanitize_filename(&long);
+            assert!(name.ends_with(ending) && name.chars().count() <= LONGEST_NAME, "{name}");
+            assert_eq!(sanitize_filename(&name), name);
+        }
+        assert!(title_filename_as(&"a/b".repeat(100), ".pdf").ends_with(".pdf"));
+        assert_eq!(title_filename_as("Budget 2026/27", ".pdf"), "Budget 2026_27.pdf");
     }
 
     /// A title's slashes are part of its name, not a path to cut (issue #468).
@@ -372,12 +438,36 @@ mod tests {
             "loader.js",
             "update.msi",
             "plugin.xll",
+            // What macOS runs, installs or follows somewhere else.
+            "colours.terminal",
+            "place.fileloc",
+            "Site.WEBLOC",
+            "server.inetloc",
+            "steps.shortcut",
+            "wifi.mobileconfig",
+            "script.scptd",
+            "panel.prefpane",
+            "driver.kext",
+            "clock.saver",
+            "tools.sparseimage",
+            "start.jnlp",
+            // Office's add-ins, and the files that have Excel fetch or run something.
+            "tools.xlam",
+            "tools.xla",
+            "slides.ppam",
+            "words.wll",
+            "rates.iqy",
+            "sums.slk",
+            "server.rdp",
+            "store.flatpakref",
         ];
         for name in run {
             assert!(runs_code(name), "{name} should count as code");
         }
         let safe = [
             "minutes.docx",
+            "macros.docm",
+            "macros.xlsm",
             "sunset.png",
             "readme.txt",
             "sums.ods",
@@ -392,6 +482,22 @@ mod tests {
         ];
         for name in safe {
             assert!(!runs_code(name), "{name} should not count as code");
+        }
+    }
+
+    /// A video goes to a decoder as a video, whatever its name says it is.
+    #[test]
+    fn a_video_is_handed_on_as_a_video() {
+        for (name, ending) in [
+            ("clip.MOV", "mov"),
+            ("a.b.webm", "webm"),
+            ("clip.lnk", "mp4"),
+            ("x.library-ms", "mp4"),
+            ("clip.mp4.exe", "mp4"),
+            ("clip", "mp4"),
+            ("", "mp4"),
+        ] {
+            assert_eq!(video_extension(name), ending, "{name}");
         }
     }
 

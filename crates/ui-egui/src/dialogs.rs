@@ -4,7 +4,7 @@ use egui::{Margin, Rect, RichText, Sense, Ui, vec2};
 use mailcraft_engine::Compose;
 use mailcraft_engine::Session;
 use mailcraft_engine::model::organize::{Condition, Rule, RuleAction};
-use mailcraft_engine::model::{AccountConfig, Folder, FolderRole, Security, SignInMethod};
+use mailcraft_engine::model::{AccountConfig, Folder, FolderRole, MessageKey, Security, SignInMethod};
 use serde_json::json;
 
 use crate::theme::{self, Tokens};
@@ -26,21 +26,28 @@ mod other;
 mod person;
 pub(crate) mod pim_dialogs;
 pub(crate) use categories::colour_name;
-pub(crate) use frame::{MAIN_FIRST, button_row, button_row_from};
+pub(crate) use frame::{MAIN_FIRST, body_room, button_row, button_row_from, enter_pressed};
 use frame::{buttons, buttons_also, close_row, danger_buttons, title_id};
 pub(crate) use frame::{dialog_frame, form_width, from_start, in_a_window, show, show_in_window};
 pub(crate) use frame::{field_error, label_over, title, title_as_is};
+pub use pim_dialogs::calendars::CalendarFileForm;
+pub(crate) use pim_dialogs::calendars::can_choose;
 #[cfg(test)]
 pub(crate) use writing::has_web_pictures;
 mod writing;
 
 pub use accounts::*;
-use accounts::{addresses, dav, trust};
+use accounts::{addresses, dav, feeds, ldap, trust};
 pub use addresses::AddressForm;
 pub use archiving::{ArchiveForm, AutoArchiveForm, FolderArchiveForm, FolderMode};
 pub use backup::RestoreForm;
 pub use dav::DavForm;
+pub use folders::FolderCount;
+#[cfg(test)]
+pub(crate) use folders::IDS_MADE;
+pub(crate) use folders::key_ids;
 pub(crate) use importing::skip_line;
+pub use ldap::LdapForm;
 pub use mailbox::*;
 pub use organize::*;
 pub(crate) use person::PEOPLE_OFFERED;
@@ -67,12 +74,18 @@ pub enum Dialog {
         password: String,
         /// A portable copy's box: keep it in this computer's keychain (issue #260).
         remember: bool,
+        /// It signs in in the browser: no password to type (issue #549).
+        browser: bool,
     },
-    /// Deleting for good, asked first: `count` messages, the selection's, or (`one`) a row's own
-    /// Delete button's message alone.
+    /// Deleting for good, asked first: `count` messages, those selected as it opened (`keys`,
+    /// their conversations with them where those are shown), or (`one`) a row's own Delete
+    /// button's message alone.
     ConfirmDelete {
         count: usize,
+        keys: Vec<mailcraft_engine::model::MessageKey>,
         one: Option<mailcraft_engine::model::MessageKey>,
+        /// `one` from its own window: that message, whatever the list shows.
+        window: bool,
     },
     /// Closing MailCraft with messages being written (how many): save them as drafts?
     SaveOnClose(usize),
@@ -82,6 +95,8 @@ pub enum Dialog {
         unsent: usize,
         changes: usize,
         sending: usize,
+        /// Notes, tasks, events and contacts kept only in MailCraft ([`Session::pim_lost_on_close`]).
+        kept: usize,
     },
     /// Closing with an update about to be installed, or still downloading: what becomes of it.
     UpdateOnClose(crate::UpdateState),
@@ -124,10 +139,14 @@ pub enum Dialog {
         uid: String,
         name: String,
     },
-    /// Pick the folder the selection is moved to, or (`copy`) copied to.
+    /// Pick the folder the messages selected as it opened are moved to, or (`copy`) copied to.
     MoveTo {
+        /// Those messages; `None` until it opens ([`Dialog::opened_on`]).
+        keys: Option<Vec<mailcraft_engine::model::MessageKey>>,
         filter: String,
         copy: bool,
+        /// From a message's own window: that message, whatever the list shows.
+        window: bool,
         /// The folder picked (its account and path), which Move moves the mail to.
         chosen: Option<(String, String)>,
     },
@@ -135,6 +154,10 @@ pub enum Dialog {
     /// Ctrl+Enter pressed in a message (issue #115): send it? `remember`: "Don't ask again".
     CtrlEnter {
         remember: bool,
+        /// Asked whatever Ctrl+Enter does, and of Alt+S too: an AI agent wrote the message and
+        /// the user changed nothing in it (found in GHSA-j6hp-9m89-5m2c's twenty-seventh review:
+        /// keys meant for the user's own could land on one that had just come up).
+        agents: bool,
     },
     /// What `compose.send` held the message for (a lookalike recipient, many people seeing each
     /// other's addresses).
@@ -142,6 +165,12 @@ pub enum Dialog {
     RemoveAccount {
         account: String,
         email: String,
+    },
+    /// What the folder pane shows an account by (issue #450): `name`, empty for its address.
+    RenameAccount {
+        account: String,
+        name: String,
+        error: Option<String>,
     },
     /// Microsoft signed the account in but won't open its mailbox over IMAP: why, and the way out.
     MailboxClosed {
@@ -186,13 +215,50 @@ pub enum Dialog {
         details: String,
         error: Option<String>,
     },
+    /// Which calendar an opened calendar file's events go to (issue #506).
+    CalendarFile(Box<CalendarFileForm>),
+    /// Which of an account's calendars are listed in Calendar (issue #496).
+    ChooseCalendars {
+        account: String,
+    },
     SubscribeCalendar {
         url: String,
         name: String,
         /// The Gmail account (its id) whose calendar is wanted: how to find its private address
         /// (issue #420).
         google: Option<String>,
+        /// The account it's added to, the one on screen as it opened ([`Dialog::opened_on`]).
+        account: Option<String>,
         error: Option<String>,
+    },
+    /// Follow a news feed (issue #543), its folder called `name`, else as the feed is.
+    AddFeed {
+        url: String,
+        name: String,
+        /// The group it goes in (its folder's path).
+        group: Option<String>,
+        error: Option<String>,
+    },
+    /// Which of a site's feeds to follow: the address given was a web page's.
+    ChooseFeed {
+        feed: String,
+        chosen: Option<String>,
+        error: Option<String>,
+    },
+    /// A feed whose server wants a user name and password.
+    SignInFeed {
+        feed: String,
+        user: String,
+        password: String,
+        /// Kept in this computer's keychain, by a portable copy.
+        remember: bool,
+        error: Option<String>,
+    },
+    /// Stop following a news feed (`None`: every one), its items with it: asked first, for it
+    /// can't be undone.
+    RemoveFeeds {
+        feed: Option<String>,
+        name: String,
     },
     /// Microsoft Graph offered for the calendar of an Outlook.com account read over IMAP (issue
     /// #420).
@@ -247,6 +313,8 @@ pub enum Dialog {
         total: usize,
         unread: usize,
         size: u64,
+        /// What the folder pane counts of it (issue #527).
+        count: FolderCount,
         /// Its AutoArchive setting (issue #180); none where AutoArchive doesn't take the
         /// account's mail.
         archive: Option<Box<FolderArchiveForm>>,
@@ -299,6 +367,16 @@ pub enum Dialog {
         chosen: Option<Option<String>>,
         error: Option<String>,
     },
+    /// Copy a folder, or all of an account's, into another account (issue #583).
+    CopyFolder {
+        account: String,
+        /// `None`: all of them.
+        folder: Option<String>,
+        filter: String,
+        /// Where it's to go: the account, and the folder there (`None`: the top level).
+        chosen: Option<(String, Option<String>)>,
+        error: Option<String>,
+    },
     /// Delete a folder for good: one in Deleted Items, or in an account without it. (Any other
     /// goes to Deleted Items at once, with Undo.)
     DeleteFolder {
@@ -310,6 +388,8 @@ pub enum Dialog {
     /// A task list to make on the calendars' server (issue #294): its name.
     NewTaskList {
         name: String,
+        /// The account it's made in, as it opened ([`Dialog::opened_on`]).
+        account: Option<String>,
         error: Option<String>,
     },
     /// A category made or changed ([`Dialog::new_category`], [`Dialog::edit_category`],
@@ -356,6 +436,13 @@ pub enum Dialog {
     Toolbar(Box<ToolbarForm>),
     /// Every key and what it does (issue #414).
     Keys(Box<KeyList>),
+    /// An LDAP directory people are looked up in, added or changed (issue #536).
+    Directory(Box<LdapForm>),
+    /// Remove one of them?
+    RemoveDirectory {
+        id: String,
+        name: String,
+    },
 }
 
 /// Whether deleting `f` deletes it for good (it's in Deleted Items, or its account has none),
@@ -363,6 +450,10 @@ pub enum Dialog {
 /// `f`'s mailbox counts, the engine files there ([`Session::delete_folder`]): a shared
 /// mailbox's folder with none listed goes for good.
 pub(crate) fn folder_goes_for_good(s: &Session, f: &Folder) -> bool {
+    // The feeds' Deleted Items takes no folders.
+    if s.feeds_account() == Some(f.account.as_str()) {
+        return true;
+    }
     let trash = s.account(&f.account).and_then(|a| match f.mailbox.as_deref() {
         Some(mb) => a
             .folders
@@ -391,13 +482,17 @@ fn body(ui: &mut Ui, d: &mut Dialog, s: &Session, pics: &mut crate::reading::Pic
         Dialog::AddAccount(..)
         | Dialog::Password { .. }
         | Dialog::RemoveAccount { .. }
+        | Dialog::RenameAccount { .. }
         | Dialog::MailboxClosed { .. }
         | Dialog::GraphCalendar { .. }
         | Dialog::EditAccount(..)
         | Dialog::AddSharedMailbox { .. } => accounts::draw(ui, d, s, t, acts),
         Dialog::TrustCertificate { .. } => trust::draw(ui, d, s, t, acts),
+        Dialog::AddFeed { .. } | Dialog::ChooseFeed { .. } | Dialog::SignInFeed { .. } | Dialog::RemoveFeeds { .. } => feeds::draw(ui, d, s, t, acts),
         Dialog::Signature(..) | Dialog::Vacation(..) => mailbox::draw(ui, d, s, t, acts),
         Dialog::Dav(f) => dav::draw(ui, f, t, acts),
+        Dialog::Directory(f) => ldap::draw(ui, f, s, t, acts),
+        Dialog::RemoveDirectory { id, name } => ldap::remove(ui, id, name, t, acts),
         Dialog::Address(f) => addresses::draw(ui, f, s, t, acts),
         Dialog::Backup(..) | Dialog::Restore(..) => backup::draw(ui, d, t, acts),
         Dialog::Archive(..) | Dialog::AutoArchive(..) | Dialog::AutoArchiveDue => archiving::draw(ui, d, s, t, acts),
@@ -405,6 +500,7 @@ fn body(ui: &mut Ui, d: &mut Dialog, s: &Session, pics: &mut crate::reading::Pic
         | Dialog::MoveTo { .. }
         | Dialog::FolderName { .. }
         | Dialog::MoveFolder { .. }
+        | Dialog::CopyFolder { .. }
         | Dialog::DeleteFolder { .. }
         | Dialog::FolderProperties { .. }
         | Dialog::ConfirmEmpty { .. } => folders::draw(ui, d, s, t, acts),
@@ -440,6 +536,7 @@ fn body(ui: &mut Ui, d: &mut Dialog, s: &Session, pics: &mut crate::reading::Pic
         | Dialog::OpenRecurring { .. }
         | Dialog::WaitingInvites(..)
         | Dialog::Contact(..) => other::draw(ui, d, s, pics, t, acts),
+        Dialog::CalendarFile(..) | Dialog::ChooseCalendars { .. } => pim_dialogs::calendars::draw(ui, d, s, t, acts),
         Dialog::Person(f) => person::draw(ui, f, s, t, acts),
     }
 }

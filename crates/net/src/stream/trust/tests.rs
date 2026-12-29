@@ -56,7 +56,7 @@ pub(crate) fn check(store: Vec<CertificateDer<'static>>, distrusted: &[Certifica
 
 /// The configuration IMAP, POP, Sieve and HTTPS use, given this system store and distrust list.
 fn config(store: Vec<CertificateDer<'static>>, distrusted: &[CertificateDer<'static>]) -> Arc<ClientConfig> {
-    client_config(check(store, distrusted)).unwrap()
+    client_config(check(store, distrusted), None).unwrap()
 }
 
 /// No protocol is offered by ALPN, so a server or proxy that speaks HTTP/2 when offered it (Envoy)
@@ -199,4 +199,46 @@ fn a_refusal_names_the_server_and_the_certificate() {
     assert_eq!(refused.status(), SyncStatus::Error { error: said, kind });
     assert!(refused.is_fatal() && refused.is_retryable());
     assert!(mailcraft_model::is_certificate_fingerprint(&print) && !mailcraft_model::is_certificate_fingerprint("zz"));
+}
+
+/// A connection with an end is over by it, though the server sends what it says a byte at a
+/// time, inside one TLS record: a feed's server held the thread reading it for as long as it liked.
+#[test]
+fn a_secure_connection_is_over_by_its_end() {
+    use std::io::{Read, Write};
+    use std::time::{Duration, Instant};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let (chain, key) = server_identity();
+        let config = ServerConfig::builder_with_provider(super::ring_provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(chain, key)
+            .unwrap();
+        let (mut sock, _) = listener.accept().unwrap();
+        let mut s = ServerConnection::new(Arc::new(config)).unwrap();
+        while s.is_handshaking() {
+            s.complete_io(&mut sock).unwrap();
+        }
+        s.writer().write_all(&[b'x'; 8000]).unwrap();
+        let mut wire = Vec::new();
+        while s.wants_write() {
+            s.write_tls(&mut wire).unwrap();
+        }
+        for b in wire {
+            if sock.write_all(&[b]).is_err() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    let start = Instant::now();
+    let sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let sock = crate::stream::Until { s: sock, end: start + Duration::from_secs(2), stop: None };
+    let mut s = crate::stream::secure_until(sock, "mail.corp.test", config(vec![internal_ca()], &[])).unwrap();
+    let e = s.read(&mut [0; 100]).unwrap_err();
+    assert!(e.to_string().contains("too long"), "{e}");
+    assert!(start.elapsed() < Duration::from_secs(20));
 }

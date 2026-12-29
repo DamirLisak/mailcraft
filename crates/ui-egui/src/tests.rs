@@ -118,10 +118,13 @@ impl Drop for Scratch {
 
 thread_local!(static SCRATCH: std::cell::RefCell<Scratch> = std::cell::RefCell::default());
 
-/// A scratch folder for the test, `mailcraft-ui-<name>-<pid>` in the temporary folder: what a
-/// run before left there is removed now, and the folder with all in it once the test is over.
+/// A scratch folder for the test, `mailcraft-ui-<name>-<pid>-<n>` in the temporary folder: what
+/// a run before left there is removed now, and the folder with all in it once the test is over.
+/// Asked again for the same name, a test gets a folder of its own each time: a cache it made in
+/// the first is still open, and could write in the folder as it was removed.
 pub(crate) fn scratch(name: &str) -> std::path::PathBuf {
-    let folder = std::env::temp_dir().join(format!("mailcraft-ui-{name}-{}", std::process::id()));
+    let before = SCRATCH.with(|s| s.borrow().folders.len());
+    let folder = std::env::temp_dir().join(format!("mailcraft-ui-{name}-{}-{before}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     SCRATCH.with(|s| s.borrow_mut().folders.push(folder.clone()));
     folder
@@ -436,7 +439,7 @@ pub(crate) fn tour() {
         for d in [
             Dialog::add_account(),
             Dialog::move_to(),
-            Dialog::ConfirmDelete { count: 2, one: None },
+            Dialog::ConfirmDelete { count: 2, keys: Vec::new(), one: None, window: false },
             Dialog::ConfirmDeleteContact { uid: "zoe".into(), name: "Zoe Park".into() },
             Dialog::EmptySubject,
             Dialog::SendCheck(vec![
@@ -486,6 +489,7 @@ pub(crate) fn tour() {
                 total: 7,
                 unread: 3,
                 size: 20_480,
+                count: Default::default(),
                 archive: None,
             },
             // A folder's own AutoArchive setting (issue #180), deleting its old mail.
@@ -496,6 +500,7 @@ pub(crate) fn tour() {
                 total: 2,
                 unread: 0,
                 size: 4_096,
+                count: Default::default(),
                 archive: crate::dialogs::FolderArchiveForm::new(&a.session, "sample", "Projects", "")
                     .map(|f| Box::new(crate::dialogs::FolderArchiveForm { mode: crate::dialogs::FolderMode::Own, ..f })),
             },
@@ -504,6 +509,7 @@ pub(crate) fn tour() {
                 url: "webcal://holidays.example/de.ics".into(),
                 name: String::new(),
                 google: None,
+                account: None,
                 error: Some("HTTP 404".into()),
             },
             Dialog::AddSharedMailbox { account: "sample".into(), address: "sales@contoso.example".into(), error: Some("already open".into()) },
@@ -562,7 +568,14 @@ pub(crate) fn tour() {
             Dialog::add_account_with("zoe@hotmail.com", true),
             Dialog::Signature(Box::new(crate::dialogs::SignatureForm::new(&a.session, "sample", false))),
             Dialog::Signature(Box::new(crate::dialogs::SignatureForm::new(&a.session, "sample", true))),
-            Dialog::Password { account: "sample".into(), email: "x".into(), user: "riley".into(), password: String::new(), remember: false },
+            Dialog::Password {
+                account: "sample".into(),
+                email: "x".into(),
+                user: "riley".into(),
+                password: String::new(),
+                remember: false,
+                browser: false,
+            },
             Dialog::Certificate { account: "sample".into(), path: "riley.p12".into(), data: None, password: String::new() },
             Dialog::Certificate { account: "sample".into(), path: String::new(), data: None, password: String::new() },
             Dialog::Backup(Default::default()),

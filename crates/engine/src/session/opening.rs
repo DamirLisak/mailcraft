@@ -5,12 +5,18 @@ use super::*;
 /// What a message that can't be read as mail says, in its reading pane or window.
 pub(crate) const UNREADABLE: &str = "this message could not be read";
 
+mod calendar_file;
+pub use calendar_file::{AlreadyThere, brings_events, event_numbers};
 mod files;
 pub(crate) use files::OpenedFile;
+mod in_window;
+pub use in_window::KEYS_ANYWHERE;
+pub(crate) use in_window::{StoodIn, folder_message};
 mod pictures;
 mod selecting;
 mod source;
 mod stepping;
+pub(crate) use selecting::Chosen;
 pub use selecting::Toward;
 #[cfg(test)]
 pub(crate) use source::source_lines;
@@ -77,7 +83,7 @@ impl Session {
 
     /// Mark a message read (when it's there and isn't yet).
     pub(super) fn mark_seen(&mut self, key: &MessageKey) {
-        if key.folder != OUTBOX && self.summary(key).is_some_and(|m| !m.flags.seen) {
+        if key.folder != OUTBOX && self.known_summary(key).is_some_and(|m| !m.flags.seen) {
             self.apply_op(&key.account.clone(), Op::SetFlag { keys: vec![key.clone()], flag: Flag::Seen, on: true });
         }
     }
@@ -127,10 +133,21 @@ impl Session {
         self.show_message(key, true);
     }
 
+    /// Whether an AI agent's command, stepping through the list, may open `key`: refused in an
+    /// account kept from agents (found in the tenth review: in All inboxes, or a search's
+    /// results, Next and Next unread opened their messages, marked read on the server).
+    pub(crate) fn agent_steps_to(&self, key: &MessageKey) -> Result<(), CmdError> {
+        if self.reaches(&key.account) {
+            return Ok(());
+        }
+        Err(CmdError::Disabled("the next message is in an account kept from AI agents".into()))
+    }
+
     /// Show a message where it is (issue #273: its new-mail notification clicked): its folder
     /// open unless the list shows it already (a unified Inbox, a search), the Focused or Other tab
-    /// that has it, a filter hiding it lifted, and it selected and shown. One no longer there
-    /// (moved, deleted) is said.
+    /// that has it, a filter hiding it lifted, and it selected and shown, Mail coming back from
+    /// the calendar and the rest. With the reading pane off, which shows nothing of a message
+    /// chosen, it opens in its own window. One no longer there (moved, deleted) is said.
     pub fn reveal_message(&mut self, key: &MessageKey) -> CmdResult {
         let gone = || CmdError::Failed("that message isn't there any more".into());
         if self.index_of(key).is_none() {
@@ -150,7 +167,11 @@ impl Session {
         if self.index_of(key).is_none() {
             return Err(gone());
         }
+        self.show_module(crate::Module::Mail);
         self.open_message(key);
+        if self.prefs.reading_pane == ReadingPane::Off {
+            self.pop_out(key)?;
+        }
         Ok(serde_json::json!({"key": key.to_id()}))
     }
 
@@ -203,6 +224,13 @@ impl Session {
         // An opened file's window, gone: there's nothing to open again.
         if key.account == OPENED_FILE && !self.windows.iter().any(|w| &w.key == key) {
             return Err(CmdError::Params(format!("`{}` is not open", key.to_id())));
+        }
+        // One that couldn't be read or downloaded is asked for again (its window's Try again).
+        if let Some(at) = self.windows.iter().position(|w| &w.key == key && w.error.is_some()) {
+            let again = self.window_reading(key);
+            if let Some(w) = self.windows.get_mut(at) {
+                *w = again;
+            }
         }
         if !self.windows.iter().any(|w| &w.key == key) {
             if self.windows.len() >= MAX_WINDOWS {
@@ -301,7 +329,7 @@ impl Session {
     /// A parsed message as it's read (see [`Session::parse_for_reading`]).
     fn for_reading(&self, key: &MessageKey, mut p: mime::Parsed) -> Arc<mime::Parsed> {
         if p.date == 0
-            && let Some(m) = self.summary(key)
+            && let Some(m) = self.known_summary(key)
         {
             p.date = m.date;
         }
@@ -313,7 +341,7 @@ impl Session {
 
     pub(super) fn show_body(&mut self, key: &MessageKey, raw: &[u8]) {
         // Signed or encrypted: what's inside is what's shown, the protection said beside it.
-        let shown = self.reading.as_ref().is_some_and(|r| &r.key == key) || self.windows.iter().any(|w| &w.key == key && w.parsed.is_none());
+        let shown = self.panes().any(|r| &r.key == key) || self.windows.iter().any(|w| &w.key == key && w.parsed.is_none());
         let (raw, security) = if shown { self.unwrap(key, raw) } else { (std::borrow::Cow::Borrowed(raw), None) };
         let text_first = mime::is_text_first(&raw);
         self.show_ready(key, &raw, None, text_first, security);
@@ -342,23 +370,34 @@ impl Session {
         }
         self.windows = windows;
         // Only the open message is laid out (bodies downloaded ahead aren't, each costing time).
-        if self.reading.as_ref().is_some_and(|r| &r.key == key)
-            && let parsed = parsed.unwrap_or_else(|| self.parse_for_reading(key, raw))
-            && let Some(r) = self.reading.as_mut()
-        {
-            r.error = if parsed.is_none() { Some(UNREADABLE.into()) } else { None };
-            r.parsed = parsed;
-            r.security = security;
-            r.text_first = text_first;
-        }
-        self.show_subject_waiting(key);
-        let from = self.reading.as_ref().filter(|r| &r.key == key).and_then(|r| r.parsed.as_ref()).map(|p| (p.from.clone(), p.bulk));
-        if let Some((from, bulk)) = from {
-            let warning = self.message_warning(key, &from, bulk);
-            if let Some(r) = self.reading.as_mut() {
-                r.warning = warning;
+        if self.panes().any(|r| &r.key == key) {
+            let parsed = parsed.unwrap_or_else(|| self.parse_for_reading(key, raw));
+            let from = parsed.as_ref().map(|p| (p.from.clone(), p.bulk));
+            let warning = from.and_then(|(from, bulk)| self.message_warning(key, &from, bulk));
+            for r in self.panes_mut().filter(|r| &r.key == key) {
+                r.error = parsed.is_none().then(|| UNREADABLE.to_string());
+                r.parsed.clone_from(&parsed);
+                r.warning.clone_from(&warning);
+                r.security.clone_from(&security);
+                r.text_first = text_first;
             }
         }
+        self.show_subject_waiting(key);
         self.request_pictures();
+    }
+}
+
+impl Session {
+    /// Show `module` in the main window; one open in a window of its own (issue #577) comes
+    /// forward there instead, unless an AI agent asked: that would take the keyboard from what
+    /// the user is typing in.
+    pub(crate) fn show_module(&mut self, module: crate::Module) {
+        if self.module_windows.contains(&module) {
+            if !self.for_agent.get() {
+                self.module_raised = Some(module);
+            }
+        } else {
+            self.module = module;
+        }
     }
 }

@@ -267,7 +267,7 @@ fn exchange_accounts_go_through_microsoft_graph() {
     assert_eq!(a.config.graph.as_deref(), Some(mailcraft_model::GRAPH_URL));
     assert_eq!(a.config.oauth.as_deref(), Some("microsoft"));
     assert!(a.config.is_api() && !a.is_local() && a.config.imap.host.is_empty(), "no IMAP or SMTP");
-    assert!(matches!(s.take_jobs().as_slice(), [Job::SignIn { account }] if account.graph.is_some()));
+    assert!(matches!(s.take_jobs().as_slice(), [Job::Categories { .. }, Job::SignIn { account }] if account.graph.is_some()));
     // Server settings can't turn it into an IMAP account by accident.
     s.run("account.update", &json!({"account": id, "name": "Ana Ruiz"})).unwrap();
     assert_eq!(s.account(&id).unwrap().config.name, "Ana Ruiz");
@@ -289,7 +289,7 @@ fn on_premises_exchange_accounts_go_through_ews() {
     // A server name becomes the usual address.
     assert_eq!(a.config.ews.as_deref(), Some("https://mail.contoso.example/EWS/Exchange.asmx"));
     assert!(a.config.is_api() && !a.is_local() && a.config.imap.host.is_empty() && a.config.oauth.is_none());
-    assert!(matches!(s.take_jobs().as_slice(), [Job::Start { account, password: Some(_) }] if account.ews.is_some()));
+    assert!(matches!(s.take_jobs().as_slice(), [Job::Categories { .. }, Job::Start { account, password: Some(_) }] if account.ews.is_some()));
     // Or found with Autodiscover when it connects.
     let auto =
         s.run("account.add", &json!({"email": "ana@contoso.example", "ews": true, "username": "CONTOSO\\ana", "password": "pw"})).unwrap()["account"]
@@ -527,7 +527,7 @@ fn a_microsoft_account_moves_to_graph() {
     assert_eq!(c.identities.iter().map(|i| i.email.as_str()).collect::<Vec<_>>(), ["shop@hotmail.com"], "its other addresses too");
     assert_eq!((c.graph.as_deref(), c.oauth.as_deref()), (Some(mailcraft_model::GRAPH_URL), Some("microsoft")));
     let jobs = s.take_jobs();
-    assert!(jobs.iter().any(|j| matches!(j, Job::Remove { account } if *account == id)));
+    assert!(jobs.iter().any(|j| matches!(j, Job::StartOver { account } if *account == id)));
     assert!(jobs.iter().any(|j| matches!(j, Job::SignIn { account } if account.id == new && account.graph.is_some())));
     assert!(s.run("account.useGraph", &json!({"account": new})).is_err(), "already on Graph");
 }
@@ -541,12 +541,23 @@ fn how_much_mail_is_kept_is_a_setting() {
     s.jobs_push_for_test(Job::SyncAll { account: "sample".into() });
     s.run("account.keepMail", &json!({"messages": 0, "offline": 200})).unwrap();
     let jobs = s.take_jobs();
-    assert!(matches!(jobs.first(), Some(Job::SetSync { messages: 0, offline: 200 })), "{jobs:?}");
+    assert!(matches!(jobs.first(), Some(Job::SetSync { messages: 0, offline: 200, offline_mb: 20 })), "{jobs:?}");
     s.run("account.keepMail", &json!({"messages": 5000})).unwrap();
     s.run("account.keepMail", &json!({"messages": 20000})).unwrap();
     let jobs = s.take_jobs();
     assert_eq!(jobs.iter().filter(|j| matches!(j, Job::SetSync { .. })).count(), 1, "the last one only");
-    assert!(matches!(jobs.first(), Some(Job::SetSync { messages: 20000, offline: 200 })));
+    assert!(matches!(jobs.first(), Some(Job::SetSync { messages: 20000, offline: 200, offline_mb: 20 })));
+
+    // Every message downloaded ahead, and the largest so downloaded: 0 is no size cap, more than
+    // a source may be is that much. `"offline": 0` stays none ahead (an account kept online).
+    assert_eq!(s.run("account.keepMail", &json!({"offline": "all"})).unwrap()["offline"], "all");
+    assert_eq!(s.run("account.offlineSizeLimit", &json!({"mb": 5})).unwrap()["mb"], 5);
+    let jobs = s.take_jobs();
+    assert!(matches!(jobs.first(), Some(Job::SetSync { offline: mailcraft_model::OFFLINE_ALL, offline_mb: 5, .. })), "{jobs:?}");
+    assert_eq!(s.run("account.offlineSizeLimit", &json!({"mb": 0})).unwrap()["mb"], 0);
+    assert_eq!(s.run("account.offlineSizeLimit", &json!({"mb": 500})).unwrap()["mb"], 64);
+    assert_eq!(s.run("account.keepMail", &json!({"offline": 0})).unwrap()["offline"], 0);
+    assert_eq!(s.run("account.offlineSizeLimit", &json!({"mb": 5.0})).unwrap()["mb"], 5, "as the commands take numbers");
 }
 
 /// Looking through a big mailbox (the address book reads every folder) keeps only so many
@@ -785,6 +796,8 @@ fn each_accounts_calendar_has_the_accounts_colour() {
     let mut p = mailcraft_model::pim::Pim::default();
     p.ensure_defaults();
     s.pim.insert(a.clone(), p);
+    // An empty one is listed too, beside the sample's on a server (issue #496).
+    s.prefs.hide_empty_local = false;
     let colour = |s: &Session, account: &str, cal: &str| s.shown_calendars().into_iter().find(|c| c.0 == account && c.1 == cal).map(|c| c.3);
     let (sample, zoe) = (colour(&s, "sample", mailcraft_model::pim::LOCAL).unwrap(), colour(&s, &a, mailcraft_model::pim::LOCAL).unwrap());
     assert_ne!(sample, zoe, "two accounts' calendars, two colours");

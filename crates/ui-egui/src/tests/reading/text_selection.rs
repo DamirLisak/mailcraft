@@ -4,6 +4,8 @@
 
 use super::*;
 
+mod scroll_keys;
+
 /// Formatted mail of every kind of block: paragraphs, bold words, a quote, a table's cells side
 /// by side, a right-to-left line and a link.
 fn mixed() -> Vec<u8> {
@@ -395,7 +397,7 @@ fn a_finger_dragged_over_the_text_scrolls_it() {
     assert!(got.as_deref().is_none_or(str::is_empty), "nothing selected: {got:?}");
 }
 
-/// Another message shown, then this one again by the keyboard (Down, Up in the list): its text
+/// Another message shown, then this one again by the keyboard (J, K in the list): its text
 /// shows unselected and Ctrl+A is the list's (the old selection came back, keys and all).
 #[test]
 fn a_message_shown_again_starts_unselected() {
@@ -406,12 +408,12 @@ fn a_message_shown_again_starts_unselected() {
     click_at(&ctx, &mut a, area.left_top() + egui::vec2(4.0, 8.0), egui::PointerButton::Primary, Modifiers::NONE);
     frame(&ctx, &mut a, vec![key(Key::A, Modifiers::COMMAND)]);
     assert!(a.ui.text_selection.all());
-    frame(&ctx, &mut a, vec![key(Key::ArrowDown, Modifiers::NONE)]);
+    frame(&ctx, &mut a, vec![key(Key::J, Modifiers::NONE)]);
     for _ in 0..5 {
         frame(&ctx, &mut a, vec![]);
     }
     assert_ne!(a.session.reading.as_ref().map(|r| r.key.clone()), Some(first.clone()), "the next message is shown");
-    frame(&ctx, &mut a, vec![key(Key::ArrowUp, Modifiers::NONE)]);
+    frame(&ctx, &mut a, vec![key(Key::K, Modifiers::NONE)]);
     a.session.apply(MailEvent::Body { key: first.clone(), raw: mixed() });
     for _ in 0..10 {
         frame(&ctx, &mut a, vec![]);
@@ -534,4 +536,35 @@ fn a_right_click_in_the_text_copies_what_is_selected() {
     let names: Vec<_> = menu(&ctx, &mut a).iter().filter_map(|n| n.name().map(str::to_string)).collect();
     assert!(names.iter().any(|n| n == "Copy the whole message"), "{names:?}");
     assert!(!names.iter().any(|n| n == "Select all"), "one menu: {names:?}");
+}
+
+/// What's selected is told as it's made, for a middle click to paste on Linux (the PRIMARY
+/// selection): once when the button is let go or the keys change it, not while it's dragged, nor
+/// again in the frames after.
+#[test]
+fn a_selection_made_is_told_once() {
+    let (mut a, _) = app("select-told");
+    let ctx = egui::Context::default();
+    let area = open(&mut a, &ctx, lines(40));
+    let told = |a: &mut MailApp, events: Vec<Event>| -> Vec<String> {
+        let input =
+            RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))), events, ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| a.ui(ui));
+        out.textures_delta.clear();
+        let settled = |c| if let egui::OutputCommand::TextSelectionSettled(t) = c { Some(t) } else { None };
+        out.platform_output.commands.into_iter().filter_map(settled).collect()
+    };
+    let button = |pos, pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    let from = area.left_top() + egui::vec2(0.5, 8.0);
+    let to = from + egui::vec2(60.0, 0.0);
+    let mut dragging = told(&mut a, vec![Event::PointerMoved(from)]);
+    dragging.extend(told(&mut a, vec![button(from, true)]));
+    dragging.extend(told(&mut a, vec![Event::PointerMoved(to)]));
+    dragging.extend(told(&mut a, vec![]));
+    assert_eq!(dragging, Vec::<String>::new(), "nothing while it's dragged");
+    let made = told(&mut a, vec![button(to, false)]);
+    assert!(matches!(&made[..], [t] if t.starts_with("Line 0")), "{made:?}");
+    assert_eq!(told(&mut a, vec![]), Vec::<String>::new(), "told once");
+    let all = told(&mut a, vec![key(Key::A, Modifiers::COMMAND)]);
+    assert!(matches!(&all[..], [t] if t.starts_with("Line 000") && t.ends_with("Line 039 of the message.")), "{all:?}");
 }

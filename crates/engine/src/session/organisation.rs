@@ -14,14 +14,13 @@ mod accounts;
 mod signature;
 
 pub use accounts::{ENCRYPTION_REQUIRED, NO_EXCEPTIONS};
-pub use signature::DETAILS;
 
 /// Said of a setting the organisation locked.
 pub const BY_ORGANISATION: &str = "Set by your organisation";
 
 /// The settings an organisation may set: every one MailCraft has but the person's own state
 /// (what's open, folded, ordered or searched lately, and what names their accounts' folders).
-pub const ORG_SETTINGS: [&str; 106] = [
+pub const ORG_SETTINGS: [&str; 115] = [
     "updates",
     "readingPane",
     "conversations",
@@ -34,6 +33,7 @@ pub const ORG_SETTINGS: [&str; 106] = [
     "calendarsSideBySide",
     "scheduleWorkHours",
     "calendarMonths",
+    "monthsFit",
     "calendarWeekNumbers",
     "firstDay",
     "workTime",
@@ -42,6 +42,7 @@ pub const ORG_SETTINGS: [&str; 106] = [
     "addressBook",
     "keepMessages",
     "keepOffline",
+    "keepOfflineMb",
     "readAfterSecs",
     "showPreview",
     "compact",
@@ -72,6 +73,11 @@ pub const ORG_SETTINGS: [&str; 106] = [
     "composeHtml",
     "signatureLine",
     "attachmentReminder",
+    "replyOneLine",
+    "replyQuoted",
+    "bccMyself",
+    "repliesInFolder",
+    "hideEmptyLocal",
     "textSize",
     "closeToTray",
     "startInTray",
@@ -83,6 +89,7 @@ pub const ORG_SETTINGS: [&str; 106] = [
     "blockedSenders",
     "safeSenders",
     "newMailWindow",
+    "replyClosesWindow",
     "replyWindow",
     "ctrlEnter",
     "undoSendSecs",
@@ -110,6 +117,7 @@ pub const ORG_SETTINGS: [&str; 106] = [
     "quickSteps",
     "animations",
     "remindersOnTop",
+    "askCalendarFile",
     "compactOnClose",
     "autoArchive",
     "searchFolders",
@@ -166,6 +174,7 @@ impl Session {
     fn refresh_effective(&mut self) {
         if self.organisation.is_empty() {
             self.org = crate::policy::Effective::default();
+            self.refresh_given_ldap();
             return;
         }
         let mut domains: Vec<String> = self.accounts.iter().map(|a| domain_of(&a.config.email)).filter(|d| !d.is_empty()).collect();
@@ -207,6 +216,7 @@ impl Session {
         e.notes = notes;
         e.held = held;
         self.org = e;
+        self.refresh_given_ldap();
         self.apply_org_defaults();
         self.hold_org_locks();
         self.apply_org_signatures();
@@ -252,25 +262,26 @@ impl Session {
     /// The locked settings put back as the organisation locked them, where anything changed
     /// them: after every command, and once the profile is set. Whether any was.
     /// Whether command `id` may run as the organisation locked things: `Ok(None)`, as any other;
-    /// `Ok(Some(jobs queued so far))` when it sets settings that are all locked themselves, so it
+    /// `Ok(Some(the jobs queued so far))` when it sets settings that are all locked themselves, so it
     /// runs to read them, and a change is refused after ([`Session::org_refuses_change`]); an
     /// error when a lock governs something else it changes (trusting a sender, with web pictures
     /// locked off).
-    pub(crate) fn org_locked_run(&self, id: &str) -> Result<Option<usize>, CmdError> {
+    pub(crate) fn org_locked_run(&self, id: &str) -> Result<Option<Vec<Job>>, CmdError> {
         let Some(why) = self.command_locked(id) else { return Ok(None) };
         let setting = self.registry().get(id).map_or("", |c| c.setting);
-        if setting.split(',').all(|k| self.setting_locked(k.trim())) { Ok(Some(self.jobs.len())) } else { Err(CmdError::Disabled(why.to_string())) }
+        if setting.split(',').all(|k| self.setting_locked(k.trim())) { Ok(Some(self.jobs.clone())) } else { Err(CmdError::Disabled(why.to_string())) }
     }
 
-    /// After a command that sets a locked setting has run (`jobs`: how many jobs were queued
-    /// before it, `None` for any other command): a read of it stands; a change is put back, what
-    /// the command queued is dropped, and it's refused, said.
-    pub(crate) fn org_refuses_change(&mut self, jobs: Option<usize>) -> Option<CmdError> {
+    /// After a command that sets a locked setting has run (`jobs`: the jobs queued before it,
+    /// `None` for any other command): a read of it stands; a change is put back, the queue as it
+    /// was, and it's refused, said. The queue whole, not cut to its length: how much mail is kept
+    /// goes ahead of what's queued, and cut, a sync asked before it was lost (found in review).
+    pub(crate) fn org_refuses_change(&mut self, jobs: Option<Vec<Job>>) -> Option<CmdError> {
         let before = jobs?;
         if !self.hold_org_locks() {
             return None;
         }
-        self.jobs.truncate(before);
+        self.jobs = before;
         Some(CmdError::Disabled(BY_ORGANISATION.to_string()))
     }
 
@@ -302,7 +313,8 @@ impl Session {
             }
         }
         let Ok(p) = serde_json::from_value::<Prefs>(v) else { return };
-        let keep = (p.keep_messages, p.keep_offline) != (self.prefs.keep_messages, self.prefs.keep_offline);
+        let keep =
+            (p.keep_messages, p.keep_offline, p.keep_offline_mb) != (self.prefs.keep_messages, self.prefs.keep_offline, self.prefs.keep_offline_mb);
         let offline = (p.work_offline != self.prefs.work_offline).then_some(p.work_offline);
         self.prefs = p;
         if keep {

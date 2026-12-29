@@ -98,7 +98,7 @@ impl Session {
 
     /// The web pictures the HTML code of the signature of the message being written names
     /// (none for a message with no such signature).
-    fn signature_web_pictures(&self) -> Option<Vec<String>> {
+    pub fn signature_web_pictures(&self) -> Option<Vec<String>> {
         let c = self.compose.as_ref()?;
         c.signature_card()?;
         let (html, _) = c.signature_card_parts();
@@ -119,8 +119,9 @@ impl Session {
         let r = self.reading.clone().ok_or_else(|| CmdError::Disabled("open a message first".into()))?;
         self.pictures_for.insert(r.key.clone());
         let sender = r.parsed.as_ref().map(|p| p.from.email.trim().to_ascii_lowercase()).unwrap_or_default();
-        // A message file's sender is never trusted on the file's word.
-        let always = always && r.key.account != OPENED_FILE && !self.pictures_locked_off();
+        // A message file's sender is never trusted on the file's word, nor is a feed's item: it's
+        // "from" the site its own link names, which another feed's may name too.
+        let always = always && r.key.account != OPENED_FILE && !self.is_feed_item(&r.key) && !self.pictures_locked_off();
         if always && !sender.is_empty() && self.prefs.trusted_senders.len() < 10_000 {
             self.prefs.trusted_senders.insert(sender.clone());
         }

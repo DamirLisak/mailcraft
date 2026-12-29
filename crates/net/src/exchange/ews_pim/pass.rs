@@ -2,6 +2,7 @@
 //! calendar and address book read. Between two steps the account's mail can be looked at (issue
 //! #145: a pass took two to four minutes with two shared calendars, and new mail waited for it).
 
+use super::known::Known;
 use super::reading::SharedCalendar;
 use super::*;
 use crate::ews::PimFolder;
@@ -36,6 +37,10 @@ pub struct Pass {
     again: Vec<PimFolder>,
     /// Whether what was sent has been told ([`Pass::sent`]).
     told: bool,
+    /// The calendars as last read ([`Pass::knowing`]), and as this pass read them.
+    known: Known,
+    /// What's left of the bytes of contacts' pictures this pass reads, in every folder.
+    pictures: super::photo::Budget,
 }
 
 impl Pass {
@@ -52,6 +57,8 @@ impl Pass {
             read: Vec::new(),
             again: Vec::new(),
             told: false,
+            known: Known::default(),
+            pictures: super::photo::budget(),
         }
     }
 
@@ -62,6 +69,19 @@ impl Pass {
     /// started another.
     pub fn of(now: i64, folders: &[PimFolder]) -> Pass {
         Pass { only: Some(folders.to_vec()), ..Pass::new(now) }
+    }
+
+    /// The pass with the calendars `known` from the last one's reads ([`Pass::known`]): only what
+    /// changed there since is read (issue #388).
+    pub fn knowing(mut self, known: Known) -> Pass {
+        self.known = known;
+        self.known.read = (0, 0);
+        self
+    }
+
+    /// What the next pass may know of the calendars, this one done.
+    pub fn known(self) -> Known {
+        self.known
     }
 
     /// Whether this pass reads `f`.
@@ -98,7 +118,7 @@ impl Pass {
         let out = &self.out;
         let refused = |uid: &str| out.refused.iter().any(|r| r == uid);
         let pushed_events: Vec<StoredEvent> = out.pushed_events.iter().filter(|e| !refused(&e.event.uid)).cloned().collect();
-        if pushed_events.is_empty() && out.pushed_cards.is_empty() && out.deleted.is_empty() {
+        if pushed_events.is_empty() && out.pushed_cards.is_empty() && out.deleted.is_empty() && out.left_behind.is_empty() {
             return None;
         }
         Some(DavSync {
@@ -108,26 +128,29 @@ impl Pass {
             pushed_events,
             pushed_cards: out.pushed_cards.clone(),
             deleted: out.deleted.clone(),
+            left_behind: out.left_behind.clone(),
             sent_only: true,
             ..Default::default()
         })
     }
 
     /// Read `f` again, in place of what this pass read of it before.
-    fn read_again(&mut self, c: &Client, f: PimFolder) -> Result<()> {
+    fn read_again(&mut self, c: &Client, pim: &Pim, f: PimFolder) -> Result<()> {
         let out = &mut self.out;
         match f {
             PimFolder::Calendar => {
                 out.events.retain(|e| e.calendar != CALENDAR);
                 out.synced_calendars.retain(|id| id != CALENDAR);
                 self.calendars.retain(|x| x.id != CALENDAR);
-                self.calendars.insert(0, read_calendar(c, out)?);
+                self.calendars.insert(0, read_calendar(c, pim, &mut self.known, out)?);
             }
             PimFolder::Contacts => {
-                out.cards.retain(|k| k.book != CONTACTS);
+                // The pictures it read are at hand, of contacts that are as they were then.
+                let (before, others) = std::mem::take(&mut out.cards).into_iter().partition::<Vec<StoredCard>, _>(|k| k.book == CONTACTS);
+                out.cards = others;
                 out.synced_books.retain(|id| id != CONTACTS);
                 self.books.retain(|b| b.id != CONTACTS);
-                self.books.insert(0, read_contacts(c, out)?);
+                self.books.insert(0, read_contacts(c, &[&before, &pim.cards], out, &self.pictures)?);
             }
             PimFolder::Tasks | PimFolder::Notes => {}
         }
@@ -149,7 +172,7 @@ impl Pass {
         // What changed meanwhile in a folder read already (issue #388).
         if !self.again.is_empty() {
             let f = self.again.remove(0);
-            self.read_again(c, f)?;
+            self.read_again(c, pim, f)?;
             return Ok(None);
         }
         let only = self.only.is_some();
@@ -167,7 +190,7 @@ impl Pass {
             }
             Step::Calendar => {
                 if calendar {
-                    self.calendars.push(read_calendar(c, out)?);
+                    self.calendars.push(read_calendar(c, pim, &mut self.known, out)?);
                     self.read.push(PimFolder::Calendar);
                 }
                 // Others' calendars change in their mailboxes, which a pass of the user's own
@@ -177,20 +200,20 @@ impl Pass {
             Step::Shared(mut left, n) if !left.is_empty() => {
                 let next = left.remove(0);
                 let alone = self.alone.iter().any(|e| e.eq_ignore_ascii_case(&next.0));
-                read_shared_calendar(c, next, n, alone, out, &mut self.calendars);
+                read_shared_calendar(c, next, n, alone, (pim, &mut self.known), out, &mut self.calendars);
                 Step::Shared(left, n.saturating_add(1))
             }
             Step::Shared(..) => {
                 // None left: on to the contacts, now.
                 if contacts {
-                    self.books.push(read_contacts(c, out)?);
+                    self.books.push(read_contacts(c, &[&pim.cards], out, &self.pictures)?);
                     self.read.push(PimFolder::Contacts);
                 }
                 Step::Contacts
             }
             Step::Contacts => {
                 if !only {
-                    read_public(c, out, &mut self.calendars, &mut self.books);
+                    read_public(c, pim, out, &mut self.calendars, &mut self.books, &self.pictures);
                 }
                 Step::Public
             }
@@ -241,7 +264,7 @@ pub fn read_people(c: &Client, pim: &Pim, people: &[String], now: i64) -> DavSyn
     let mut calendars = Vec::new();
     for email in people {
         let Some(n) = pim.shared.iter().position(|e| e == email) else { continue };
-        read_shared_calendar(c, (email.clone(), email.clone(), true), n, false, &mut out, &mut calendars);
+        read_shared_calendar(c, (email.clone(), email.clone(), true), n, false, (pim, &mut Known::default()), &mut out, &mut calendars);
     }
     out.calendars = Some(calendars);
     mailcraft_model::pim::separate_shared_uids(&mut out.events);

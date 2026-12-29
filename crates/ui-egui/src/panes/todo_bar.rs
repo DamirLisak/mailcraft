@@ -244,9 +244,9 @@ fn appointments(s: &Session, t: &Tokens, picked: Option<i64>, ui: &mut Ui, acts:
         let heard = [Some(when.clone()), length.clone(), soon.clone(), Some(it.summary.clone())].into_iter().flatten().collect::<Vec<_>>().join(", ");
         widgets::named(ui, &resp, &heard, true, None);
         if resp.clicked()
-            && let Some(d) = Dialog::open_item(s, &it.account, &it.uid, it.occurrence)
+            && let Some(d) = Dialog::open_shown(s, &it.account, &it.calendar, &it.uid, it.occurrence)
         {
-            acts.push(Action::Dialog(d));
+            acts.push(d);
         }
     }
 }
@@ -271,7 +271,7 @@ fn length_text(secs: i64) -> String {
 /// under when they're due.
 fn tasks(s: &Session, st: &mut UiState, ui: &mut Ui, acts: &mut Vec<Action>) {
     let t = st.tokens;
-    let can_add = !s.accounts.is_empty();
+    let can_add = s.has_mail_account();
     let typed = ui.add_enabled(
         can_add,
         crate::widgets::line_edit(&mut st.todo_new)

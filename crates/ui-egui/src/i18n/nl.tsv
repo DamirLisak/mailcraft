@@ -964,6 +964,7 @@ month	May	mei
 	Remove shared mailbox	Gedeeld postvak verwijderen
 	Opened by the server for your access to it	Door de server geopend omdat u er toegang toe hebt
 	Shared mailbox {address}, opened by {email}	Gedeeld postvak {address}, geopend via {email}
+	Online archive of {email}	Online archief van {email}
 	The outgoing server has its own user name and password	De server voor uitgaande e-mail heeft een eigen gebruikersnaam en wachtwoord
 	Sign in with	Aanmelden met
 	NTLM (Secure Password Authentication)	NTLM (beveiligde wachtwoordverificatie)
@@ -988,7 +989,7 @@ month	May	mei
 	Close anyway	Toch sluiten
 	Edit notes	Notities bewerken
 	Getting them from the server…	Ophalen van de server…
-	Messages download when you open them and are held in memory only: nothing is written to this computer. Changes made while offline, mail still waiting to be sent, and calendars, contacts and notes kept only in MailCraft are lost when it closes (you're asked first).	Berichten worden gedownload als je ze opent en alleen in het geheugen bewaard: er wordt niets op deze computer geschreven. Wijzigingen die je offline maakt, e-mail die nog verzonden moet worden en agenda's, contactpersonen en notities die alleen in MailCraft staan, gaan verloren als het sluit (je wordt eerst gevraagd).
+	Messages download when you open them and are held in memory only: nothing is written to this computer. Changes made while offline, mail still waiting to be sent, and calendars, contacts, notes and tasks kept only in MailCraft are lost when it closes (you're asked first).	Berichten worden gedownload als je ze opent en alleen in het geheugen bewaard: er wordt niets op deze computer geschreven. Wijzigingen die je offline maakt, e-mail die nog verzonden moet worden en agenda's, contactpersonen, notities en taken die alleen in MailCraft staan, gaan verloren als het sluit (je wordt eerst gevraagd).
 	Mail older than what's kept here is only on the server.	E-mail die ouder is dan wat hier wordt bewaard, staat alleen op de server.
 	Search the server	Zoeken op de server
 	Searching the server…	Zoeken op de server…
@@ -1101,6 +1102,7 @@ month	May	mei
 	Clear	Wissen
 	No results. Try fewer words.	Geen resultaten. Probeer minder woorden.
 	This update wasn't sent by the meeting's organizer, so it can't change your calendar.	Deze update is niet door de organisator van de vergadering verstuurd en kan je agenda daarom niet wijzigen.
+	You don't organize this meeting, so this message can't change your calendar.	Je organiseert deze vergadering niet, dus dit bericht kan je agenda niet wijzigen.
 	This answer wasn't sent by the guest it's from, so it can't be recorded.	Dit antwoord is niet verstuurd door de gast van wie het afkomstig zou zijn en kan daarom niet worden vastgelegd.
 	This invitation is out of date: your calendar has a newer version.	Deze uitnodiging is verouderd: je agenda heeft een nieuwere versie.
 	Left out because they couldn't be read: {n}	Weggelaten omdat ze niet gelezen konden worden: {n}
@@ -1774,6 +1776,11 @@ count	occurrences	keer
 	Downloading: {n} of {total} ({done} of {all})	Downloaden: {n} van {total} ({done} van {all})
 	Downloading: {n} of {total}	Downloaden: {n} van {total}
 	Updating {folder} ({n} of {total})	{folder} bijwerken ({n} van {total})
+	Updating {folder}: {listed} of {total} listed, {done} of {all} downloaded	{folder} bijwerken: {listed} van {total} opgehaald in de lijst, {done} van {all} gedownload
+	Updating {folder}: {listed} of {total} listed	{folder} bijwerken: {listed} van {total} opgehaald in de lijst
+	Updating {folder}: {done} of {all} downloaded	{folder} bijwerken: {done} van {all} gedownload
+	Waiting: {folders}	Wacht: {folders}
+	Waiting: {folders} and {n} more	Wacht: {folders} en nog {n}
 	Checking for new mail…	Nieuwe e-mail ophalen…
 	{account}: sending	{account}: verzenden
 	{account}: receiving	{account}: ontvangen
@@ -2034,13 +2041,9 @@ count	occurrences	keer
 	What AI agents did	Wat AI-agents deden
 	{n} more waiting	Nog {n} wachtend
 	Looked, changed nothing	Bekeken, niets gewijzigd
-	Ran	Uitgevoerd
 	You didn't allow it	Je hebt het niet toegestaan
 	Didn't run: {why}	Niet uitgevoerd: {why}
 	Let AI agents ask to run commands	AI-agents laten vragen om opdrachten uit te voeren
-	Sending, moving, answering an invitation… each asked about here first, unless you always allow it. Off, agents only read.	Versturen, verplaatsen, een uitnodiging beantwoorden… elke opdracht wordt je hier eerst gevraagd, tenzij je hem altijd toestaat. Uit: agents lezen alleen.
-	Always allow every command	Elke opdracht altijd toestaan
-	Still asked about first: sending to other people, accounts and security, the web, saving files, and deleting for good.	Wordt je nog steeds eerst gevraagd: versturen naar anderen, accounts en beveiliging, het web, bestanden opslaan en definitief verwijderen.
 	Accounts AI agents read	Accounts die AI-agents lezen
 	One turned off is left out of all they read, and they can't take pictures of the window	Een uitgezet account blijft buiten alles wat ze lezen, en ze kunnen geen afbeeldingen van het venster maken
 	… and {n} more characters	… en nog {n} tekens
@@ -2235,6 +2238,9 @@ count	occurrences	keer
 	{n} seconds after it's shown	{n} seconden nadat het wordt getoond
 	Messages kept from each folder	Berichten die per map worden bewaard
 	Messages downloaded in full to read offline	Berichten die volledig worden gedownload om offline te lezen
+	Size limit for messages downloaded ahead	Maximale grootte van vooraf gedownloade berichten
+	Larger messages are downloaded when opened.	Grotere berichten worden gedownload als je ze opent.
+	No limit	Geen limiet
 	Keep messages light in the dark theme	Berichten licht houden in het donkere thema
 	Top bar in the panes' colours	Bovenbalk in de kleuren van de deelvensters
 	Use a certificate on this computer	Een certificaat op deze computer gebruiken
@@ -2705,3 +2711,480 @@ count	occurrences	keer
 	Work time	Werktijd
 	Write to a mailto: link	Schrijven naar een mailto:-koppeling
 	Your details for your organisation's signature	Je gegevens voor de handtekening van je organisatie
+	It's kept on this computer if you save it, and in Drafts only encrypted.	Als je het opslaat, wordt het op deze computer bewaard, en in Concepten alleen versleuteld.
+	{n} messages are being written. They're kept in Drafts if you save them; those to be encrypted on this computer, and in Drafts only encrypted.	Er worden {n} berichten geschreven. Als je ze opslaat, worden ze in Concepten bewaard; die versleuteld moeten worden op deze computer, en in Concepten alleen versleuteld.
+	The message is kept in Drafts, encrypted, if you save it.	Het bericht blijft versleuteld in Concepten als je het opslaat.
+	The draft couldn't be encrypted, so it isn't saved on the server: it's kept on this computer, and the message stays open until its certificate or key can be used. A copy saved there before, or on its way, stays as it was.	Het concept kon niet worden versleuteld en wordt daarom niet op de server opgeslagen: het wordt op deze computer bewaard, en het bericht blijft open tot het certificaat of de sleutel ervan kan worden gebruikt. Een kopie die daar eerder is opgeslagen, of onderweg is, blijft zoals hij was.
+	This account has no certificate or OpenPGP key to encrypt the draft with, so it isn't saved on the server: it's kept on this computer. Set one up in File › Info › Security, or turn encryption off for this message. A copy saved there before, or on its way, stays as it was.	Dit account heeft geen certificaat of OpenPGP-sleutel om het concept mee te versleutelen en het wordt daarom niet op de server opgeslagen: het wordt op deze computer bewaard. Stel er een in via Bestand › Info › Beveiliging, of zet versleuteling uit voor dit bericht. Een kopie die daar eerder is opgeslagen, of onderweg is, blijft zoals hij was.
+	With no certificate or key to encrypt it with, it isn't saved in Drafts: it's kept on this computer if you save it.	Zonder certificaat of sleutel om het te versleutelen, wordt het niet in Concepten opgeslagen: als je het opslaat, wordt het op deze computer bewaard.
+	The draft couldn't be encrypted, so it isn't saved on the server, and this computer couldn't keep it either. The message stays open: don't close it until it's saved or sent, or encryption is turned off for it.	Het concept kon niet worden versleuteld en wordt daarom niet op de server opgeslagen, en deze computer kon het ook niet bewaren. Het bericht blijft open: sluit het pas als het is opgeslagen of verzonden, of als versleuteling ervoor is uitgezet.
+	Drafts an earlier version kept unencrypted, still held on this computer and not saved on the server: {n}. MailCraft opens as many as there's room for each time it starts, once those already open are saved, sent or thrown away. One that can't be read stays held.	Concepten die een eerdere versie onversleuteld heeft bewaard, nog vastgehouden op deze computer en niet op de server opgeslagen: {n}. MailCraft opent er bij elke start zoveel als er plaats is, zodra de al geopende zijn opgeslagen, verzonden of weggegooid. Een concept dat niet kan worden gelezen, blijft vastgehouden.
+	This account's certificate or OpenPGP key is still being set up, so the draft isn't saved on the server yet: it's kept on this computer. Save it again once it's ready. A copy saved there before, or on its way, stays as it was.	Het certificaat of de OpenPGP-sleutel van dit account wordt nog ingesteld, dus het concept wordt nog niet op de server opgeslagen: het blijft op deze computer. Sla het opnieuw op zodra het klaar is. Een kopie die daar eerder is opgeslagen, of onderweg is, blijft zoals hij was.
+	From: {who}	Van: {who}
+	Bcc: {names}	Bcc: {names}
+	Subject: “{subject}”	Onderwerp: ‘{subject}’
+	Files: {names}	Bijlagen: {names}
+	{server}, not encrypted	{server}, niet versleuteld
+	Incoming server: {server}	Server voor inkomende e-mail: {server}
+	Outgoing server: {server}	Server voor uitgaande e-mail: {server}
+	Signs in as: {user}	Meldt zich aan als: {user}
+	Replies go to: {who}	Antwoorden gaan naar: {who}
+	Sent no sooner than {when}	Niet eerder verzonden dan {when}
+	The message changed after you were asked. This is what Send sends now:	Het bericht is gewijzigd nadat je het werd gevraagd. Dit verzendt Verzenden nu:
+	Forwards each message to: {who}	Stuurt elk bericht door naar: {who}
+	Trusts certificate {fingerprint}	Vertrouwt certificaat {fingerprint}
+	Outgoing server signs in as: {user}	Uitgaande server meldt zich aan als: {user}
+	Sign-in: {method}	Aanmelden: {method}
+	Outgoing server's sign-in: {method}	Aanmelden bij uitgaande server: {method}
+	Account's address: {email}	Adres van het account: {email}
+	What it acts on changed after you were asked. This is what it does now:	Waar het op werkt is veranderd nadat je het gevraagd werd. Dit doet het nu:
+	Encrypted and signed	Versleuteld en ondertekend
+	Encrypted, not signed	Versleuteld, niet ondertekend
+	Not encrypted, signed	Niet versleuteld, ondertekend
+	Not encrypted or signed	Niet versleuteld of ondertekend
+	every account	alle accounts
+	Rule “{name}”, for {whose}: {what}	Regel ‘{name}’, voor {whose}: {what}
+	{rule} (turned off)	{rule} (uitgeschakeld)
+	In place of every rule here:	In plaats van alle regels hier:
+	Rules from {path}	Regels uit {path}
+	On the mail in the Inbox, and in Sent for rules for mail you send	Op de mail in Postvak IN, en in Verzonden items voor regels voor mail die je verstuurt
+	On the messages in the list	Op de berichten in de lijst
+	Rule “{name}”	Regel ‘{name}’
+	Turned on	Ingeschakeld
+	Turned off	Uitgeschakeld
+	Moved up	Omhoog verplaatst
+	Moved down	Omlaag verplaatst
+	Deleted	Verwijderd
+	Encryption no longer follows who can receive it	Versleuteling volgt niet langer wie het kan ontvangen
+	Changed: {rule}	Gewijzigd: {rule}
+	New: {rule}	Nieuw: {rule}
+	Removed: {rule}	Verwijderd: {rule}
+	Rules as they are: {n}	Ongewijzigde regels: {n}
+	Invitation: “{name}”, {when}, from {organizer}	Uitnodiging: ‘{name}’, {when}, van {organizer}
+	Attachment: {name}	Bijlage: {name}
+	Every attachment	Alle bijlagen
+	File: {path}	Bestand: {path}
+	Folder on this computer: {dir}	Map op deze computer: {dir}
+	Folder: {folder}	Map: {folder}
+	For good, not to Deleted Items	Definitief, niet naar Verwijderde items
+	Was: {rule}	Was: {rule}
+	Outlook's own copy of these rules is removed, with its rules that are turned off or run only on its computer	Outlooks eigen kopie van deze regels wordt verwijderd, met de regels die uit staan of alleen op die computer lopen
+	The order of the rules changes	De volgorde van de regels verandert
+	OpenPGP key for {addresses}	OpenPGP-sleutel voor {addresses}
+	And {count} more	En nog {count}
+	Whole conversations, every message in each	Hele gesprekken, elk bericht in elk
+	Actions: {actions}	Acties: {actions}
+	Name: {name}	Naam: {name}
+	Calendar server: {url}	Agendaserver: {url}
+	Contacts server: {url}	Contactenserver: {url}
+	The account's mail password goes to them	Het e-mailwachtwoord van het account gaat naar hen
+	Address: {address}	Adres: {address}
+	Signature: {name}	Handtekening: {name}
+	Text: {text}	Tekst: {text}
+	HTML: {code}	HTML: {code}
+	{name}: {value}	{name}: {value}
+	Mail is deleted from the POP server once it's downloaded	E-mail wordt na het downloaden van de POP-server verwijderd
+	Mail is deleted from the POP server {days} days after it's downloaded	E-mail wordt {days} dagen na het downloaden van de POP-server verwijderd
+	A copy of mail stays on the POP server	Een kopie van de e-mail blijft op de POP-server
+	Mail deleted here for good is deleted from the POP server	E-mail die hier definitief wordt verwijderd, wordt van de POP-server verwijderd
+	Root folder: {folder}	Hoofdmap: {folder}
+	Keeps none of its mail on this computer	Bewaart geen e-mail op deze computer
+	Keeps its mail on this computer	Bewaart de e-mail op deze computer
+	The password it has goes to {server}	Het opgeslagen wachtwoord gaat naar {server}
+	The outgoing server's password it has goes to {server}	Het opgeslagen wachtwoord van de uitgaande server gaat naar {server}
+	New mail is written from it	Nieuwe e-mail wordt vanaf dit adres geschreven
+	Automatic replies turned on	Automatische antwoorden worden ingeschakeld
+	Automatic replies turned off	Automatische antwoorden worden uitgeschakeld
+	Reply: {text}	Antwoord: {text}
+	Reply to people outside the organization: {text}	Antwoord aan personen buiten de organisatie: {text}
+	Everyone outside the organization gets one	Iedereen buiten de organisatie krijgt er een
+	Only your contacts outside the organization get one	Alleen uw contactpersonen buiten de organisatie krijgen er een
+	No one outside the organization gets one	Niemand buiten de organisatie krijgt er een
+	Action: {action}	Actie: {action}
+	{rule}; then stop processing more rules	{rule}; daarna geen andere regels meer verwerken
+	Added to each forward's subject: {words}	Toegevoegd aan het onderwerp van elke doorgestuurde e-mail: {words}
+	Makes {sender} a safe sender: web pictures in their mail load, and their mail stays out of Junk	Maakt {sender} een veilige afzender: webafbeeldingen in hun e-mail worden geladen en hun e-mail blijft buiten Ongewenste e-mail
+	Meeting room link: {link}	Link van de vergaderruimte: {link}
+	Default meeting room link: {link}	Link van de standaardvergaderruimte: {link}
+	Every new meeting with guests gets the default room's link: {link}	Elke nieuwe vergadering met gasten krijgt de link van de standaardruimte: {link}
+	Online meeting in the invitations: {link}	Onlinevergadering in de uitnodigingen: {link}
+	Online meeting in the invitations: {room}, {link}	Onlinevergadering in de uitnodigingen: {room}, {link}
+	New messages, replies and forwards from {account} ask for a read receipt	Nieuwe berichten, antwoorden en doorgestuurde berichten van {account} vragen om een leesbevestiging
+	Photos you attach are sent with where they were taken	Foto's die u bijvoegt worden verzonden met de plek waar ze zijn gemaakt
+	Links you open reach their tracking first	Links die u opent, gaan eerst langs hun tracking
+	Loads a picture from the web: {link}	Laadt een afbeelding van het web: {link}
+	Signature on new messages: {name}	Handtekening bij nieuwe berichten: {name}
+	Signature on replies and forwards: {name}	Handtekening bij antwoorden en doorgestuurde berichten: {name}
+	Saves {email} on the contact “{name}”: it's then treated as someone you write to	Slaat {email} op bij het contact ‘{name}’: het geldt dan als iemand naar wie u schrijft
+	Asks {domain} and the web for its mail server settings, sending {email}	Vraagt {domain} en het web om de instellingen van de mailserver en stuurt daarbij {email}
+	Replaces the template “{title}”	Vervangt de sjabloon ‘{title}’
+	Before: {text}	Voor: {text}
+	After: {text}	Na: {text}
+	Contact: “{name}”	Contact: ‘{name}’
+	Contact: “{name}”, {emails}	Contact: ‘{name}’, {emails}
+	Note: “{text}”	Notitie: ‘{text}’
+	Template: “{title}”	Sjabloon: ‘{title}’
+	Deleted for good: it can't be undone	Definitief verwijderd: dit kan niet ongedaan worden gemaakt
+	Tracking pictures, links that report clicks and hidden text are no longer pointed out	Trackingafbeeldingen, links die klikken melden en verborgen tekst worden niet meer aangegeven
+	Sender addresses are never shown in the message list, not even a stranger's	Adressen van afzenders worden nooit getoond in de berichtenlijst, ook niet die van onbekenden
+	Mail from outside the organisation is no longer tagged	E-mail van buiten de organisatie wordt niet meer gemarkeerd
+	Mail from {domains} is no longer tagged as from outside the organisation	E-mail van {domains} wordt niet meer gemarkeerd als van buiten de organisatie
+	Messages you're writing are no longer saved in Drafts as you write	Berichten die je schrijft worden tijdens het schrijven niet meer in Concepten opgeslagen
+	Thrown away with what you wrote in it: it can't be undone	Weggegooid met wat je erin schreef: dit kan niet ongedaan worden gemaakt
+	Replaces what you wrote: {text}	Vervangt wat je schreef: {text}
+	With: {text}	Door: {text}
+	Nothing goes in its place	Er komt niets voor in de plaats
+	File taken out: {name}	Verwijderd bestand: {name}
+	Not sent: it comes back to be written	Niet verzonden: het komt terug om verder te schrijven
+	Links to {host} in invitations are shown as ways to join the meeting	Links naar {host} in uitnodigingen worden getoond als manier om deel te nemen aan de vergadering
+	Notes, tasks, events and contacts kept only in MailCraft, held in memory as their accounts are online only: {n}. They're lost if MailCraft closes now: turn off Online only in the account's settings to keep them.	Notities, taken, afspraken en contactpersonen die alleen in MailCraft staan en in het geheugen worden gehouden omdat hun accounts alleen online zijn: {n}. Ze gaan verloren als MailCraft nu sluit: zet Alleen online uit in de instellingen van het account om ze te bewaren.
+	The whole series, every occurrence	De hele reeks, elke keer
+	Quick Step: “{name}”	Snelle stap: ‘{name}’
+	Search Folder: “{name}”	Zoekmap: ‘{name}’
+	Category: “{name}”	Categorie: ‘{name}’
+	Meeting host: {host}	Vergaderhost: {host}
+	Shared mailbox: {address}	Gedeelde postbus: {address}
+	Certificate trusted: {fingerprint}	Vertrouwd certificaat: {fingerprint}
+	Messages being written from it go from {address} instead	Berichten die ervandaan worden geschreven, gaan in plaats daarvan van {address}
+	Was: {text}	Was: {text}
+	Now: {text}	Nu: {text}
+	Sent at once	Meteen verzonden
+	A read receipt is asked for	Er wordt om een leesbevestiging gevraagd
+	No read receipt is asked for	Er wordt niet om een leesbevestiging gevraagd
+	Mail is deleted for good with nothing asked first	E-mail wordt definitief verwijderd zonder eerst te vragen
+	Microsoft's sign-in is asked for permission to read and send other people's mail	Bij de Microsoft-aanmelding wordt toestemming gevraagd om andermans e-mail te lezen en te verzenden
+	Goes into your message: {text}	Komt in uw bericht: {text}
+	Messages attached: {names}	Bijgevoegde berichten: {names}
+	Blocks {sender}: mail from it goes to Junk in every account	Blokkeert {sender}: e-mail daarvan gaat in elk account naar Ongewenste e-mail
+	Events moved to the server's calendar “{name}”: {n}	Afspraken die naar de agenda “{name}” op de server gaan: {n}
+	The server may mail its guests an invitation: {who}	De server kan de gasten een uitnodiging sturen: {who}
+	Everything in this account now is deleted: its mail, contacts, calendar, notes and tasks, with what was changed since they came in	Alles wat nu in dit account staat wordt verwijderd: e-mail, contactpersonen, agenda, notities en taken, met wat er sinds de import is gewijzigd
+	Read again from: {path}	Opnieuw gelezen uit: {path}
+	Link: {link}	Koppeling: {link}
+	Calendar group: “{name}”, {who}	Agendagroep: “{name}”, {who}
+	Run safe commands without asking	Veilige opdrachten zonder vragen uitvoeren
+	Each command is asked about here first, but the safe ones you let run without asking. Off, agents only read.	Elke opdracht wordt hier eerst gevraagd, behalve de veilige die u zonder vragen laat uitvoeren. Uit: agents lezen alleen.
+	Reading, searching, moving around, how the window looks, and writing in messages they began. Everything else is always asked about first.	Lezen, zoeken, navigeren, hoe het venster eruitziet en schrijven in berichten die zij begonnen. Al het andere wordt altijd eerst gevraagd.
+	Closed, and kept in Drafts	Gesloten en bewaard in Concepten
+	On or off, the other way from how it is now	Aan of uit, omgekeerd van hoe het nu is
+	Reminder: {name}	Herinnering: {name}
+	Messages moved back to where they were: {count}	Berichten teruggezet waar ze waren: {count}
+	Flags, categories and read marks put back as they were	Markeringen, categorieën en leesstatus weer zoals ze waren
+	Folder put back: {folder}	Map teruggezet: {folder}
+	Put back in Favorites: {name}	Teruggezet in Favorieten: {name}
+	The message changed after you were asked. Look it over, then try again.	Het bericht is gewijzigd nadat de vraag werd gesteld. Kijk het na en probeer het opnieuw.
+	An AI agent wrote it, and you haven't changed it.	Een AI-agent heeft het geschreven en u hebt er niets aan gewijzigd.
+	Asks the directory of {emails} for the names typed	Vraagt de adreslijst van {emails} naar de getypte namen
+	Its guests are told by mail: {who}	De gasten krijgen bericht per e-mail: {who}
+	The organizer is told by mail: {who}	De organisator krijgt bericht per e-mail: {who}
+	The messages you chose aren't in the list any more.	De gekozen berichten staan niet meer in de lijst.
+	This rule changed after you opened it: open it again	Deze regel is gewijzigd nadat u hem opende: open hem opnieuw
+	This occurrence: “{name}”, {when}	Deze keer: ‘{name}’, {when}
+	It was to wait until {when}	Zou wachten tot {when}
+	Not encrypted any more: there's no certificate or OpenPGP key for {names}	Niet meer versleuteld: geen certificaat of OpenPGP-sleutel voor {names}
+	Not encrypted any more	Niet meer versleuteld
+	An AI agent has seen an encrypted message, and this one isn't encrypted	Een AI-agent heeft een versleuteld bericht gezien en dit bericht is niet versleuteld
+	This message is about more than one meeting, so it can't be answered or change your calendar.	Dit bericht gaat over meer dan één vergadering, dus het kan niet worden beantwoord en je agenda niet wijzigen.
+	its key came with mail and isn't confirmed	de sleutel kwam met mail mee en is niet bevestigd
+	Its key's fingerprint is {fingerprint}: confirm it once you've compared it with the one its owner gives you.	De vingerafdruk van de sleutel is {fingerprint}: bevestig hem als je hem hebt vergeleken met die van de eigenaar.
+	Confirm key	Sleutel bevestigen
+	Their mail brought another key than the one you confirmed, {fingerprint}: it's used only once you confirm it.	Hun mail bracht een andere sleutel dan die je hebt bevestigd, {fingerprint}: die wordt pas gebruikt als je hem bevestigt.
+	Confirm this as {address}'s key	Bevestigen als sleutel van {address}
+	Their mail brought another key than the one you imported, {fingerprint}: it's used only once you confirm it.	Hun mail bracht een andere sleutel dan die je hebt geïmporteerd, {fingerprint}: die wordt pas gebruikt als je hem bevestigt.
+	Checking OpenPGP keys	OpenPGP-sleutels controleren
+	Importing your OpenPGP key	Je OpenPGP-sleutel importeren
+	Saved. Make or change another, or close.	Opgeslagen. Maak of wijzig er nog een, of sluit.
+	Every message	Elk bericht
+	Every message: {action}	Elk bericht: {action}
+	Every message you send: {action}	Elk bericht dat u verstuurt: {action}
+	copy to {folder}	kopiëren naar {folder}
+	Add to calendar	Aan agenda toevoegen
+	In this calendar already, changed to what the file says: {n}	Al in deze agenda, gewijzigd naar wat het bestand zegt: {n}
+	In another calendar of this account, moved to this one: {n}	In een andere agenda van dit account, hierheen verplaatst: {n}
+	Also in {calendar}, where they stay: {n}	Ook in {calendar}, en blijft daar: {n}
+	Tasks in it, added to the account's: {n}	Taken erin, toegevoegd aan die van het account: {n}
+	Changed where they were, as they couldn't be moved: {n}	Gewijzigd waar ze stonden, want niet te verplaatsen: {n}
+	Choose calendars	Agenda's kiezen
+	Choose calendars…	Agenda's kiezen…
+	Calendars shown	Getoonde agenda's
+	The calendars ticked are listed in Calendar. The others stay as they are on the server, and aren't shown.	De aangevinkte agenda's staan in Agenda. De andere blijven op de server zoals ze zijn en worden niet getoond.
+	Left as they are, as the calendar has a later version: {n}	Ongewijzigd, want de agenda heeft een latere versie: {n}
+	Ask where an opened calendar file goes	Vragen waar een geopend agendabestand heen gaat
+	Off, its events go to the default calendar of the account you're in.	Uit: de afspraken gaan naar de standaardagenda van het account waarin u bent.
+	As many months as fit	Zoveel maanden als passen
+	The meeting changed before your answer could be given: answer its latest invitation	De vergadering is gewijzigd voordat je antwoord kon worden gegeven: beantwoord de nieuwste uitnodiging
+	Rename account…	Account hernoemen…
+	Rename account	Account hernoemen
+	The folder pane shows {email} by this name. Left empty, it shows the address.	Het mappenvenster toont {email} met deze naam. Leeg gelaten toont het het adres.
+	Account name	Accountnaam
+	Rename…	Naam wijzigen…
+	The folder pane shows its address.	Het mappenvenster toont het adres.
+	The folder pane shows it as {name}.	Het mappenvenster toont het als {name}.
+	Help from your mail service	Hulp van je e-maildienst
+	Your settings were damaged and have been reset. The damaged file is kept as {file}	Je instellingen waren beschadigd en zijn teruggezet. Het beschadigde bestand is bewaard als {file}
+	Your settings couldn't be read, so the defaults are used and changes to them won't be saved: {error}	Je instellingen konden niet worden gelezen, dus gelden de standaardinstellingen en worden wijzigingen niet opgeslagen: {error}
+	Changes to your settings can't be saved: {error}	Wijzigingen in je instellingen kunnen niet worden opgeslagen: {error}
+	MailCraft's Flatpak can't open {file} where it is. Use Attach file in a message instead.	De Flatpak van MailCraft kan {file} niet openen op deze plek. Gebruik in plaats daarvan Bestand bijvoegen in een bericht.
+	{file} is larger than {n} MB, the most that can be opened here	{file} is groter dan {n} MB, het grootste dat hier kan worden geopend
+	Close a message's window when replying or forwarding from it	Het venster van een bericht sluiten bij beantwoorden of doorsturen vanuit dat venster
+	In the folder pane	In het mappenvenster
+	Show the number of unread messages	Het aantal ongelezen berichten tonen
+	Show the number of all messages	Het aantal van alle berichten tonen
+	What the folder pane counts	Wat het mappenvenster telt
+	Looking through the Inbox…	Postvak IN wordt doorzocht…
+	Your browser opens to sign in as {email}.	Uw browser wordt geopend om u aan te melden als {email}.
+	Copy to new event	Kopiëren naar nieuwe afspraak
+	Add a directory	Een adreslijst toevoegen
+	Add directory…	Adreslijst toevoegen…
+	An LDAP directory, asked as you search	Een LDAP-adreslijst, geraadpleegd terwijl je zoekt
+	Asks the directory {name} at {server} for the names typed	Vraagt de adreslijst {name} op {server} naar de getypte namen
+	Change a directory	Een adreslijst wijzigen
+	Check a directory	Een adreslijst controleren
+	Directories	Adreslijsten
+	Directory server: {server}	Adreslijstserver: {server}
+	Directory settings	Instellingen van de adreslijst
+	Directory: {name}	Adreslijst: {name}
+	LDAP directories, such as your organisation's, where people are looked up as you address mail	LDAP-adreslijsten, zoals die van je organisatie, waarin mensen worden opgezocht als je e-mail adresseert
+	People in it are found as you address mail, beside your contacts. MailCraft only reads it.	Mensen erin worden gevonden als je e-mail adresseert, naast je contactpersonen. MailCraft leest de lijst alleen.
+	Remove a directory	Een adreslijst verwijderen
+	Remove directory?	Adreslijst verwijderen?
+	People in “{name}” are no longer found from MailCraft. Nothing changes in the directory itself.	MailCraft vindt mensen in “{name}” niet meer. In de adreslijst zelf verandert niets.
+	Search base (optional)	Zoekbasis (optioneel)
+	Search base: {base}	Zoekbasis: {base}
+	Left empty: where the server says people are	Leeg gelaten: waar de mensen volgens de server staan
+	Directory server (LDAP)	Adreslijstserver (LDAP)
+	Without encryption, others on the network can see whom you look up and change what the directory answers.	Zonder versleuteling kunnen anderen op het netwerk zien wie je opzoekt en de antwoorden van de adreslijst veranderen.
+	The directory answered, and people were found in it.	De adreslijst antwoordde en er zijn mensen in gevonden.
+	The directory answered, but no one with an email address was found in it.	De adreslijst antwoordde, maar er is niemand met een e-mailadres in gevonden.
+	Searching the directory…	Zoeken in de adreslijst…
+	Type a name to search the directory.	Typ een naam om in de adreslijst te zoeken.
+	Test	Testen
+	Shows the agent your directories: their servers, and whom each is signed in to as	Laat de agent je adreslijsten zien: hun servers en met welke gebruiker je je bij elk aanmeldt
+	Removes the directory, and forgets its password	Verwijdert de adreslijst en vergeet het wachtwoord
+	not encrypted	niet versleuteld
+	not searched: your organisation requires encryption	niet doorzocht: je organisatie vereist versleuteling
+	The directory doesn't say where its people are: fill in the search base	De adreslijst vermeldt niet waar de mensen staan: vul de zoekbasis in
+	give the server's name alone, such as ldap.example.org	Geef alleen de naam van de server, zoals ldap.example.org
+	type the directory's password	typ het wachtwoord van de adreslijst
+	Type the user name the directory asks for	Typ de gebruikersnaam waar de adreslijst om vraagt
+	Give a port from 1 to 65535	Geef een poort van 1 tot 65535
+	your organisation requires encrypted connections: choose SSL/TLS or STARTTLS	je organisatie vereist versleutelde verbindingen: kies SSL/TLS of STARTTLS
+	there are ten directories already, the most there can be: remove one first	er zijn al tien adreslijsten, het maximum: verwijder er eerst een
+	its password isn't kept on this computer: type it again in File › Options › Mail	het wachtwoord is niet op deze computer opgeslagen: typ het opnieuw in Bestand › Opties › Mail
+	A new password goes to {server}	Een nieuw wachtwoord gaat naar {server}
+	the user name is too long for its password to be kept	de gebruikersnaam is te lang om het wachtwoord op te slaan
+	Remove directory…	Adreslijst verwijderen…
+	Port	Poort
+	Add feed	Feed toevoegen
+	News feeds	Nieuwsfeeds
+	Open web page	Webpagina openen
+	Refresh feeds	Feeds vernieuwen
+	Remove feed	Feed verwijderen
+	Rename feed	Feed hernoemen
+	Add feed…	Feed toevoegen…
+	Remove all feeds…	Alle feeds verwijderen…
+	Remove all feeds?	Alle feeds verwijderen?
+	Remove feed…	Feed verwijderen…
+	Remove feed?	Feed verwijderen?
+	Rename feed…	Feed hernoemen…
+	Open website	Website openen
+	Copy feed address	Adres van feed kopiëren
+	The last refresh failed: {error}	De laatste vernieuwing is mislukt: {error}
+	Reading the feed…	De feed wordt gelezen…
+	New items come into a folder of their own, kept on this computer. The feed is read again every hour, or less often if it asks for that.	Nieuwe items komen in een eigen map op deze computer. De feed wordt elk uur opnieuw gelezen, of minder vaak als de feed daarom vraagt.
+	“{name}” and its items will be removed from MailCraft. This can't be undone.	“{name}” en de items ervan worden uit MailCraft verwijderd. Dit kan niet ongedaan worden gemaakt.
+	Every feed and its items will be removed from MailCraft. This can't be undone.	Alle feeds en hun items worden uit MailCraft verwijderd. Dit kan niet ongedaan worden gemaakt.
+	News feed…	Nieuwsfeed…
+	News feed	Nieuwsfeed
+	You follow no feed.	U volgt geen feeds.
+	Feeds you follow: {n}	Feeds die u volgt: {n}
+	you follow that feed already	u volgt deze feed al
+	the feed is damaged: it can't be read	de feed is beschadigd en kan niet worden gelezen
+	the feed is damaged: only the items before that were read	de feed is beschadigd: alleen de items daarvoor zijn gelezen
+	there's no feed at that address	er is geen feed op dit adres
+	the feed's server is busy: MailCraft tries again later	de server van de feed is bezet: MailCraft probeert het later opnieuw
+	RSS feeds	RSS-feeds
+	Follow the RSS and Atom feeds of websites: each new article comes into a folder beside your mail, under RSS feeds.	Volg de RSS- en Atom-feeds van websites: elk nieuw artikel komt in een map naast uw e-mail, onder RSS-feeds.
+	Feed name	Naam van feed
+	Search filter (optional)	Zoekfilter (optioneel)
+	Only the people it fits are found	Alleen de mensen die eraan voldoen worden gevonden
+	Sign-in	Aanmelding
+	Signed in with Kerberos, or NTLM where there's none: your password itself is never sent.	Aanmelden gaat met Kerberos, of met NTLM als dat er niet is: je wachtwoord zelf wordt nooit verstuurd.
+	User name and password	Gebruikersnaam en wachtwoord
+	Windows account	Windows-account
+	Enter the password for {file}.	Typ het wachtwoord van {file}.
+	File password	Wachtwoord van het bestand
+	Other servers	Andere servers
+	The directory is kept on these too. MailCraft asks only those you tick, and signs in to them as it does here.	De adreslijst staat ook op deze servers. MailCraft vraagt alleen de servers die je aanvinkt, en meldt zich daar aan zoals hier.
+	part of it is on other servers, not searched	een deel staat op andere servers, die niet worden doorzocht
+	not searched until you sign in	niet doorzocht tot je je aanmeldt
+	searched	wordt doorzocht
+	Sign out	Afmelden
+	Sign in…	Aanmelden…
+	The directory has more people for this.	De adreslijst heeft hiervoor meer mensen.
+	The directory has more people than can be shown: type more of the name.	De adreslijst heeft meer mensen dan kunnen worden getoond: typ meer van de naam.
+	Search filter: {filter}	Zoekfilter: {filter}
+	Other servers it asks and signs in to: {servers}	Andere servers die worden gevraagd en waar wordt aangemeld: {servers}
+	Reads the certificate and its key in {file}, to sign in to a directory with	Leest het certificaat en de sleutel in {file}, om je bij een adreslijst aan te melden
+	Certificate: {name}	Certificaat: {name}
+	No certificate for signing in was found on this computer.	Er is op deze computer geen certificaat gevonden om mee aan te melden.
+	Install the one your organisation or certificate authority gave you, or choose its file.	Installeer het certificaat dat je van je organisatie of certificeringsinstantie kreeg, of kies het bestand ervan.
+	Choose a certificate to sign in with	Een certificaat kiezen om mee aan te melden
+	choose the certificate the directory is signed in to with	kies het certificaat waarmee je je bij de adreslijst aanmeldt
+	a certificate signs in only over an encrypted connection: choose SSL/TLS or STARTTLS	aanmelden met een certificaat kan alleen via een versleutelde verbinding: kies SSL/TLS of STARTTLS
+	type the user name of your Windows account	typ de gebruikersnaam van je Windows-account
+	that certificate isn't one for signing in to servers	dat certificaat is niet bedoeld om je bij servers aan te melden
+	the search filter is too long	het zoekfilter is te lang
+	the search filter has too many brackets inside one another	het zoekfilter heeft te veel haakjes in elkaar
+	the search filter's brackets don't match	de haakjes van het zoekfilter kloppen niet
+	the search filter can't be read: each part of it is like (department=Sales)	het zoekfilter is niet te lezen: elk deel ziet eruit als (department=Sales)
+	The directory has no one there: it names another server to ask. Allow that one in the directory's settings, or give it as the server	De adreslijst heeft daar niemand: er wordt een andere server genoemd. Sta die toe in de instellingen van de adreslijst, of geef hem op als server
+	The certificate {name} is shown to {server}	Het certificaat {name} wordt getoond aan {server}
+	Signs out of the directory, and forgets its password	Meldt af bij de adreslijst en vergeet het wachtwoord
+	its certificate's key isn't kept on this computer: choose it again in File › Options › Mail	de sleutel van het certificaat is niet op deze computer opgeslagen: kies het certificaat opnieuw in Bestand › Opties › Mail
+	Address of a feed or a website	Adres van een feed of een website
+	Choose a feed	Een feed kiezen
+	Choose a feed…	Een feed kiezen…
+	Download file	Bestand downloaden
+	Downloaded {name}	{name} is gedownload
+	Downloading… {done}	Downloaden… {done}
+	Downloading… {done} of {total}	Downloaden… {done} van {total}
+	Export feeds	Feeds exporteren
+	Export feeds…	Feeds exporteren…
+	Feeds added: {n}	Feeds toegevoegd: {n}
+	Feeds saved in {file}: {n}	Feeds opgeslagen in {file}: {n}
+	Follow	Volgen
+	Followed already: {n}	Al gevolgd: {n}
+	Group	Groep
+	Import feeds	Feeds importeren
+	Import feeds…	Feeds importeren…
+	Items of {feed}	Items van {feed}
+	Its feeds stay: they move out of it.	De feeds erin blijven: ze worden uit de groep gehaald.
+	Left out: {n}	Weggelaten: {n}
+	Move to group…	Naar groep verplaatsen…
+	New group…	Nieuwe groep…
+	Remove group…	Groep verwijderen…
+	Remove the group “{name}”?	De groep “{name}” verwijderen?
+	Rename group…	Naam van groep wijzigen…
+	Run it now on the items already here	Nu uitvoeren op de items die er al zijn
+	Save the list of your feeds in a file (OPML), to keep it or to follow them in another reader.	Sla de lijst met uw feeds op in een bestand (OPML), om te bewaren of om ze in een andere lezer te volgen.
+	Sign in to a feed	Aanmelden bij een feed
+	Stop download	Download stoppen
+	The feeds you follow in another reader, from the file it exports (OPML).	De feeds die u in een andere lezer volgt, uit het bestand dat die exporteert (OPML).
+	This feed's address isn't encrypted (http): anyone on the way can read your password.	Het adres van deze feed is niet versleuteld (http): iedereen onderweg kan uw wachtwoord lezen.
+	This feed's server asks for a user name and a password.	De server van deze feed vraagt om een gebruikersnaam en een wachtwoord.
+	This website has several feeds: choose the one to follow.	Deze website heeft meerdere feeds: kies welke u wilt volgen.
+	{site} asks for a user name and a password. They're sent to that server alone.	{site} vraagt om een gebruikersnaam en een wachtwoord. Ze worden alleen naar die server gestuurd.
+	{site} has several feeds. Which one do you want to follow?	{site} heeft meerdere feeds. Welke wilt u volgen?
+	New group	Nieuwe groep
+	Rename group	Naam van groep wijzigen
+	that address gives a web page that names no feed: look on it for a link called RSS, Atom or feed	dat adres geeft een webpagina die geen feed noemt: zoek erop naar een link met de naam RSS, Atom of feed
+	that address doesn't give a feed	dat adres geeft geen feed
+	the feed's server wants a sign-in of a kind MailCraft doesn't have	de server van de feed wil een soort aanmelding die MailCraft niet kent
+	the feed's address gives a web page now	het adres van de feed geeft nu een webpagina
+	the feed's server doesn't let MailCraft read it	de server van de feed laat MailCraft de feed niet lezen
+	the feed couldn't be read	de feed kon niet worden gelezen
+	that file isn't a list of feeds (OPML)	dat bestand is geen lijst met feeds (OPML)
+	that file lists no feeds	dat bestand bevat geen feeds
+	the file isn't there any more	het bestand is er niet meer
+	the file's server wants a sign-in	de server van het bestand wil dat u zich aanmeldt
+	that can't be a user name for a feed: it's empty, too long, or has a colon in it	dat kan geen gebruikersnaam voor een feed zijn: hij is leeg, te lang of bevat een dubbele punt
+	a password is needed	er is een wachtwoord nodig
+	choose which of the site's feeds it is first	kies eerst welke feed van de site het is
+	a file is being downloaded there already	daar wordt al een bestand gedownload
+	a group can't be moved into itself	een groep kan niet in zichzelf worden verplaatst
+	the feed's server didn't take the user name and password	de server van de feed heeft de gebruikersnaam en het wachtwoord niet geaccepteerd
+	you follow the feeds of that site already	u volgt de feeds van die site al
+	groups can't go any deeper	groepen kunnen niet dieper worden genest
+	no more groups can be made	er kunnen geen groepen meer worden gemaakt
+	no more feeds can be followed	er kunnen geen feeds meer worden gevolgd
+	too many files are being downloaded: wait for one, or stop it	er worden te veel bestanden gedownload: wacht op een ervan of stop het
+	the feed's address leads to another server that wants a sign-in: follow the feed by its address there	het adres van de feed leidt naar een andere server die om aanmelding vraagt: volg de feed via het adres op die server
+	news feeds' items can only be marked read, flagged, pinned, categorized or deleted, and no mail goes among them	items van feeds kunnen alleen als gelezen worden gemarkeerd, gevlagd, vastgemaakt, gecategoriseerd of verwijderd, en er komt geen e-mail tussen
+	Is from the feed	Is van de feed
+	is from the feed “{feed}”	van de feed “{feed}” is
+	A feed you no longer follow	Een feed die u niet meer volgt
+	An address made for you alone, as a paid podcast's, is in it too.	Ook een adres dat alleen voor u is gemaakt, zoals dat van een betaalde podcast, staat erin.
+	Its sign-in from the browser goes to {server}	De aanmelding via de browser gaat naar {server}
+	Ran, you allowed it	Uitgevoerd, door u toegestaan
+	Ran without asking you	Uitgevoerd zonder het u te vragen
+	Kept for 30 days on this computer, without the text they wrote or read	30 dagen bewaard op deze computer, zonder de tekst die ze schreven of lazen
+	Since MailCraft started, {when}	Sinds MailCraft is gestart, {when}
+	{when}, with MailCraft closed	{when}, terwijl MailCraft gesloten was
+	Your organisation set this account up for you.	Uw organisatie heeft dit account voor u ingesteld.
+	Move to another heading	Naar een andere kop verplaatsen
+	Redo (Ctrl+Y)	Opnieuw (Ctrl+Y)
+	Ctrl+Z	Ctrl+Z
+	Ctrl+Y	Ctrl+Y
+	On {date}, {name} wrote:	Op {date} schreef {name}:
+	One line above the original in replies	Eén regel boven het origineel in antwoorden
+	Replies say when the message was sent and who wrote it, in place of From, Sent, To and Subject.	Antwoorden vermelden wanneer het bericht is verzonden en wie het schreef, in plaats van Van, Verzonden, Aan en Onderwerp.
+	Mark the original in replies	Het origineel markeren in antwoorden
+	The original has a line at its left. Press Enter in it to write between its paragraphs.	Het origineel heeft een lijn aan de linkerkant. Druk er op Enter om tussen de alinea’s te schrijven.
+	Turn off reminders	Herinneringen uitschakelen
+	Turn on reminders	Herinneringen inschakelen
+	Send a copy of every message to me	Een kopie van elk bericht naar mij sturen
+	Each message you send also goes to the address it's from, in Bcc	Elk bericht dat u verzendt, gaat ook als Bcc naar het adres waarvan het komt
+	Keep replies with the message they answer	Antwoorden bij het beantwoorde bericht bewaren
+	A reply to a message in one of your folders goes in that folder, not in Sent Items. Replies to mail in the Inbox stay in Sent Items.	Een antwoord op een bericht in een van uw mappen komt in die map, niet in Verzonden items. Antwoorden op berichten in Postvak IN blijven in Verzonden items.
+	Save draft as PDF	Concept opslaan als pdf
+	Hide empty calendars and contacts on this computer	Lege agenda's en contactpersonen op deze computer verbergen
+	An account whose server keeps no calendar or contacts lists its own once something is in them, or if no account keeps them on a server.	Een account waarvan de server geen agenda of contactpersonen bewaart, toont die van zichzelf zodra er iets in staat, of als geen enkel account ze op een server bewaart.
+	Add an address book…	Adresboek toevoegen…
+	Copy to another account…	Naar een ander account kopiëren…
+	Copy folder to another account	Map naar een ander account kopiëren
+	Stop copying a folder	Kopiëren van een map stoppen
+	Copy “{folder}” to	“{folder}” kopiëren naar
+	Copying {folder} to {account}	{folder} wordt gekopieerd naar {account}
+	Microsoft 365 shows mail copied there as drafts, in Outlook too.	Microsoft 365 toont e-mail die daarheen is gekopieerd als concepten, ook in Outlook.
+	The folders in it are copied too, and stay here. Messages already there aren't copied twice.	De mappen erin worden ook gekopieerd en alles blijft ook hier. Berichten die er al zijn, worden niet dubbel gekopieerd.
+	Calendar, People, Tasks or Notes in a window	Agenda, Personen, Taken of Notities in een venster
+	“{agent}”, an AI agent, wants to: {command}	AI-agent “{agent}” wil: {command}
+	Microsoft didn't give MailCraft access. If its page said Need admin approval, your organisation's administrator has to approve MailCraft first.	Microsoft gaf MailCraft geen toegang. Stond op de pagina dat goedkeuring van een beheerder nodig is, dan moet de beheerder van uw organisatie MailCraft eerst goedkeuren.
+	Sign-in needed	Aanmelden nodig
+	{email}: the directory can't be searched: {error}	{email}: de adreslijst kan niet worden doorzocht: {error}
+	1 task	1 taak
+	1 note	1 notitie
+	Saved 1 attachment in {folder}	1 bijlage opgeslagen in {folder}
+	Kept for 1 day	1 dag bewaard
+	Kept for 1 day, or until deleted from Deleted Items	1 dag bewaard, of tot het uit Verwijderde items is verwijderd
+	1 item in 1 folder	1 item in 1 map
+	{items} items in 1 folder	{items} items in 1 map
+	1 item in {folders} folders	1 item in {folders} mappen
+	1 message in 1 folder ({time})	1 bericht in 1 map ({time})
+	{messages} messages in 1 folder ({time})	{messages} berichten in 1 map ({time})
+	1 message in {folders} folders ({time})	1 bericht in {folders} mappen ({time})
+	1 message couldn't be read	1 bericht kon niet worden gelezen
+	1 message couldn't be put back together	1 bericht kon niet opnieuw worden samengesteld
+	1 message couldn't be saved	1 bericht kon niet worden opgeslagen
+	1 folder's list couldn't be saved (its mail is kept, unlisted)	De lijst van 1 map kon niet worden opgeslagen (de e-mail ervan blijft bewaard, zonder lijst)
+	1 attachment couldn't be read	1 bijlage kon niet worden gelezen
+	1 attachment was too big to bring in	1 bijlage was te groot om over te nemen
+	1 attachment was only a link to a file elsewhere	1 bijlage was alleen een koppeling naar een bestand elders
+	1 attached message couldn't be read	1 bijgevoegd bericht kon niet worden gelezen
+	1 attached message lost some of its files	1 bijgevoegd bericht is een deel van zijn bestanden kwijt
+	1 message was attached too deep inside others	1 bericht was te diep in andere bijgevoegd
+	1 recipient had no address	1 ontvanger had geen adres
+	1 message text couldn't be converted	De tekst van 1 bericht kon niet worden omgezet
+	1 message text was in a character set MailCraft can't read	De tekst van 1 bericht stond in een tekenset die MailCraft niet kan lezen
+	1 folder couldn't be read	1 map kon niet worden gelezen
+	1 folder was nested too deep	1 map was te diep genest
+	1 folder of a kind MailCraft has no place for	1 map van een soort waar MailCraft geen plek voor heeft
+	1 item in such a folder	1 item in zo'n map
+	1 contact, calendar item, task or note couldn't be read	1 contactpersoon, agenda-item, taak of notitie kon niet worden gelezen
+	1 item couldn't be used (such as an empty note)	1 item was niet bruikbaar (zoals een lege notitie)
+	1 item for another reason	1 item om een andere reden
+	Every minute	Elke minuut
+	Every day, old mail is archived by each folder's settings.	Elke dag wordt oude mail gearchiveerd volgens de instellingen van elke map.
+	Still reading 1 message…	Nog 1 bericht aan het lezen…
+	1 message so far	Tot nu toe 1 bericht
+	1 second after it's shown	1 seconde nadat het wordt getoond
+	Mail is deleted from the POP server 1 day after it's downloaded	E-mail wordt 1 dag na het downloaden van de POP-server verwijderd
+	Files and links come from the mail on this computer: 1 of these messages isn't downloaded.	Bijlagen en koppelingen komen uit de mail op deze computer: 1 van deze berichten is niet gedownload.
+	Group of 1 person	Groep van 1 persoon
+	… and 1 more character	… en nog 1 teken
+	{done} of 1 subtask done	{done} van 1 subtaak klaar
+	1 unread	1 ongelezen
+	1 overdue	1 te laat
+	Rules imported: {n} (1 turned off, as its account isn't on this computer)	Regels geïmporteerd: {n}; 1 uitgeschakeld, omdat het account ervan niet op deze computer staat
+	Categories imported: {n} new, {changed} changed, 1 left out (its keyword is another category's here)	Categorieën geïmporteerd: {n} nieuw, {changed} gewijzigd, 1 overgeslagen (het trefwoord ervan hoort hier bij een andere categorie)

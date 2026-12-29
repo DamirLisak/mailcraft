@@ -1,9 +1,10 @@
 //! The folder pane: Favorites, then each account's folders as a tree with unread counts, and
 //! after it the shared mailboxes it opens, each a mailbox of its own as Outlook shows them.
 //! Messages dragged from the list drop onto a folder to move them; a folder dragged onto another
-//! moves inside it; an account dragged onto another takes its place. Right-click a folder to
-//! create, rename, move, delete or pin it to Favorites. Favorites, accounts and folders with
-//! folders in them collapse, and stay so from one start to the next.
+//! moves inside it; an account dragged onto another takes its place; held at the pane's top or
+//! bottom, any of them scrolls it. Right-click a folder to create, rename, move, delete or pin it
+//! to Favorites. Favorites, accounts and folders with folders in them collapse, and stay so from
+//! one start to the next.
 
 use egui::{RichText, Sense, Ui, vec2};
 use mailcraft_engine::model::{Folder, FolderRole};
@@ -15,6 +16,7 @@ use crate::list::DragKeys;
 use crate::theme::{self, Tokens};
 use crate::{Action, Dialog};
 
+mod edges;
 mod folder_rows;
 mod mailboxes;
 mod rows;
@@ -107,7 +109,7 @@ fn updating(s: &Session, a: &mailcraft_engine::AccountState) -> Option<(String, 
 /// Whether more than one account has mail: one with calendars and contacts only has none to
 /// gather with another's, nor a folder to tell from another's (issue #86).
 fn several_mailboxes(s: &Session) -> bool {
-    s.accounts.iter().filter(|a| !a.config.is_calendar_only()).count() > 1
+    s.mail_accounts().filter(|a| !a.config.is_calendar_only()).count() > 1
 }
 
 /// Where the folder pane keeps its current folder's row for the frame (F6 puts the keyboard there).
@@ -213,8 +215,12 @@ pub fn show(s: &Session, t: &Tokens, ui: &mut Ui, minimize: bool, acts: &mut Vec
             let chev = m.rect(egui::Rect::from_min_size(egui::pos2(rect.min.x + 6.0, rect.center().y - 6.0), vec2(12.0, 12.0)));
             icons::paint(ui.painter(), chev, if open { Icon::ChevronDown } else { m.closed() }, t.dim);
             ui.painter().circle_filled(m.pos(egui::pos2(rect.min.x + 26.0, rect.center().y)), 4.0, theme::account_color(a.config.color));
-            let label =
-                if a.is_local() && !a.is_data_file() { tf!("{email} (sample)", email = a.config.email) } else { a.mailbox_name().to_string() };
+            // By the name given to it (issue #450), else its address.
+            let label = match a.config.account_name.trim() {
+                _ if let Some(feeds) = crate::feeds::heading(a) => feeds,
+                "" if a.is_local() && !a.is_data_file() => tf!("{email} (sample)", email = a.config.email),
+                _ => a.shown_name().to_string(),
+            };
             // Updating: a ring at the row's end, how far Send / Receive has come when it says (the
             // Activity panel has the rest), and its words for a screen reader too.
             // Shown once it has lasted, a moment after it's done, and faded in and out, as the
@@ -251,13 +257,23 @@ pub fn show(s: &Session, t: &Tokens, ui: &mut Ui, minimize: bool, acts: &mut Vec
                 }
             }
             let g = crate::widgets::one_line(ui, &label, theme::semibold(size.heading), t.text, rect.width() - 44.0 - inset - ring);
-            let resp = if g.elided { resp.on_hover_text(&label) } else { resp };
+            // Shown by a name of its own, its address is said when it's pointed at.
+            let resp = match (g.elided, a.config.account_name.trim().is_empty() || a.is_feeds()) {
+                (true, true) => resp.on_hover_text(&label),
+                (true, false) => resp.on_hover_text(format!("{label}\n{}", a.config.email)),
+                (false, false) => resp.on_hover_text(&a.config.email),
+                (false, true) => resp,
+            };
             ui.painter().galley(egui::pos2(m.start(rect.min.x + 36.0, g.size().x), rect.center().y - g.size().y / 2.0), g, t.text);
             if resp.clicked() {
                 acts.push(Action::Run("view.collapse", json!({"key": key})));
             }
             let config = &a.config;
             crate::menus::right_click(&resp, |ui| {
+                if a.is_feeds() {
+                    crate::feeds::heading_menu(ui, s, t, &config.id, acts, |ui, acts| move_items(ui, &sections, at, acts));
+                    return;
+                }
                 // This account's mail (issue #104: it was every account's).
                 if ui.button(tl!("Send / Receive")).clicked() {
                     acts.push(Action::Run("mail.sync", json!({"account": config.id})));
@@ -278,6 +294,15 @@ pub fn show(s: &Session, t: &Tokens, ui: &mut Ui, minimize: bool, acts: &mut Vec
                 }
                 if !a.is_local() && ui.button(tl!("Account settings…")).clicked() {
                     acts.push(Action::Dialog(Dialog::edit_account(config)));
+                    ui.close();
+                }
+                // All an Outlook data file has, into the mail account it's to live in (issue #583).
+                if s.can_copy_folders(&config.id) && ui.button(tl!("Copy to another account…")).clicked() {
+                    acts.push(Action::Dialog(Dialog::copy_folder(&config.id, None)));
+                    ui.close();
+                }
+                if ui.button(tl!("Rename account…")).clicked() {
+                    acts.push(Action::Dialog(Dialog::rename_account(config)));
                     ui.close();
                 }
                 if ui.button(tl!("Signature…")).clicked() {
@@ -337,6 +362,7 @@ pub fn show(s: &Session, t: &Tokens, ui: &mut Ui, minimize: bool, acts: &mut Vec
             }
         }
         search_folders(s, t, ui, acts);
+        edges::scroll(ui);
         // Minimize at the end of the first row, drawn last so it takes the click over it; at
         // the top when nothing is there.
         if minimize {
@@ -405,6 +431,10 @@ fn all_accounts(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Action>, he
 fn search_folders(s: &Session, t: &Tokens, ui: &mut Ui, acts: &mut Vec<Action>) {
     if s.accounts.is_empty() {
         return;
+    }
+    // News feeds and no mailbox: the way to one, which the welcome had until a feed was followed.
+    if !s.has_mail_account() && row(ui, t, Icon::Plus, tl!("Add account…"), Count::Unread(0), 0, RowIs::default()).clicked() {
+        acts.push(Action::Dialog(Dialog::add_account()));
     }
     let open = !s.prefs.collapsed.contains("searchFolders");
     ui.add_space(2.0);

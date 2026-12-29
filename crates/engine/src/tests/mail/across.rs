@@ -51,6 +51,65 @@ fn held(s: &Session, account: &str, folder: &str) -> Vec<(String, bool, bool, Ve
     st.messages.iter().map(|m| (m.subject.clone(), m.flags.seen, m.flags.flagged, m.flags.keywords.clone())).collect()
 }
 
+/// Moved to another server from a window of its own: the window closes once the message is gone,
+/// not while its copy is on its way, nor when that server won't take it (found in
+/// GHSA-j6hp-9m89-5m2c's thirtieth review). One moved from the list leaves its window alone.
+#[test]
+fn a_window_closes_once_its_message_is_on_the_other_server() {
+    for window in [true, false] {
+        let (mut s, file, server, [first, _]) = two_accounts(&format!("across-window-{window}"));
+        s.run("list.open", &json!({"key": first.to_id()})).unwrap();
+        s.run("mail.copy", &json!({"folder": "INBOX", "account": file})).unwrap();
+        s.run("folder.open", &json!({"account": file, "folder": "INBOX"})).unwrap();
+        let there = s.list[0].key.clone();
+        s.run("message.popOut", &json!({"key": there.to_id()})).unwrap();
+        s.run("folder.open", &json!({"account": server, "folder": "INBOX"})).unwrap();
+        s.take_jobs();
+        let mv = |s: &mut Session| {
+            if window {
+                s.stand_in(&there);
+                s.run("mail.move", &json!({"folder": "Trash", "account": server})).unwrap();
+                s.stand_back();
+            } else {
+                s.run("folder.open", &json!({"account": file, "folder": "INBOX"})).unwrap();
+                s.run("list.selectAll", &json!({})).unwrap();
+                s.run("mail.move", &json!({"folder": "Trash", "account": server})).unwrap();
+            }
+            assert!(s.take_jobs().iter().any(|j| matches!(j, Job::FileCopies { .. })));
+        };
+        let filed = |s: &mut Session, done, failed| {
+            s.apply(Event::CopiesFiled { account: server.clone(), folder: "Trash".into(), done, failed, moved: true })
+        };
+        mv(&mut s);
+        assert_eq!(s.windows.len(), 1, "on its way");
+        filed(&mut s, vec![], vec![(there.clone(), "the mailbox is full".into())]);
+        assert_eq!(s.windows.len(), 1, "it stays, and its window");
+        mv(&mut s);
+        filed(&mut s, vec![there.clone()], vec![]);
+        assert!(held(&s, &file, "INBOX").is_empty());
+        assert_eq!(s.windows.is_empty(), window);
+    }
+}
+
+/// Moved to a data file from its window before it was downloaded: the window closes once it's
+/// come and gone there. Copied, it stays (found in GHSA-j6hp-9m89-5m2c's thirty-first review).
+#[test]
+fn a_window_closes_once_its_message_came_and_was_filed() {
+    for command in ["mail.move", "mail.copy"] {
+        let (mut s, file, _, [_, second]) = two_accounts(&format!("across-window-later-{command}"));
+        s.run("message.popOut", &json!({"key": second.to_id()})).unwrap();
+        s.stand_in(&second);
+        s.run(command, &json!({"folder": "INBOX", "account": file})).unwrap();
+        s.stand_back();
+        assert!(s.transfers.len() == 1 && s.windows.len() == 1, "waited for");
+        s.apply(Event::Body { key: second.clone(), raw: SECOND.to_vec() });
+        assert_eq!(held(&s, &file, "INBOX").len(), 1);
+        let moved = command == "mail.move";
+        assert_eq!(s.gone_from_folder(&second), moved);
+        assert_eq!(s.windows.is_empty(), moved, "{command}");
+    }
+}
+
 /// Moved into a data file's folder: the message is there, as it was marked and with its source,
 /// and deleted on its server only then. One not downloaded yet is asked for, stays where it is
 /// until it's here, and goes over when it comes.
@@ -165,7 +224,7 @@ fn mail_goes_into_a_folder_on_a_server_once_its_copy_is_there() {
     assert_eq!((r["moved"].as_u64(), r["sending"].as_u64()), (Some(0), Some(1)), "{r}");
     let jobs = s.take_jobs();
     match jobs.as_slice() {
-        [Job::FileCopies { account, folder, mail, moved: true }] => {
+        [Job::FileCopies { account, folder, mail, moved: true, .. }] => {
             assert_eq!((account, folder.as_str()), (&server, "Trash"));
             assert_eq!(mail.len(), 1);
             assert_eq!(mail[0].0, there);
@@ -422,4 +481,174 @@ fn a_rule_moves_mail_into_another_accounts_folder() {
             .any(|j| matches!(j, Job::Apply { op: Op::Move { keys, to }, .. } if to == "Trash" && keys.as_slice() == std::slice::from_ref(&first))),
         "{jobs:?}"
     );
+}
+
+/// The jobs putting copies on a server: the folder, which, and how many there keep one from it.
+fn copies(s: &mut Session) -> Vec<(String, Vec<MessageKey>, usize)> {
+    let jobs = s.take_jobs().into_iter();
+    jobs.filter_map(|j| match j {
+        Job::FileCopies { folder, mail, unless, moved: false, .. } => Some((folder, mail.into_iter().map(|(k, _)| k).collect(), unless)),
+        _ => None,
+    })
+    .collect()
+}
+
+/// `n` messages in `folder` of the data file `file`.
+fn fill(s: &mut Session, file: &str, folder: &str, n: usize) {
+    let store = s.store.clone().unwrap();
+    let mut filing = mailcraft_store::Filing::new(&store, file, folder).unwrap();
+    for i in 0..n {
+        let raw = format!("From: a@x.example\r\nSubject: {folder} {i}\r\nMessage-ID: <{folder}-{i}@x.example>\r\n\r\nText\r\n");
+        Session::file_raw(&mut filing, raw.into_bytes(), Flags { seen: true, ..Default::default() }, NOW - 1000 + i as i64).unwrap();
+    }
+    drop(filing.finish().unwrap());
+    s.apply(Event::FolderChanged { account: file.into(), folder: folder.into() });
+}
+
+/// Issue #583: an Outlook data file's folders go into a mail account, each made as it's come to,
+/// a batch of mail at a time, the next once the last is there; an answer that none went stops it.
+#[test]
+fn a_data_files_folders_are_copied_into_an_account() {
+    let (mut s, file, server, _) = two_accounts("folder-copy");
+    let mut folders = vec![folder(&file, "INBOX", FolderRole::Inbox), folder(&file, "Clients", FolderRole::default())];
+    folders.extend([folder(&file, "Clients/Harbour", FolderRole::default()), folder(&file, "Empty", FolderRole::default())]);
+    s.apply(Event::Folders { account: file.clone(), folders });
+    fill(&mut s, &file, "INBOX", 2);
+    fill(&mut s, &file, "Clients/Harbour", 60);
+    assert!(s.can_copy_folders(&file) && !s.can_copy_folders(&server), "a server's folder is kept here in part");
+    assert!(s.run("folder.copyTo", &json!({"account": server, "folder": "INBOX", "to": file})).is_err());
+    assert!(s.run("folder.copyTo", &json!({"account": file, "folder": "Clients", "to": file})).is_err());
+    assert!(s.run("folder.copyTo", &json!({"account": file, "folder": "Empty", "to": server})).is_err(), "no mail in it");
+    s.take_jobs();
+    s.run("folder.copyTo", &json!({"account": file, "to": server})).unwrap();
+    assert!(s.run("folder.copyTo", &json!({"account": file, "to": server})).is_err(), "one at a time");
+    // Each batch, answered for before the next is handed over.
+    let mut went: Vec<(String, usize)> = Vec::new();
+    let mut last: Vec<MessageKey> = Vec::new();
+    for _ in 0..40 {
+        s.tick();
+        for (to, keys, unless) in copies(&mut s) {
+            assert!(unless == 1 && s.folder(&server, &to).is_some(), "{to}");
+            s.tick();
+            assert!(copies(&mut s).is_empty(), "one batch at a time");
+            went.push((to.clone(), keys.len()));
+            last.clone_from(&keys);
+            s.apply(Event::CopiesFiled { account: server.clone(), folder: to, done: keys, failed: Vec::new(), moved: false });
+        }
+    }
+    let top = went[0].0.split('/').next().unwrap().to_string();
+    assert_eq!(
+        went,
+        [(format!("{top}/Inbox"), 2), (format!("{top}/Clients/Harbour"), 50), (format!("{top}/Clients/Harbour"), 10)],
+        "Clients made, Empty left out"
+    );
+    assert!(top.contains("Archive"), "named after the file: {top}");
+    assert!(s.folder(&server, &format!("{top}/Clients")).is_some() && s.folder(&server, &format!("{top}/Empty")).is_none());
+    assert_eq!(last[0].uid, 51, "the oldest first");
+    assert!(s.copying_folder().is_none());
+    assert!(s.notices.iter().any(|n| n.text.contains("62 messages")), "{:?}", s.notices);
+    assert_eq!(s.folder_state(&file, "Clients/Harbour").messages.len(), 60, "a copy");
+    // The Inbox alone at the account's top: never into the account's own.
+    s.run("folder.copyTo", &json!({"account": file, "folder": "INBOX", "to": server})).unwrap();
+    s.tick();
+    s.tick();
+    let [(to, keys, _)] = &copies(&mut s)[..] else { panic!("one batch") };
+    assert!(to != "INBOX" && to.contains("Archive"), "{to}");
+    // Not connected: none went, and it stops, saying so.
+    let failed = keys.iter().map(|k| (k.clone(), "not connected".to_string())).collect();
+    s.apply(Event::CopiesFiled { account: server.clone(), folder: to.clone(), done: Vec::new(), failed, moved: false });
+    assert!(s.copying_folder().is_none());
+    assert!(s.notices.iter().any(|n| n.text.contains("stopped at 0 of 2") && n.text.contains("not connected")), "{:?}", s.notices);
+    // Stopped by hand, or with its account.
+    s.run("folder.copyTo", &json!({"account": file, "folder": "INBOX", "to": server})).unwrap();
+    s.run("folder.stopCopy", &json!({})).unwrap();
+    assert!(s.copying_folder().is_none() && s.run("folder.stopCopy", &json!({})).is_err());
+    // A folder of one message isn't said to have "1 messages".
+    fill(&mut s, &file, "Empty", 1);
+    s.run("folder.copyTo", &json!({"account": file, "folder": "Empty", "to": server})).unwrap();
+    s.run("folder.stopCopy", &json!({})).unwrap();
+    assert!(s.notices.last().is_some_and(|n| n.text.contains("0 of 1 message was copied")), "{:?}", s.notices.last());
+}
+
+/// Into an account on this computer too, and again, nothing twice.
+#[test]
+fn a_folder_copied_again_goes_on_where_it_stopped() {
+    let (mut s, file, _, _) = two_accounts("folder-copy-here");
+    s.apply(Event::Folders {
+        account: file.clone(),
+        folders: vec![folder(&file, "INBOX", FolderRole::Inbox), folder(&file, "Kept", FolderRole::default())],
+    });
+    fill(&mut s, &file, "Kept", 450);
+    let local = s.run("account.add", &json!({"email": "me@example.org", "local": true})).unwrap()["account"].as_str().unwrap().to_string();
+    let copy = |s: &mut Session, ticks: usize| {
+        s.run("folder.copyTo", &json!({"account": file, "folder": "Kept", "to": local})).unwrap();
+        (0..ticks).for_each(|_| s.tick());
+    };
+    copy(&mut s, 2);
+    s.run("folder.stopCopy", &json!({})).unwrap();
+    assert_eq!(s.folder_state(&local, "Kept").messages.len(), 200);
+    copy(&mut s, 10);
+    assert!(s.copying_folder().is_none());
+    let kept = s.folder_state(&local, "Kept");
+    assert_eq!(kept.messages.len(), 450);
+    assert!(kept.messages.iter().all(|m| m.flags.seen));
+    assert_eq!(kept.messages.iter().map(|m| m.message_id.as_str()).collect::<std::collections::HashSet<_>>().len(), 450);
+    // This account has no folders in folders: one in another goes beside it, named after both.
+    s.apply(Event::Folders {
+        account: file.clone(),
+        folders: vec![folder(&file, "Clients", FolderRole::default()), folder(&file, "Clients/Harbour", FolderRole::default())],
+    });
+    fill(&mut s, &file, "Clients", 1);
+    fill(&mut s, &file, "Clients/Harbour", 2);
+    assert!(s.run("folder.copyTo", &json!({"account": file, "folder": "Clients", "to": local, "parent": "Kept"})).is_err());
+    s.run("folder.copyTo", &json!({"account": file, "folder": "Clients", "to": local})).unwrap();
+    (0..8).for_each(|_| s.tick());
+    assert_eq!((s.folder_state(&local, "Clients").messages.len(), s.folder_state(&local, "Clients - Harbour").messages.len()), (1, 2));
+}
+
+/// Found in review of #583: a folder's listing from before the next one was made stopped the
+/// copy as if that one were gone; and of two messages with one Message-ID (one sent, and the
+/// copy its mailing list sent back) one alone was copied, both counted.
+#[test]
+fn a_folder_copy_outlasts_an_old_listing_and_keeps_both_of_an_id() {
+    let (mut s, file, server, _) = two_accounts("folder-copy-listing");
+    let source = vec![folder(&file, "Clients", FolderRole::default()), folder(&file, "Clients/Harbour", FolderRole::default())];
+    s.apply(Event::Folders { account: file.clone(), folders: source });
+    let twice = |s: &mut Session| {
+        let store = s.store.clone().unwrap();
+        let mut filing = mailcraft_store::Filing::new(&store, &file, "Clients/Harbour").unwrap();
+        for (i, (id, by)) in [("one", "Me"), ("one", "The list"), ("two", "Me")].iter().enumerate() {
+            let raw = format!("From: a@x.example\r\nSubject: Quay\r\nMessage-ID: <{id}@x.example>\r\n\r\n{by}\r\n");
+            Session::file_raw(&mut filing, raw.into_bytes(), Flags::default(), NOW - 1000 + i as i64).unwrap();
+        }
+        let raw = b"From: a@x.example\r\nSubject: No id\r\n\r\nText\r\n".to_vec();
+        Session::file_raw(&mut filing, raw, Flags::default(), NOW - 10).unwrap();
+        drop(filing.finish().unwrap());
+        s.apply(Event::FolderChanged { account: file.clone(), folder: "Clients/Harbour".into() });
+    };
+    twice(&mut s);
+    s.take_jobs();
+    let before: Vec<Folder> = s.account(&server).unwrap().folders.clone();
+    s.run("folder.copyTo", &json!({"account": file, "folder": "Clients", "to": server})).unwrap();
+    let mut went = Vec::new();
+    for _ in 0..12 {
+        s.tick();
+        // Each listing is from before: without the folder made last.
+        s.apply(Event::Folders { account: server.clone(), folders: before.clone() });
+        for (to, keys, unless) in copies(&mut s) {
+            went.push((to.clone(), keys.len(), unless));
+            s.apply(Event::CopiesFiled { account: server.clone(), folder: to, done: keys, failed: Vec::new(), moved: false });
+        }
+    }
+    assert!(s.copying_folder().is_none());
+    let to = "Clients/Harbour".to_string();
+    assert_eq!(went, [(to.clone(), 1, 1), (to.clone(), 1, 2), (to, 2, 1)], "{:?}", s.notices);
+    assert!(s.notices.iter().any(|n| n.text.contains("4 messages")), "{:?}", s.notices);
+    // On this computer: all of them, and none again when it's copied again.
+    let local = s.run("account.add", &json!({"email": "me@example.org", "local": true})).unwrap()["account"].as_str().unwrap().to_string();
+    for _ in 0..2 {
+        s.run("folder.copyTo", &json!({"account": file, "folder": "Clients/Harbour", "to": local})).unwrap();
+        (0..6).for_each(|_| s.tick());
+        assert_eq!(s.folder_state(&local, "Harbour").messages.len(), 4);
+    }
 }

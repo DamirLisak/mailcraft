@@ -7,7 +7,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AccountConfig, Flags, Folder, Identity, MessageKey, ServerConfig, Summary};
+use crate::feed::FeedSource;
+use crate::{AccountConfig, Flags, Folder, Identity, LdapDirectory, MessageKey, ServerConfig, Summary};
 
 mod check;
 mod compact;
@@ -24,12 +25,12 @@ pub mod work;
 pub use check::{Checked, CheckedAt};
 pub use compact::*;
 pub use eta::Eta;
-pub use event::Event;
+pub use event::{DRAFT_KEY_NOT_READY, DRAFT_NO_KEY, DRAFT_NOT_ENCRYPTED, DRAFT_NOT_KEPT, DRAFTS_HELD, Event};
 pub use import::*;
-pub use keys::{HeldKey, Revocation};
+pub use keys::{CertificateKey, HeldKey, Revocation};
 pub use op::{FollowUpDay, Op};
 pub use progress::Work;
-pub use status::{FailureKind, LOCAL_CERTIFICATE, OTHER_NAMES_CERTIFICATE, REMOTE_CERTIFICATE, SyncStatus, UntrustedCertificate};
+pub use status::{FailureKind, LOCAL_CERTIFICATE, OTHER_NAMES_CERTIFICATE, REMOTE_CERTIFICATE, SyncProgress, SyncStatus, UntrustedCertificate};
 pub use transfer::{Transfer, TransferKind, TransferState};
 pub use vacation::{Vacation, is_day, moment};
 
@@ -87,6 +88,13 @@ pub struct Release {
     pub sums_sig: String,
 }
 
+/// [`Job::SetSync`]'s `offline` for every kept message downloaded in full (File › Options › Mail's
+/// All). Not 0, which downloads none ahead (an account kept online only, tests).
+pub const OFFLINE_ALL: u32 = u32::MAX;
+
+/// [`Job::SetSync`]'s `offline_mb` to start with: the largest message downloaded ahead, in MB.
+pub const OFFLINE_MB: u32 = 20;
+
 /// Work for the network layer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "job", rename_all = "camelCase")]
@@ -107,6 +115,10 @@ pub enum Job {
     Remember { account: AccountConfig, on: bool },
     /// Stop the worker and forget the stored password.
     Remove { account: String },
+    /// Stop the worker, and forget the stored password and everything else [`Job::Remove`] does
+    /// but the secret parts of the account's certificates and OpenPGP keys: it starts again under
+    /// the same id, reached another way (moved to Microsoft Graph).
+    StartOver { account: String },
     /// Refresh the folder list and every folder.
     SyncAll { account: String },
     /// Refresh one folder (new mail, flag changes, deletions).
@@ -157,6 +169,17 @@ pub enum Job {
     /// Read a calendar subscribed to by its link (issue #7), unless it's unchanged since the
     /// version named by `etag` / `modified`; answered by [`Event::CalendarFetched`].
     FetchCalendar { account: String, calendar: String, url: String, etag: String, modified: String },
+    /// Read a news feed (issue #543), unless it's unchanged since the version named by `etag` /
+    /// `modified`; answered by [`Event::FeedFetched`], which has the number it's `asked` with.
+    FetchFeed { account: String, feed: FeedSource, etag: String, modified: String, asked: u64 },
+    /// Keep the password `feed` is signed in to with; an empty one forgets it. `remember`: a
+    /// portable copy's choice, as [`Job::Remember`]'s.
+    FeedPassword { feed: FeedSource, password: Secret, remember: Option<bool> },
+    /// Download the file at `url` that an item of `feed` comes with to `path`, because the user
+    /// asked for it; `download` names it in the [`Event::FeedFile`]s that answer.
+    FetchFeedFile { download: u64, feed: FeedSource, url: String, path: String },
+    /// Stop that download: nothing of it is left.
+    StopFeedFile { download: u64 },
     /// Look up the server settings for an address (autoconfiguration), the ways `rules` allow.
     Discover { email: String, rules: crate::DiscoverRules },
     /// Look for the servers the mail service of an account's address gives, when one of its
@@ -175,9 +198,13 @@ pub enum Job {
     /// Work offline (every account's connection closed, changes and mail kept to send later), or
     /// connect again.
     WorkOffline { on: bool },
+    /// The user's list of categories: Exchange and Microsoft 365 keep mail's by name.
+    Categories { list: Vec<crate::organize::Category> },
     /// How much mail is kept on this computer: the newest `messages` of each folder (0: all of
-    /// them), and the newest `offline` of them downloaded in full ahead of reading.
-    SetSync { messages: u32, offline: u32 },
+    /// them), and the newest `offline` of them downloaded in full ahead of reading
+    /// ([`OFFLINE_ALL`]: every one), each of up to `offline_mb` megabytes (0: any size; larger
+    /// ones come when opened).
+    SetSync { messages: u32, offline: u32, offline_mb: u32 },
     /// Read the account's automatic replies from the server.
     GetVacation { account: String },
     /// Change them.
@@ -206,6 +233,18 @@ pub enum Job {
     /// Look people up in the account's organisation directory (Exchange's Global Address List,
     /// issue #9), asked of the server each time; answered by [`Event::Directory`].
     SearchDirectory { account: String, query: String },
+    /// Look people up in an LDAP directory of the user's (issue #536), on a connection of its own;
+    /// answered by [`Event::LdapFound`], then [`Event::Directory`] with the directory's id as its
+    /// account. `all`: as many as MailCraft shows, not only the first.
+    SearchLdap { directory: LdapDirectory, query: String, all: bool },
+    /// Check an LDAP directory before it's added or changed: connected to, signed in to and
+    /// searched once. `password` is what was typed, or for a certificate its [`CertificateKey`];
+    /// `None` takes the one kept for it. Answered by [`Event::LdapChecked`] with the same `check`.
+    CheckLdap { check: u64, directory: LdapDirectory, password: Option<Secret> },
+    /// Keep the password (or [`CertificateKey`]) an LDAP directory is signed in to with in the
+    /// keychain; an empty one forgets it, `None` is the one kept already. `remember`, on a portable copy: whether it's kept on this
+    /// computer past MailCraft's closing (`None`: as it was).
+    LdapPassword { directory: LdapDirectory, password: Option<Secret>, remember: Option<bool> },
     /// Ask the account's server for the photo the organisation has for someone (issue #223,
     /// Exchange's `GetUserPhoto`); answered by [`Event::Photo`].
     FetchPhoto { account: String, email: String },
@@ -236,8 +275,10 @@ pub enum Job {
     /// Put copies of messages kept here (each by its key, with the flags it's to have) into a
     /// folder of the account, on its server (issue #82: mail copied there, or moved there from
     /// another account). Their sources are read from the cache. Answered by
-    /// [`Event::CopiesFiled`], which says `moved` again.
-    FileCopies { account: String, folder: String, mail: Vec<(MessageKey, Flags)>, moved: bool },
+    /// [`Event::CopiesFiled`], which says `moved` again. A message isn't put where
+    /// the folder has `unless` of its Message-ID already (0: put as asked): 1, a rule's, as
+    /// another computer running the same rule may have put it there.
+    FileCopies { account: String, folder: String, mail: Vec<(MessageKey, Flags)>, moved: bool, unless: usize },
     /// Read a message file (an Outlook `.msg`) as a standard message, to show it. Answered by
     /// [`Event::MessageFileRead`].
     ReadMessageFile { path: String },
@@ -318,7 +359,7 @@ pub enum Job {
     /// that of its certificate `signer` (DER; issue #81: the one that names the address the
     /// message is from), else of the one in use. `gcm`: AES-GCM, every recipient reads it. Its
     /// header fields go inside too (RFC 9788); encrypted with `hide_subject`, the Subject
-    /// outside is `[...]`. Answered by [`Event::Protected`].
+    /// outside is `[...]`. Answered by [`Event::Protected`] with the same `id`.
     Protect {
         account: AccountConfig,
         id: u64,
@@ -343,8 +384,10 @@ pub enum Job {
     CheckRevocation { chain: Vec<Vec<u8>> },
     /// The certificates whose private keys are held where MailCraft can't read them: on the smart
     /// cards the PKCS #11 module at `module` sees (logging in with `pin`), or with no module in
-    /// the system's keychain (macOS). Answered by [`Event::HeldKeys`].
-    FindHeldKeys { module: Option<String>, pin: Option<Secret> },
+    /// the system's keychain (macOS, Windows). `sign_in`: those that sign in to a server, not
+    /// email's (a card gives all it has: whether one can is asked as it's chosen).
+    /// Answered by [`Event::HeldKeys`].
+    FindHeldKeys { module: Option<String>, pin: Option<Secret>, sign_in: bool },
     /// Sign and decrypt the account's mail with a key [`Job::FindHeldKeys`] found (`at`, its
     /// [`HeldKey::at`]; `pin` kept in the system's keychain for it). Answered by
     /// [`Event::Identity`].
@@ -375,11 +418,29 @@ pub enum PgpWork {
     /// empty: not encrypted) a message about to be sent, as PGP/MIME; its header fields inside
     /// too, the Subject outside `[...]` with `hide_subject`. Signed with the account's key
     /// `signer` (its fingerprint; issue #81: the one that names the address the message is
-    /// from), else the one in use. Answered by [`Event::Protected`].
+    /// from), else the one in use. Answered by [`Event::Protected`] with the same `id`.
     Protect { id: u64, raw: Private, sign: bool, encrypt_to: Vec<Vec<u8>>, hide_subject: bool, signer: Option<String> },
     /// A draft of a message to be encrypted, encrypted to the account's own key first, then saved
     /// as [`Job::SaveDraft`] (or kept as [`Job::KeepDraft`], `keep`).
     SealDraft { raw: Private, folder: String, replaces: Option<MessageKey>, keep: bool },
+    /// Read the public keys `keys` with every withdrawal checked, however many false ones come
+    /// first: keys the user imports or confirms, whose withdrawals a read in the window left
+    /// unchecked, each with only what its owner made, kept as `keys_for` says. Answered by
+    /// [`Event::PgpChecked`].
+    CheckKeys { keys: Vec<Vec<u8>>, keys_for: KeysFor },
+}
+
+/// Whose keys [`PgpWork::CheckKeys`] checks, and how they're kept once checked.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "for", rename_all = "camelCase")]
+pub enum KeysFor {
+    /// Imported from a file: each for the addresses its user IDs name.
+    Imported,
+    /// Attached to the message open: for its sender's address alone.
+    Attached { sender: String },
+    /// The key kept or offered for `email` that the user confirmed as `fingerprint`: confirmed
+    /// once every withdrawal is checked, what it adds merged in.
+    Confirmed { email: String, fingerprint: String },
 }
 
 /// What a signature inside an OpenPGP message says (checked with the keys the job gave).
@@ -402,6 +463,7 @@ impl Job {
             }
             Job::FetchBody { key } => &key.account,
             Job::Remove { account }
+            | Job::StartOver { account }
             | Job::SyncAll { account }
             | Job::SyncFolder { account, .. }
             | Job::MoreMail { account, .. }
@@ -425,6 +487,7 @@ impl Job {
             | Job::FreeBusy { account, .. }
             | Job::FindRooms { account }
             | Job::FetchCalendar { account, .. }
+            | Job::FetchFeed { account, .. }
             | Job::ImportPst { account, .. }
             | Job::FileMessages { account, .. }
             | Job::FindIdentities { account }
@@ -448,7 +511,16 @@ impl Job {
             | Job::FindProviderServers { .. }
             // Not an account's yet (or not as it is): checked on a thread of its own.
             | Job::CheckAccount { .. }
+            // No account's: the user's own directories.
+            | Job::SearchLdap { .. }
+            | Job::CheckLdap { .. }
+            | Job::LdapPassword { .. }
+            // The feeds' account has no thread of its own.
+            | Job::FeedPassword { .. }
+            | Job::FetchFeedFile { .. }
+            | Job::StopFeedFile { .. }
             | Job::WorkOffline { .. }
+            | Job::Categories { .. }
             | Job::SetSync { .. }
             | Job::CheckUpdates
             | Job::StopSearch
@@ -484,4 +556,13 @@ pub struct DirectoryPerson {
     pub title: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub department: String,
+    /// What else a signature takes, where an LDAP directory says it (issue #536).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub phone: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mobile: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub office: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub company: String,
 }

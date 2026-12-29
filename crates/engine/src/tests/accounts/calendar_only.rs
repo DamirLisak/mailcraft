@@ -110,10 +110,14 @@ fn its_calendar_and_contacts_go_to_its_server() {
         carddav_home: Some("https://cloud.example.org/remote.php/dav/addressbooks/users/zoe/".into()),
         books: Some(vec![mailcraft_model::pim::BookInfo { id: book.clone(), name: "Contacts".into(), ..Default::default() }]),
         checked: NOW,
+        caldav_found_at: Some("dav.cloud.example.org".into()),
         ..Default::default()
     };
     s.apply(Event::DavSynced { account: id.clone(), sync: Box::new(sync) });
     assert!(!s.calendars_pending(&id));
+    // Where the home was found is kept with it, for the next sync to keep it (found in the ninth
+    // review).
+    assert_eq!((s.pim[&id].caldav_found_at.as_deref(), s.pim[&id].carddav_found_at.as_deref()), (Some("dav.cloud.example.org"), None));
     s.module = crate::Module::Calendar;
     s.run("event.create", &json!({"summary": "Dentist", "start": "2026-10-20T10:00", "end": "2026-10-20T11:00", "account": id})).unwrap();
     assert!(s.take_jobs().iter().any(|j| matches!(j, Job::SyncDav { account } if *account == id)), "the server hears of a new event");
@@ -268,4 +272,28 @@ fn its_address_may_be_a_mail_accounts_too() {
     assert!(s.run("account.update", &json!({"account": other, "email": "zoe@example.net"})).is_ok());
     let taken = s.run("account.update", &json!({"account": other, "email": "ZOE@example.org"}));
     assert!(taken.is_err_and(|e| e.to_string().contains("already added")));
+}
+
+/// Issue #558: another CardDAV server is added from People, with the address of an account there
+/// is: People stays in view, and a server of contacts alone lists no calendar.
+#[test]
+fn an_address_book_is_added_beside_an_account_of_the_same_address() {
+    use mailcraft_model::pim::{BookInfo, DavSync, LOCAL};
+    let mut s = Session::open(Some(temp("address-book-add")), mailcraft_model::dates::Clock::new(NOW, 0));
+    let mail = s.run("account.add", &json!({"email": "zoe@example.org", "password": "pw"})).unwrap()["account"].as_str().unwrap().to_string();
+    s.apply(Event::DavSynced { account: mail.clone(), sync: Box::new(DavSync { checked: NOW, ..Default::default() }) });
+    s.run("view.people", &json!({})).unwrap();
+    let id = add(&mut s);
+    assert_ne!(id, mail);
+    assert_eq!(s.module, crate::Module::People);
+    let book = "https://cloud.example.org/remote.php/dav/addressbooks/users/zoe/contacts/";
+    let sync = DavSync {
+        carddav_home: Some("https://cloud.example.org/remote.php/dav/addressbooks/users/zoe/".into()),
+        books: Some(vec![BookInfo { id: book.into(), ..BookInfo::local() }]),
+        checked: NOW,
+        ..Default::default()
+    };
+    s.apply(Event::DavSynced { account: id.clone(), sync: Box::new(sync) });
+    assert!(s.calendar_listed(&mail, LOCAL) && !s.calendar_listed(&id, LOCAL), "one calendar, the mail account's");
+    assert_eq!(s.listed_books().map(|(a, b)| (a.config.id.as_str(), b.id.as_str())).collect::<Vec<_>>(), [(id.as_str(), book)]);
 }

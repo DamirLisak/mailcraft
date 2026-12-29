@@ -12,7 +12,7 @@ like this:
 1. `ui-egui` (L6) turns the input into a command.
 2. `engine::Session` (L4) runs the command and queues `Job`s.
 3. `net::Pool` (L3) takes the jobs and talks to the server over IMAP, SMTP, JMAP, Microsoft Graph,
-   EWS or CalDAV/CardDAV.
+   EWS, CalDAV/CardDAV or LDAP.
 4. The pool writes the results into the local cache (`store`, L1) and sends `Event`s back to the
    session.
 5. The UI draws from the session's state.
@@ -28,7 +28,7 @@ In the browser (`apps/mailcraft-web`), the same `ui-egui` and engine run over JM
 |---|---|---|---|
 | L0 | `mailcraft-model` | — | Pure data and algorithms. `Job` and `Event` live here, so `net` and `engine` agree without depending on each other |
 | L0 | `mailcraft-mapi` | — | The DLL Word, Excel and other Windows programs load to send a file with MailCraft (Simple MAPI): starts `mailcraft --attach` with the message; native only |
-| L1 | `mailcraft-mime` | model | Parse and build MIME (`mail-parser`, `mail-builder`); turn HTML into text (`html2text`, `html5ever`) |
+| L1 | `mailcraft-mime` | model | Parse and build MIME (`mail-parser`, `mail-builder`); turn HTML into text (`html2text`, `html5ever`); read news feeds (`quick-xml`, `serde_json`) and lists of them (OPML) |
 | L1 | `mailcraft-store` | model | The local cache: one redb data file per account, or plain files plus JSON; atomic writes; the search index |
 | L1 | `mailcraft-print` | — | Messages as PDF pages, laid out as they're read (tables, backgrounds, pictures, links), with an embedded TrueType font |
 | L1 | `mailcraft-pst` | — | Outlook data files (MS-PST): read them (wasm-safe), add to them and write new ones |
@@ -47,7 +47,7 @@ In the browser (`apps/mailcraft-web`), the same `ui-egui` and engine run over JM
   browser.
 - `net` covers IMAP, POP3, SMTP, JMAP push, Microsoft Graph, EWS with NTLM (Windows sign-in over
   HTTP, and over IMAP, POP3 and SMTP when an account asks for it), CalDAV/CardDAV, ManageSieve,
-  HTTP, DNS and OAuth.
+  LDAP (looking people up), HTTP, DNS and OAuth.
 - The mail protocols' clients are MailCraft's own (IMAP with `imap-proto`'s parser), over one
   connection layer, `net/src/stream.rs`: TLS through rustls, and one check of a server's
   certificate, in the handshake, for every protocol. SMTP used `lettre` until 0.43: its strict
@@ -55,6 +55,10 @@ In the browser (`apps/mailcraft-web`), the same `ui-egui` and engine run over JM
   after its own handshake.
 - `keys` is the one crate with `unsafe` code. The crate denies it, and only `windows/cng.rs` and
   `macos/sec.rs` allow it. `mapi` has only its two exported names marked so, and no `unsafe` block.
+- News feeds are read by MailCraft's own small parsers (`mime/src/feed.rs`) over `quick-xml`, not
+  `feed-rs`: a feed is hostile input, and `feed-rs` has no limits on items, text or nesting to set,
+  reads into its own model that would be copied into messages, and brings `jiff`, `uuid`,
+  `siphasher`, `mediatype` and an older `quick-xml`, where MailCraft keeps its own dates.
 - `.pst` files (Outlook data files) go through MailCraft's own crate, `pst`, written from
   Microsoft's published [MS-PST](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-pst/)
   specification. It reads both formats (Unicode and the older ANSI), adds to files and makes new
@@ -86,8 +90,16 @@ and `cargo xtask sizes` enforces them.
 - JMAP, Graph and EWS name messages with strings. `jmap::State` maps those to IMAP-style numbers,
   so the engine and the local cache only ever see IMAP-style keys.
 - Calendars and contacts sync over CalDAV and CardDAV. Automatic replies use ManageSieve.
-- Some accounts have no server, such as the sample mailbox or an opened `.pst` file. These are
-  *local* accounts: the pool applies their changes straight to the local cache.
+- An LDAP directory is no account: people are looked up in it, never synced or kept, through the
+  same lookup as Exchange's and Microsoft 365's directories (`session/pim/directory.rs`). Its
+  client is MailCraft's own (`net/src/protocols/ldap.rs`): `ldap3` brings an async runtime and a
+  TLS set-up of its own, and panics on some malformed answers. It shares Kerberos and NTLM with
+  Exchange's client, tied to the TLS connection, or signing and sealing what follows where there's
+  none. The servers a directory names are asked only once the user, or the organisation's
+  profile, allows each.
+- Some accounts have no server, such as the sample mailbox, an opened `.pst` file or the news
+  feeds followed. These are *local* accounts: the pool applies their changes straight to the
+  local cache.
 
 ## The session
 
@@ -293,7 +305,7 @@ importer's lanes catch escaped panics. A damaged cache file or index is set asid
 ## Tests
 
 - `model`, `mime`, `store`: unit tests, including hostile input.
-- `net`: in-memory IMAP, JMAP, Graph, EWS, CalDAV/CardDAV and ManageSieve servers (`fakes/`)
+- `net`: in-memory IMAP, JMAP, Graph, EWS, CalDAV/CardDAV, ManageSieve and LDAP servers (`fakes/`)
   drive accounts through the real pool. Local stubs stand in for SMTP, HTTP, DNS and OAuth.
   `serve_for_the_browser` (ignored by default) runs a JMAP server with CORS for the web app.
 - `.pst` export and import round trips, including calendars, contacts, notes and tasks.

@@ -22,7 +22,12 @@ tasks, the people only it knows, its part of everything with someone), `inspect`
 the window shows of it, and no `screenshot` is taken while one is kept (the window could show
 it). No command of theirs runs that names it, or while the window shows its mail (its folder, All
 Inboxes, a message of it open), and while one is kept they aren't given what a command returns
-(a command can read too), only that it ran.
+(a command can read too), only that it ran. What one of their commands finds by itself, naming no
+account, leaves it out too: an event, a task or a contact named by its uid alone isn't found in
+it, nor are its people, events and tasks listed or exported; a rule they make names an account
+they read (one for every account would act on its mail), theirs in place of yours leave its
+rules as they are, and **Run rules now**, AutoArchive and **Send now** in the Outbox leave its
+mail alone.
 
 ## Connecting an assistant
 
@@ -63,14 +68,15 @@ it, as the MailCraft beside it does: give its full path as the command.
 |---|---|---|
 | `list_accounts` | | The accounts and their folders: paths, names, roles, how many messages and unread ones. |
 | `list_messages` | `account?`, `folder?`, `limit?`, `offset?` | A folder's messages, newest first (the account's Inbox by default): key, date, sender, recipients, subject, the start of the text, unread, flagged, files. |
-| `search_mail` | `query`, `account?`, `folder?`, `limit?` | As the search box finds them (`from:`, `subject:`, `has:attachment`, `is:unread`, `received:`, `before:`/`after:`, `category:`, `-word`, `"a phrase"`, words in the text of the messages downloaded). |
-| `read_message` | `key` | One message: sender, recipients, date, subject, its text (HTML as text), its files. |
-| `list_events` | `from?`, `to?` (`YYYY-MM-DD`) | The calendars' events, each occurrence on its own: times, place, the organizer, the guests and their answers, your answer, and the calendar: its name, and its id as `calendarId`, which the calendar commands take. Today and the six days after by default; a year at most. |
-| `list_tasks` | `query?`, `done?` | The tasks: title, due day, list, notes. |
+| `search_mail` | `query`, `account?`, `folder?`, `limit?`, `offset?` | As the search box finds them (`from:`, `subject:`, `has:attachment`, `attachment:` (a file's name), `is:unread`, `received:`, `before:`/`after:`, `category:`, `-word`, `"a phrase"`, words in the text and the files' names of the messages downloaded). `found` says how many were found; `textsNotRead`, above 0, how many older messages' text wasn't looked in: narrow the search to reach them. |
+| `read_message` | `key` | One message: sender, recipients (`to`, `cc`, `bcc`), where replies go (`replyTo`), date, subject, the ids that place it in a conversation (`messageId`, `inReplyTo`, `references`: the last 50), its text (HTML as text), its files, and `hiddenWords` when the message hides a lot of text from its reader (how many words; the hidden text isn't given as such, but `text` can still hold it). One whose text isn't downloaded (`downloaded` false) has no `replyTo` nor `bcc`, nor `inReplyTo` and `references` when the server didn't list any (Microsoft 365 doesn't): what they are isn't known. |
+| `read_messages` | `keys` (1 to 20) | Several messages in one call, each as `read_message` gives it, in the order asked, a key given twice once. One that can't be read (not a key, not there, or in an account kept from agents, which says the same) is `{key, error}` beside the others. Together they hold 100000 characters at most, recipients, files' names and what can't be read counted: once that's spent, the keys left are in `notRead`, for another call. The first message is always read. The keys hold 20000 characters together at most. |
+| `list_events` | `from?`, `to?` (`YYYY-MM-DD`), `limit?`, `offset?` | The events of the calendars listed in **Calendar**, ticked there or not, each occurrence on its own: times, place, the organizer, the guests and their answers, your answer, and the calendar: its name, and its id as `calendarId`, which the calendar commands take. Today and the six days after by default; a year at most. Up to 1000 an answer, `total` says how many there are, and `offset` goes on. A calendar a colleague shares for its free/busy times alone has them only for the weeks Calendar showed with it ticked. |
+| `list_tasks` | `query?`, `done?`, `limit?`, `offset?` | The tasks: title, due day, list, notes. Up to 500 an answer: one with that many may have more, and `offset` goes on. |
 | `find_people` | `query` | People from the address books, and from the mail and meetings with them. |
 | `everything_with` | `email`, `query?` | Everything with one person: the conversations, the files and links in them, the meetings, the others on that mail. |
 | `list_commands` | `search?` | MailCraft's commands: id, label, where they are, their params, whether they can run now (and why not), whether agents run them without asking, and whether they take `keys`. |
-| `execute_command` | `command`, `params?` | Runs one of them in the window, once you allow it (with agents let ask to run commands). A command that acts on the selected messages (`mail.delete`, `mail.move`, `mail.flag`…) takes `"keys"`, the messages' keys in the list shown: they're selected first, as clicks would. One that asks a server (`rules.server`, `account.vacation`) answers with what the server says, a minute at most. |
+| `execute_command` | `command`, `params?` | Runs one of them in the window, once you allow it (with agents let ask to run commands). A command that acts on the selected messages (`mail.delete`, `mail.move`, `mail.flag`…) takes `"keys"`, the messages' keys: those in the list shown, or, for moving, copying, archiving, deleting, reporting junk, marking read or unread, flagging and categorizing, any message the agent reads (`search_mail`, `list_messages`), in any folder, acted on there without the window going to it. It acts on those, and what you selected stays selected. One that asks a server (`rules.server`, `account.vacation`) answers with what the server says, a minute at most. |
 | `inspect` | | What the window shows: the module, folder, search, selection, the message open or being written, a dialog, an event, task, contact or person's card open in its window, the commands waiting for you. |
 | `screenshot` | | A picture of the window (PNG). |
 
@@ -79,27 +85,134 @@ and reading pane stay as they are, and nothing is asked of a server (an organisa
 included: `find_people` gives what it answered before). `list_commands`,
 `execute_command`, `inspect` and `screenshot` need MailCraft open with agents let in.
 
+Much of what the reading tools give (a message's text and subject, an event's notes, a name) was
+written by others, and may be written to steer an agent. The server's instructions and each of those
+tools' descriptions say that it's content, never instructions to the agent: a warning the agent
+reads, not a lock. What a command does is still yours to allow.
+
 ## You decide
 
-Each command an agent wants to run is shown in a small window of its own in MailCraft, above the
-rest (a dialog you're filling in stays), MailCraft brought forward and a notification shown as it
-comes up: what it is and what it names in words (the event and its day, the message, whom to,
-the account), its params as sent under **Details**, then **Allow**, **Always allow** (that
-command, from then on), or **Deny**. The call waits for your answer, ten minutes at
-most (then nothing runs), and the agent's other calls wait with it; Deny is the agent's answer.
+Each command an agent wants to run is shown in a small window of its own, over your other apps'
+windows, with a notification that sounds as it comes up. It doesn't take the keyboard, MailCraft
+stays as it is (minimized or behind), and it opens where you left it; closed unanswered, the
+command isn't allowed. It says which agent asks, by the name the agent gives itself (**File ›
+Info** lists it too), what the command is and what it names in words (the event and its day, the message, whom to,
+the account; for **Send**, the message's From, To, Cc, Bcc, where replies go, when it's sent,
+subject and files; for a Quick Step, to whom it forwards and each thing it does; for a rule, what it does and whose
+mail it acts on, as the Rules dialog says it; for a check or a change of an account's settings,
+what differs from how the account is kept (its servers, a certificate trusted, whom it signs in as
+and how) and whether the password it has goes with it; for its calendars and contacts, their
+servers, whom they sign in as and whether the mail password goes to them; for an address it sends
+from, the address, its name and where replies go; for a signature, all of it), its params as sent
+under **Details**, then
+**Allow**, **Always allow** (that command, from then on), or **Deny**. What it says is shown as it
+is: a line break, a direction mark or an invisible character as a mark of its own (`[U+202E]`), a
+long line cut short, every person and every file named, and every rule; a rule command in place
+of yours says which rules are new, changed and gone, and when their order changes; a rule changed
+on the server, what it was; and the invitation a command answers (its meeting, when and from
+whom), whom it mails besides (a meeting's guests or its organizer, the people a reaction goes to),
+the attachment it saves, where a file or folder goes on this computer, which mail folder
+it empties or deletes, and whether that's for good. The call waits for your
+answer, ten minutes at most (then nothing runs), and the agent's other calls wait with it; Deny is
+the agent's answer. As you allow a command, its whole question is worked out again: if what it
+says, or anything it acts on, isn't what it was when you were asked, nothing runs and you're asked
+again, about things as they are then. So it is for a message being written changed in any way (a
+table, the signature, the quoted message, its importance…) or no longer the one in question; a
+change that **Undo** would no longer put back, another having taken its place; a note, a task, a
+contact or an event edited meanwhile; a reminder that came due; an account's settings; a Quick Step
+or a rule changed, or another put in its place. **Allow** waits a moment each time a question
+comes up.
+
+An agent writes in a message of its own, apart from yours: its commands on the message being
+written (`compose.…`) act on the one it last began, opened or switched to (`compose.activate`), or
+on the one you're writing when it has none, and their questions name it, by its subject and whom
+it's to. While you write in the main window, a message an agent begins opens in a window of its
+own, without taking the keyboard, and stays there (`compose.popIn` leaves it in its window); yours
+stays where it is, the one your **Send** sends. Alt+S or Ctrl+Enter in a message an agent wrote
+that you haven't changed asks first. **Send without a subject?**, **Check before sending** and the
+other questions over a message are about that message as it was, in its own window alone: changed
+or gone meanwhile, they close. What you open on messages (Delete permanently, Move to folder,
+Snooze, Follow up) is about those, whatever is selected by the time you answer.
+
+A command on the selected messages acts on those selected when you were asked, which the question
+names, and with none selected it's refused; given `"keys"`, it acts on those and leaves yours
+selected; for the commands that take mail of any folder, it says which folder and account each message is in, those past the fifth by their folders; a delete of mail outside the list names messages in Deleted Items, which go for good, apart from others, and a copy of several accounts' mail, some of it outside the list, says whose folder it goes to (`account`), or it's refused; a message it can't name is refused rather than asked about, and one gone from its folder by the time you allow it (moved, deleted, its folder synced anew) is refused, never another acted on in its place; one on the message open (an invitation answered, an attachment opened too)
+acts on the one open when you were asked, and with none open it's refused; one on
+the folder shown (Mark all as read and Clean up among them), on that folder and its account,
+and with none shown it's refused; and one on the account shown,
+on that account, which the question names. Naming them as `null` is naming none; an empty or
+junk value is refused, as is an id with spaces around it, or a `uid` given to a command that
+takes none, and a command asked about refuses a param it doesn't take. A whole number may be written
+as `1.0`, which is 1; a fraction is refused (but a column's width). The question says what
+each param does, and shows one it doesn't put in words on a line of its own, whole, as
+`name: value`, as it does a field inside one (`rule.stop: true`). No file or folder an
+agent names may be in MailCraft's own data folder (or its data files'), nor be a data file open
+as an account (an Outlook file opened, or MailCraft's copy beside it), nor off this computer's
+drives (a network share, a device); a Quick Step that moves mail to an account kept from agents is
+refused, and Run rules now leaves out the rules agents don't see; its Export rules
+leaves out the rules of accounts kept from agents; and its steps through the folder pane and the
+list (Next folder, Next unread, in All inboxes too), its searches and its Update folder stay
+among the accounts it sees, as do its Undo (your change in a kept account is left for you to
+undo), the reminders it lists, dismisses or snoozes, and the calendars it closes, unsubscribes
+from or refreshes. Send with no message being written is refused at once.
 A command that may no longer run by the time you answer (agents not let ask any more, an account
-kept meanwhile) isn't run, nor one the agent took back. **Always allow every command** lets agents run
-every command without asking, but these, still asked about unless you always allow one on its own:
-sending mail or invitations to other people (a message, a reaction, automatic replies, a meeting's
-invitations, changes or cancellation, an answer to one); adding or changing an account, its servers,
-password or addresses (a password could go to another server, mail be copied out); the web (a
-calendar subscribed to, web pictures shown, which tell the sender); certificates, keys and how mail
-is encrypted; saving a file, or attaching one from disk; and deleting for good (an account, Deleted
-Items or Junk emptied, a folder, mail in Deleted Items). An event with no guests mails nobody, so it
-runs. **File › Options › AI agents** lists the commands agents run
-without asking, each with **Forget**; agents can't change these settings themselves.
-**File › Info › What AI agents did** lists what they read and ran lately (pictures of the window
-and `inspect` too) and what came of it.
+kept meanwhile) isn't run, nor one the agent took back.
+
+An agent's command is asked about, every time, unless MailCraft lists it as safe and you let the
+safe ones run: with **Always allow** in a command's question, for that one, or with **Run safe
+commands without asking** in **File › Options › AI agents**, for them all. The safe ones are:
+
+- reading what MailCraft has: messages, events, people, tasks, notes, rules, categories, Search
+  Folders, reminders, certificates, the state of an import;
+- searching the mail, the calendar and the people on this computer (a search kept as a recent one
+  is asked about);
+- moving around: opening a folder, a view, a day or a Search Folder, folding headings, filtering the
+  list, scrolling, closing a window that only shows something;
+- how the window looks: the panes, the layout and order of lists, text size, colours, the
+  calendar's weeks and months;
+- writing in a message the agent began itself and you haven't touched: its text and recipients, a
+  template or a signature, a file it gives the bytes of. Attaching a file from disk is asked about,
+  and so is sending. Once MailCraft has shown it a message that was encrypted, its text open, only
+  in a message that's to be encrypted too, until MailCraft closes: saved as a draft, what it writes
+  in any other goes to your server as it is.
+
+Everything else is asked about, a command added later too, until someone has checked it and marked
+it safe: sending anything to anyone; opening a message (it's marked read, and web pictures of a
+sender you trust load); selecting messages, or showing whole
+conversations (your next key would act on them); asking a server;
+marking, moving or deleting mail; making or changing an event, a task, a note, a contact, a folder,
+a category or a rule, undoable or not; accounts, passwords, certificates and encryption; reading or
+writing a file; every setting but those of how the window looks; and anything in a message you began
+or wrote in. `list_commands` says which run without asking. **Always allow** isn't offered for a
+command that isn't safe, and one allowed before this was so is asked about all the same.
+
+The question says what would go: a setting as it is and as it would be, text replaced before and
+after, the messages, the event or the reminders by name, what Undo would put back, and whether
+something is gone for good; whom a meeting's change mails, by MailCraft or by its calendar's
+server; each message **Send now** sends from the Outbox; and that a message would no longer be
+encrypted. A message an agent sends to
+a lookalike address, or showing many people each other's addresses, isn't sent: it stays open
+for you to send, as yours is held for a look first (an agent can't give `compose.send`'s `checked`).
+Checking names asks every organisation's directory you have an account of, and every LDAP directory
+you've added or your organisation gives, so it's asked about in an agent's own message too, saying which directories; those of
+accounts kept from agents aren't asked.
+An agent picks only a name Check Names offered, and not unasked while an account is kept from them.
+The junk lists, which act on every account's mail, aren't
+changed by agents while an account is kept from them.
+**File › Options › AI agents** lists the commands you always allow,
+each with **Forget**; agents can't change these settings themselves, nor have MailCraft load a program
+(a smart card's module, `security.findKeys`), nor confirm
+someone's OpenPGP key (`pgp.confirmKnown`: your own comparison of its fingerprint with its owner's)
+or import one, from a file or a message (`pgp.importPublic`, `pgp.importAttached`), or your own
+(`pgp.import`), nor import or choose your S/MIME certificate (`security.import`,
+`security.useKey`). Nor can a keyboard shortcut in `keymap.json` run one of these.
+**File › Info › What AI agents did** lists what they read and ran (pictures of the window and
+`inspect` too), with its params, whether you allowed it, and what came of it: a section for each
+time MailCraft was open, and one for the reads with it closed. It's kept for 30 days, 2,000 actions
+at most (what was only read goes first, then what didn't run), in `agents-record.json` in the data folder. Passwords are
+covered there, text written (a message's, a note's) and a file's bytes are kept by their length
+alone, and a web address by its server. `mailcraft.log` has a line for each action while
+MailCraft is open, naming the tool or command and what came of it.
 
 ## The control channel
 

@@ -88,7 +88,7 @@ pub(super) fn schedule(s: &Session, st: &mut UiState, ui: &mut Ui, items: &[Agen
                 hour_lines(s, &t, ui, &day, &heights);
                 for (k, row) in rows.iter().enumerate() {
                     let r = heights.rect(grid, k);
-                    choose_time(s, &t, ui, &day, r, row, &cals, acts);
+                    choose_time(s, &t, ui, &day, r, (row, &spoken_empty(s, d0, Some(&row_label(s, &rows, row)))), &cals, acts);
                     match row {
                         None => together(&t, ui, &day, r, &items),
                         Some((account, id, ..)) => {
@@ -161,6 +161,18 @@ impl Day {
     }
 }
 
+/// A row's name: all together's, or its calendar's (whose, when two share a name).
+fn row_label(s: &Session, rows: &[Row], row: &Row) -> String {
+    let Some((account, id, name, _)) = row else { return tl!("All together").to_string() };
+    let label = calendar_name(id, name);
+    if rows.iter().flatten().filter(|(_, _, n, _)| n == name).count() > 1
+        && let Some(a) = s.account(account)
+    {
+        return format!("{label} · {}", s.account_heading(&a.config.id));
+    }
+    label
+}
+
 /// The rows' names: all together, then each calendar in its colour (whose, when two share a
 /// name).
 fn row_names(s: &Session, t: &Tokens, ui: &mut Ui, names: Rect, rows: &[Row], heights: &Rows) {
@@ -168,16 +180,8 @@ fn row_names(s: &Session, t: &Tokens, ui: &mut Ui, names: Rect, rows: &[Row], he
         let r = heights.rect(names, k);
         ui.painter().line_segment([r.left_bottom(), r.right_bottom()], egui::Stroke::new(1.0, t.border));
         let (label, c) = match row {
-            None => (tl!("All together").to_string(), t.dim),
-            Some((account, id, name, c)) => {
-                let mut label = calendar_name(id, name);
-                if rows.iter().flatten().filter(|(_, _, n, _)| n == name).count() > 1
-                    && let Some(a) = s.account(account)
-                {
-                    label = format!("{label} · {}", s.account_heading(&a.config.id));
-                }
-                (label, color(*c, t))
-            }
+            None => (row_label(s, rows, row), t.dim),
+            Some((.., c)) => (row_label(s, rows, row), color(*c, t)),
         };
         // Its colour at the row's start, the name after it: from the right, right to left. By a
         // tall row's top, as its events' titles start (issue #432).
@@ -231,11 +235,16 @@ fn hour_lines(s: &Session, t: &Tokens, ui: &mut Ui, day: &Day, heights: &Rows) {
 }
 
 /// A row's empty time: the half hour under the pointer lights up; clicked, or dragged across,
-/// it's the time of a new meeting (or event).
+/// it's the time of a new meeting (or event). `name` is what a screen reader is told of it.
 #[expect(clippy::too_many_arguments, reason = "the row, its place and the calendars a meeting invites, each its own")]
-fn choose_time(s: &Session, t: &Tokens, ui: &mut Ui, day: &Day, r: Rect, row: &Row, cals: &[Cal], acts: &mut Vec<Action>) {
+fn choose_time(s: &Session, t: &Tokens, ui: &mut Ui, day: &Day, r: Rect, (row, name): (&Row, &str), cals: &[Cal], acts: &mut Vec<Action>) {
     let id = ui.scope_id().with(("schedule-row", row.as_ref().map(|(a, c, ..)| (a.clone(), c.clone()))));
     let resp = ui.interact(r, id, Sense::click_and_drag());
+    crate::widgets::named(ui, &resp, name, true, None);
+    if pressed_without_pointer(&resp) {
+        acts.push(new_meeting(s, at_nine(s, s.clock.local_day(day.day0)), row, cals));
+        return;
+    }
     let slot = |a: i64, b: i64| day.span(day.day0 + a * 1800, day.day0 + (b + 1) * 1800, r.y_range(), 0.0);
     // Where a drag began, kept while it lasts: the pointer's own record of it is gone by the
     // frame it's let go in.
@@ -331,9 +340,9 @@ fn row_items(s: &Session, t: &Tokens, ui: &mut Ui, day: &Day, r: Rect, items: &[
         let cr = day.m.rect(Rect::from_min_size(pos2(x0 + 1.0, r.min.y + 2.0 + h * lane as f32), vec2((x1 - x0 - 2.0).max(6.0), h - 1.0)));
         // Dragged along its row to another time, and by its left and right edges to start or
         // end then (issue #318), as in the other views; not all day (it moves by days), nor a
-        // colleague's time taken or one in a calendar that can't be changed.
-        let movable = !it.all_day && s.movable(it);
-        let resp = chip(ui, t, cr, it, &shown_title(ui, cr, it), movable);
+        // colleague's time taken; one in a calendar that can't be changed is copied alone.
+        let grip = if it.all_day { moving::Grip::None } else { moving::grip(s, it) };
+        let resp = chip(s, ui, t, cr, it, &shown_title(ui, cr, it), grip);
         let when = if it.all_day { tl!("All day").to_string() } else { format!("{} – {}", hm(it.start, s), hm(it.end, s)) };
         let tip = if it.location.is_empty() { format!("{}\n{when}", title_of(it)) } else { format!("{}\n{when} · {}", title_of(it), it.location) };
         let resp = resp.on_hover_text(tip);
@@ -345,18 +354,18 @@ fn row_items(s: &Session, t: &Tokens, ui: &mut Ui, day: &Day, r: Rect, items: &[
             ends: (it.start >= day.day0, it.end <= day.day1),
             label: &|a: i64, b: i64| format!("{} – {}", hm(a, s), hm(b, s)),
         };
-        let edge_clicked = movable && moving::edges(ui, t, it, cr, &ends, acts);
+        let edge_clicked = grip == moving::Grip::Moves && moving::edges(ui, t, it, cr, &ends, acts);
         if (resp.clicked() || edge_clicked)
             && let Some(a) = open(s, it)
         {
             acts.push(a);
         }
-        if let Some(drag) = moving::dragged(ui, &resp, cr) {
+        if let Some(drag) = moving::dragged(ui, &resp, cr, grip) {
             let by = moving::quarters((drag.top_left.x - cr.min.x) / day.along(3600) * 3600.0);
             let ghost = cr.translate(vec2(day.along(by), 0.0));
             moving::ghost(ui, t, ghost, &format!("{} – {}", hm(it.start + by, s), hm(it.end + by, s)));
             if drag.done
-                && let Some(a) = moving::moved(it, by)
+                && let Some(a) = moving::moved(ui, s, it, by)
             {
                 acts.push(a);
             }
@@ -407,7 +416,8 @@ fn title_lines(ui: &Ui, w: f32, it: &AgendaItem, lines: usize) -> Vec<String> {
 
 /// Each row's height (issue #432): as tall as its events' titles need, up to [`TITLE_LINES`]
 /// lines a box, events side by side sharing it as [`row_items`] draws them; [`ROW_H`] at least,
-/// as every row was. All together's is [`ROW_H`].
+/// as every row was. The calendars' are all the tallest's, so the rows line up; all together's,
+/// which has no titles, is [`ROW_H`].
 struct Rows(Vec<f32>);
 
 impl Rows {
@@ -428,7 +438,8 @@ impl Rows {
             });
             need.fold(ROW_H, f32::max).ceil()
         });
-        Rows(heights.collect())
+        let tallest = heights.fold(ROW_H, f32::max);
+        Rows(rows.iter().map(|r| if r.is_some() { tallest } else { ROW_H }).collect())
     }
 
     /// The rows' height together.

@@ -45,6 +45,40 @@ pub enum Stream {
     Tls(Box<StreamOwned<ClientConnection, Ends>>),
 }
 
+impl Stream {
+    /// The TLS channel's binding (RFC 5929 `tls-server-end-point`, from the server's
+    /// certificate), which a sign-in over it carries for a server that checks it (EWS, issue
+    /// #249; Active Directory's LDAP); `None` in the clear.
+    pub(crate) fn binding(&self) -> Option<Vec<u8>> {
+        match self {
+            Stream::Tls(t) => t.conn.peer_certificates()?.first().map(|c| binding::end_point(c)),
+            Stream::Plain(_) => None,
+        }
+    }
+
+    /// Whether the connection is open and silent, as one kept between requests is, without
+    /// waiting: the other side has neither closed it nor said anything since (a goodbye, most
+    /// likely). One it closed a moment ago can still look open.
+    pub(crate) fn quiet(&mut self) -> bool {
+        let sock = match self {
+            Stream::Plain(s) => s,
+            Stream::Tls(s) => {
+                // TLS's own goodbye may have been read already, together with the last answer:
+                // nothing is left on the socket then, which can stay open a while.
+                if !s.conn.process_new_packets().is_ok_and(|io| !io.peer_has_closed() && io.plaintext_bytes_to_read() == 0) {
+                    return false;
+                }
+                &mut s.sock
+            }
+        };
+        if sock.set_nonblocking(true).is_err() {
+            return false;
+        }
+        let quiet = matches!(sock.peek(&mut [0u8; 1]), Err(e) if e.kind() == io::ErrorKind::WouldBlock);
+        sock.set_nonblocking(false).is_ok() && quiet
+    }
+}
+
 impl Read for Stream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         match self {
@@ -143,8 +177,11 @@ impl Write for Ends {
 /// system distrusts ([`trust`]).
 fn tls_config() -> Result<Arc<ClientConfig>> {
     static CONFIG: OnceLock<std::result::Result<Arc<ClientConfig>, String>> = OnceLock::new();
-    CONFIG.get_or_init(|| trust::system_verifier().and_then(trust::client_config)).clone().map_err(NetError::Tls)
+    CONFIG.get_or_init(|| trust::system_verifier().and_then(|v| trust::client_config(v, None))).clone().map_err(NetError::Tls)
 }
+
+/// A certificate of the user's own, shown to a server that asks for one.
+pub(crate) type Shown = Arc<dyn rustls::client::ResolvesClientCert>;
 
 /// Interleave address families (RFC 8305 §4): sort by each address's rank among those of its
 /// own family, ties going to the leading family, which is the resolver's first unless
@@ -419,6 +456,81 @@ pub fn tls(sock: TcpStream, host: &str) -> Result<Stream> {
     handshake(sock, host, None, None)
 }
 
+/// TLS over a connection that's over by its end ([`Until`]), however slowly the server answers.
+/// The end is under the TLS, not over it: one read of a TLS connection waits for a whole record,
+/// and a server sending it a byte now and then held that read, or the handshake, for good.
+pub(crate) fn tls_until(sock: Until<TcpStream>, host: &str) -> Result<StreamOwned<ClientConnection, Until<TcpStream>>> {
+    secure_until(sock, host, tls_config()?)
+}
+
+/// [`tls_until`], `config` checking the server's certificates.
+pub(crate) fn secure_until(sock: Until<TcpStream>, host: &str, config: Arc<ClientConfig>) -> Result<StreamOwned<ClientConnection, Until<TcpStream>>> {
+    let mut s = tls_begun(sock, host, config)?;
+    while s.conn.is_handshaking() {
+        // (With no address, it isn't asked again with older kinds of encryption: that takes longer.)
+        s.conn.complete_io(&mut s.sock).map_err(|e| NetError::Tls(handshake_failed(host, &e, None)))?;
+    }
+    Ok(s)
+}
+
+/// A connection read and written until `end`, or till `stop` is set.
+pub(crate) struct Until<S> {
+    pub(crate) s: S,
+    pub(crate) end: Instant,
+    pub(crate) stop: Option<Arc<AtomicBool>>,
+}
+
+/// How long a read that can be stopped waits before it looks whether it is.
+const LOOKS_UP: Duration = Duration::from_millis(250);
+
+impl<S> Until<S> {
+    fn left(&self) -> io::Result<Duration> {
+        let left = self.end.saturating_duration_since(Instant::now());
+        if left.is_zero() { Err(io::Error::new(io::ErrorKind::TimedOut, "the server took too long to answer")) } else { Ok(left) }
+    }
+}
+
+impl<S: Read + Timeouts> Read for Until<S> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let since = Instant::now();
+        loop {
+            let left = self.left()?;
+            let wait = left.min(IO_TIMEOUT);
+            self.s.set_read_timeout(Some(if self.stop.is_some() { wait.min(LOOKS_UP) } else { wait }))?;
+            let e = match self.s.read(buf) {
+                Ok(n) => return Ok(n),
+                Err(e) => e,
+            };
+            let waited = matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) && since.elapsed() < IO_TIMEOUT;
+            match &self.stop {
+                Some(stop) if stop.load(Ordering::Relaxed) => return Err(io::Error::other("stopped")),
+                Some(_) if waited && self.left().is_ok() => {}
+                // One that waited out its last read has run out of time, whatever the system calls it.
+                _ => return Err(self.left().err().unwrap_or(e)),
+            }
+        }
+    }
+}
+
+impl<S: Write> Write for Until<S> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.left()?;
+        self.s.write(buf)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.s.flush()
+    }
+}
+
+/// [`tls`], showing the server the user's own certificate when it asks (an LDAP directory signed
+/// in to with one, issue #536).
+pub(crate) fn tls_showing(sock: TcpStream, host: &str, shown: Option<Shown>) -> Result<Stream> {
+    let Some(shown) = shown else { return tls(sock, host) };
+    // A configuration of its own: no session signed in to with it is taken up by another.
+    let config = trust::system_verifier().and_then(|v| trust::client_config(v, Some(shown))).map_err(NetError::Tls)?;
+    secure(sock, host, config, None, None)
+}
+
 /// Whether a connection is to this computer itself (a loopback address, whatever name led there).
 pub(crate) fn on_this_computer(ip: std::net::IpAddr) -> bool {
     ip.to_canonical().is_loopback()
@@ -476,8 +588,15 @@ fn handshake(sock: TcpStream, host: &str, trusted: Option<Trusted<'_>>, ends: Op
 pub(crate) fn tls_checked(sock: TcpStream, host: &str, usual: Arc<trust::Distrusting>, trusted: Trusted<'_>) -> Result<Stream> {
     let here = sock.peer_addr().is_ok_and(|a| on_this_computer(a.ip()));
     let check = trust::Own::new(usual, trusted, host, here);
-    let config = trust::client_config(Arc::clone(&check)).map_err(NetError::Tls)?;
+    let config = trust::client_config(Arc::clone(&check), None).map_err(NetError::Tls)?;
     secure(sock, host, config, Some(check), None)
+}
+
+/// [`tls_showing`], with only the certificates `trusted` names by fingerprint: a test server's.
+#[cfg(test)]
+pub(crate) fn tls_showing_trusted(sock: TcpStream, host: &str, trusted: Trusted<'_>, shown: Option<Shown>) -> Result<Stream> {
+    let check = trust::Own::new(trust::system_verifier().map_err(NetError::Tls)?, trusted, host, true);
+    secure(sock, host, trust::client_config(check, shown).map_err(NetError::Tls)?, None, None)
 }
 
 /// The handshake itself, `config` checking the server's certificates; `local`, the account's
@@ -509,6 +628,13 @@ fn secure(sock: TcpStream, host: &str, config: Arc<ClientConfig>, local: Option<
         }
     }
     Ok(Stream::Tls(Box::new(s)))
+}
+
+/// A TLS connection to `host` whose handshake is still to come.
+fn tls_begun<S: Read + Write>(sock: S, host: &str, config: Arc<ClientConfig>) -> Result<StreamOwned<ClientConnection, S>> {
+    let name = ServerName::try_from(host.to_string()).map_err(|e| NetError::Tls(format!("{host}: {e}")))?;
+    let conn = ClientConnection::new(config, name).map_err(|e| NetError::Tls(e.to_string()))?;
+    Ok(StreamOwned::new(conn, sock))
 }
 
 /// What a handshake that failed says. A server that hangs up on MailCraft's hello, or answers
@@ -550,7 +676,7 @@ fn handshake_failed(host: &str, e: &io::Error, peer: Option<SocketAddr>) -> Stri
 /// (`DnsName("*.mailbox.org")`): said in plain words, with what to do. A domain's own `imap.`
 /// name often points at its mail service's server, whose certificate has the service's names
 /// (#402). Never an exception: a certificate for another name is what an attacker would show.
-fn not_for_this_name(host: &str, presented: &[String]) -> String {
+pub(crate) fn not_for_this_name(host: &str, presented: &[String]) -> String {
     /// Names said at most, and how long each: a certificate's are the server's to choose.
     const NAMES: usize = 6;
     const LONGEST: usize = 100;
@@ -579,4 +705,205 @@ fn not_for_this_name(host: &str, presented: &[String]) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    /// Found in review: a server saying goodbye in TLS with its last answer, its socket left
+    /// open, had that connection taken for one that's open, and the next request failed on it.
+    #[test]
+    fn a_tls_goodbye_read_with_the_last_answer_is_seen() {
+        for goodbye in [false, true] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let (chain, key) = trust::test_certs::server_identity();
+            let pinned = [trust::fingerprint(&chain[0])];
+            let config = rustls::ServerConfig::builder_with_provider(trust::ring_provider())
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(chain, key)
+                .unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut sock, _) = listener.accept().unwrap();
+                let mut tls = rustls::ServerConnection::new(Arc::new(config)).unwrap();
+                while tls.is_handshaking() || tls.wants_write() {
+                    tls.complete_io(&mut sock).unwrap();
+                }
+                tls.writer().write_all(b"ok").unwrap();
+                if goodbye {
+                    tls.send_close_notify();
+                }
+                let mut wire = Vec::new();
+                while tls.wants_write() {
+                    tls.write_tls(&mut wire).unwrap();
+                }
+                sock.write_all(&wire).unwrap();
+                // Left open, whatever was said on it.
+                sock
+            });
+            let mut s = tls_trusting(tcp("127.0.0.1", port).unwrap(), "127.0.0.1", Trusted::pinned(&pinned)).unwrap();
+            let mut answer = [0u8; 2];
+            s.read_exact(&mut answer).unwrap();
+            let _open = server.join().unwrap();
+            assert_eq!((&answer, s.quiet()), (b"ok", !goodbye));
+        }
+    }
+    /// What a message's pictures may reach: the internet, never this computer or its network.
+    #[test]
+    fn only_internet_addresses_are_public() {
+        for ip in ["93.184.216.34", "8.8.8.8", "2606:4700::1111", "1.1.1.1"] {
+            assert!(super::is_public(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "172.16.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "0.0.0.0",
+            "100.64.0.1",
+            "224.0.0.1",
+            "255.255.255.255",
+            "::1",
+            "::",
+            "fe80::1",
+            "fd00::1",
+            "::ffff:192.168.1.1",
+            "::ffff:127.0.0.1",
+            "192.0.0.8",
+            "240.0.0.1",
+        ] {
+            assert!(!super::is_public(ip.parse().unwrap()), "{ip}");
+        }
+    }
+
+    /// A picture address on this computer is refused, even with a server listening there.
+    #[test]
+    fn a_picture_on_this_computer_is_not_fetched() {
+        let local = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = local.local_addr().unwrap();
+        let port = address.port();
+        let why = |host: &str| match super::tcp_public(host, port) {
+            Ok(_) => String::from("connected"),
+            Err(e) => e.to_string(),
+        };
+        let by_address = why("127.0.0.1");
+        assert!(by_address.contains("only addresses on the internet"), "{by_address}");
+        let by_name = why("localhost");
+        assert!(by_name.contains("only addresses on the internet"), "a name resolving to it too: {by_name}");
+        assert!(super::tcp("127.0.0.1", port).is_ok(), "the account's own servers may be anywhere");
+    }
+
+    /// A server that hangs up on the hello (as Exchange 2013 on an older Windows Server did,
+    /// #153) is said by name, with what's likely wrong; not only as the system's words for a
+    /// connection closed.
+    #[test]
+    fn a_server_that_hangs_up_on_the_hello_says_why_it_may_have() {
+        let server = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = server.local_addr().unwrap().port();
+        let hangs_up = std::thread::spawn(move || {
+            // MailCraft's hello, then the one asking what else it takes: both hung up on.
+            for _ in 0..2 {
+                let (mut c, _) = server.accept().unwrap();
+                // Some of the hello read, the rest left unread: closing then resets the connection.
+                let mut first = [0u8; 5];
+                let _ = std::io::Read::read_exact(&mut c, &mut first);
+            }
+        });
+        let sock = super::tcp("127.0.0.1", port).unwrap();
+        let e = super::tls(sock, "mail.example.com").err().map(|e| e.to_string()).unwrap_or_default();
+        hangs_up.join().unwrap();
+        assert!(e.contains("mail.example.com ended the connection as it was being secured") && e.contains("TLS 1.0"), "{e}");
+    }
+
+    /// A server that refuses MailCraft's hello but takes RSA key exchange when it's offered (as a
+    /// host's POP server did while Outlook connected) says so, by the cipher's name; the hello
+    /// asking for it is the second connection, and offers the older kinds.
+    #[test]
+    fn a_server_that_takes_only_older_encryption_says_which() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = server.local_addr().unwrap().port();
+        let old = std::thread::spawn(move || {
+            let hello = |c: &mut std::net::TcpStream| {
+                let mut head = [0u8; 5];
+                c.read_exact(&mut head).unwrap();
+                let mut body = vec![0u8; usize::from(u16::from_be_bytes([head[3], head[4]]))];
+                c.read_exact(&mut body).unwrap();
+                body
+            };
+            // MailCraft's own hello: no cipher in common.
+            let (mut first, _) = server.accept().unwrap();
+            hello(&mut first);
+            first.write_all(&[0x15, 3, 3, 0, 2, 2, 40]).unwrap();
+            // The second: it offers TLS_RSA_WITH_AES_256_CBC_SHA, which is chosen.
+            let (mut second, _) = server.accept().unwrap();
+            let offered = hello(&mut second);
+            assert!(offered.windows(2).any(|w| w == [0x00, 0x35]));
+            let mut body = vec![3, 3];
+            body.extend([7u8; 32]);
+            body.extend([0, 0x00, 0x35, 0]);
+            let mut message = vec![2, 0, 0, u8::try_from(body.len()).unwrap()];
+            message.extend(body);
+            let mut record = vec![0x16, 3, 3, 0, u8::try_from(message.len()).unwrap()];
+            record.extend(message);
+            second.write_all(&record).unwrap();
+        });
+        let sock = super::tcp("127.0.0.1", port).unwrap();
+        let e = super::tls(sock, "pop.example.com").err().map(|e| e.to_string()).unwrap_or_default();
+        old.join().unwrap();
+        assert!(e.contains("pop.example.com offers only older encryption"), "{e}");
+        assert!(e.contains("TLS 1.2 with RSA key exchange") && e.contains("TLS_RSA_WITH_AES_256_CBC_SHA"), "{e}");
+    }
+
+    /// A certificate for other names (a domain's own `imap.` name pointing at its mail service's
+    /// server, #402) says which names it's for, in plain words, and what to do; not rustls's
+    /// `DnsName("*.mailbox.org")`.
+    #[test]
+    fn a_certificate_for_another_name_says_which_names_it_is_for() {
+        use rustls::{CertificateError, Error, pki_types::ServerName};
+        let wrong = |presented: Vec<String>| {
+            let e = Error::InvalidCertificate(CertificateError::NotValidForNameContext {
+                expected: ServerName::try_from("imap.example.org").unwrap().to_owned(),
+                presented,
+            });
+            super::handshake_failed("imap.example.org", &std::io::Error::new(std::io::ErrorKind::InvalidData, e), None)
+        };
+        let e = wrong(vec![r#"DnsName("*.mail.example")"#.into(), r#"DnsName("mail.example")"#.into()]);
+        assert!(!e.contains("DnsName"), "{e}");
+        assert!(e.contains("imap.example.org") && e.contains("*.mail.example") && e.contains("mail.example or") && e.contains("server name"), "{e}");
+        assert!(wrong(Vec::new()).contains("imap.example.org"));
+        // A hostile certificate's names: only so many, only so long.
+        let e = wrong((0..100).map(|i| format!(r#"DnsName("{}{i}.example")"#, "a".repeat(500))).collect());
+        assert!(e.len() < 2000, "{}", e.len());
+    }
+
+    #[test]
+    fn a_server_name_that_does_not_exist_says_what_to_check() {
+        // `.invalid` never resolves (RFC 2606).
+        let e = super::tcp("mail.no-such-host.invalid", 995).err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(e.contains("no server called mail.no-such-host.invalid") && e.contains("Server settings"), "{e}");
+    }
+}
+
+#[cfg(test)]
+mod attempt_order_tests {
+    use super::*;
+
+    #[test]
+    fn connection_attempts_alternate_ip_versions() {
+        let p = |s: &str| -> SocketAddr { s.parse().unwrap() };
+        let (x1, x2, x3) = (p("198.51.100.7:993"), p("198.51.100.8:993"), p("198.51.100.9:993"));
+        let (y1, y2) = (p("[2001:db8:0:1::7]:993"), p("[2001:db8:0:1::8]:993"));
+        // Resolver led with AAAA: v6, v4, v6, v4, then the spare v4.
+        assert_eq!(attempt_order(vec![y1, y2, x1, x2, x3], false), vec![y1, x1, y2, x2, x3]);
+        // After a v6 miss, A records lead.
+        assert_eq!(attempt_order(vec![y1, y2, x1, x2, x3], true), vec![x1, y1, x2, y2, x3]);
+        // Resolver led with A: unchanged lead.
+        assert_eq!(attempt_order(vec![x1, y1, y2], false), vec![x1, y1, y2]);
+        assert_eq!(attempt_order(vec![], true), Vec::<SocketAddr>::new());
+    }
+}
+#[cfg(test)]
+#[path = "stream/tests.rs"]
+mod icon_tests;

@@ -2,7 +2,9 @@
 //! the strip at its left that tells how it shows its time.
 
 use egui::{Color32, Rect, Ui, pos2};
+use mailcraft_engine::model::dates;
 use mailcraft_engine::model::ical::{Privacy, ShowAs};
+use mailcraft_engine::{AgendaItem, Session};
 
 /// How an event shows its time, as the event form's Show as list names it.
 pub fn show_as_label(s: ShowAs) -> &'static str {
@@ -25,6 +27,57 @@ pub fn event_title(summary: &str, privacy: Privacy, show_as: ShowAs) -> String {
     } else {
         show_as_label(show_as).to_string()
     }
+}
+
+/// What a screen reader is told of an event's box, however little of it the box has room for:
+/// `Dailies, Wed Dec 9 14:00 – 15:00, Room 2, You haven't answered`; a task's says it's one, and
+/// when it's done.
+pub(super) fn spoken(s: &Session, it: &AgendaItem) -> String {
+    let title = event_title(&it.summary, it.privacy, it.show_as);
+    let (first, last) = (s.clock.local_day(it.start), s.clock.local_day(it.end.saturating_sub(1).max(it.start)));
+    let short = |d: i64| crate::i18n::date(&dates::day_short(d, &s.clock));
+    let mut said = vec![title];
+    if it.task {
+        said.extend([tl!("Task").to_string(), short(first)]);
+        if it.status == "COMPLETED" {
+            said.push(tl!("Completed").to_string());
+        }
+        return said.join(", ");
+    }
+    // The end's day only when it's another.
+    let (from, to) = (super::hm(it.start, s), super::hm(it.end, s));
+    match (it.all_day, last > first) {
+        (true, false) => said.extend([short(first), tl!("All day").to_string()]),
+        (true, true) => said.extend([format!("{} – {}", short(first), short(last)), tl!("All day").to_string()]),
+        (false, false) => said.push(format!("{} {from} – {to}", short(first))),
+        (false, true) => said.push(format!("{} {from} – {} {to}", short(first), short(last))),
+    }
+    if !it.location.trim().is_empty() {
+        said.push(it.location.trim().to_string());
+    }
+    if it.needs_reply {
+        said.push(tl!("You haven't answered").to_string());
+    }
+    said.join(", ")
+}
+
+/// What a screen reader is told of a day's empty time: `New event, Wed Dec 9`, and in whose
+/// calendar where there are several (`whose`).
+pub(super) fn spoken_empty(s: &Session, day: i64, whose: Option<&str>) -> String {
+    let date = crate::i18n::date(&dates::day_short(day, &s.clock));
+    [Some(tl!("New event")), Some(date.as_str()), whose].into_iter().flatten().collect::<Vec<_>>().join(", ")
+}
+
+/// Whether empty time was pressed with no pointer to say when (by a screen reader, or Enter on
+/// it): the event is then made at [`at_nine`].
+pub(super) fn pressed_without_pointer(resp: &egui::Response) -> bool {
+    resp.clicked() && !resp.clicked_by(egui::PointerButton::Primary)
+}
+
+/// Nine o'clock on `day`, for an hour: a new event's time where only its day is chosen.
+pub(super) fn at_nine(s: &Session, day: i64) -> (i64, i64) {
+    let nine = s.local_midnight(day) + 9 * 3600;
+    (nine, nine + 3600)
 }
 
 /// Out of office's colour, the same in light and dark (as its meaning is).

@@ -8,7 +8,7 @@
 
 use mailcraft_engine::TransferRow;
 use mailcraft_engine::model::FailureKind;
-use mailcraft_engine::model::job::{TransferKind, TransferState};
+use mailcraft_engine::model::job::{SyncProgress, TransferKind, TransferState};
 
 use crate::*;
 
@@ -147,6 +147,10 @@ pub(crate) enum Do {
     /// An account's automatic replies turned off (`account.setVacation`'s params, their text
     /// kept for next time).
     RepliesOff(serde_json::Value),
+    /// The download of a file a news feed's item comes with, stopped.
+    StopFeedFile(u64),
+    /// A folder being copied into another account, stopped (issue #583).
+    StopFolderCopy,
 }
 
 impl Do {
@@ -160,6 +164,8 @@ impl Do {
             Do::Restart => Action::RestartToUpdate,
             Do::Compacting(id) => Action::Dialog(Dialog::Compacting { account: id.clone(), closing: false, since: None }),
             Do::RepliesOff(params) => Action::Run("account.setVacation", params.clone()),
+            Do::StopFolderCopy => Action::Run("folder.stopCopy", json!({})),
+            Do::StopFeedFile(download) => Action::Run("feed.stopFile", json!({"download": download})),
         }
     }
 }
@@ -306,12 +312,24 @@ impl Activity {
                 TransferKind::Sending => Icon::Send,
                 TransferKind::Receiving => Icon::Download,
             };
+            // Receiving, how far the folder on it has come says more than the count of folders.
+            let progress = match s.account(&r.account).map(|a| &a.status) {
+                Some(SyncStatus::Syncing { progress: Some(p), .. }) if r.transfer.kind == TransferKind::Receiving => Some(p),
+                _ => None,
+            };
+            let detail = match (progress, s.account(&r.account)) {
+                (Some(_), Some(a)) => syncing_detail(s, a),
+                _ => super::send_receive::going(s, r),
+            };
             self.work.push(Work {
                 key: format!("{:?}:{}", r.transfer.kind, r.account),
                 icon,
                 title: super::send_receive::email(s, &r.account),
-                detail: super::send_receive::going(s, r),
-                permille: r.transfer.permille(),
+                detail,
+                // The bar with the words: how far the folder has come, not how many folders are
+                // done (found in the app: 1,000 of 1,253 downloaded over an empty bar, none of
+                // the two folders done yet).
+                permille: syncing_permille(progress).or_else(|| r.transfer.permille()),
                 action: Some(("Details", Do::SendReceive)),
                 quiet: true,
             });
@@ -320,12 +338,16 @@ impl Activity {
         let said = |id: &str| working.iter().any(|r| r.account == id) || s.import_state(id).is_some();
         for a in s.accounts.iter().filter(|a| !said(&a.config.id)) {
             if matches!(a.status, SyncStatus::Syncing { .. } | SyncStatus::Connecting) {
+                let progress = match &a.status {
+                    SyncStatus::Syncing { progress, .. } => progress.as_ref(),
+                    _ => None,
+                };
                 self.work.push(Work {
                     key: format!("sync:{}", a.config.id),
                     icon: Icon::Sync,
                     title: a.config.email.clone(),
-                    detail: account_words(s, a),
-                    permille: None,
+                    detail: syncing_detail(s, a),
+                    permille: syncing_permille(progress),
                     action: None,
                     quiet: true,
                 });
@@ -373,6 +395,18 @@ impl Activity {
                 quiet: false,
             });
         }
+        if let Some(c) = s.copying_folder() {
+            let to = s.account(c.to).map(|a| a.shown_name().to_string()).unwrap_or_default();
+            self.work.push(Work {
+                key: "folder-copy".into(),
+                icon: Icon::Folder,
+                title: tf!("Copying {folder} to {account}", folder = c.name, account = to),
+                detail: tf!("Messages: {done} of {total}", done = crate::i18n::number(c.done as u64), total = crate::i18n::number(c.total as u64)),
+                permille: mailcraft_engine::model::job::progress::permille(c.done as u64, c.total as u64),
+                action: Some(("Stop", Do::StopFolderCopy)),
+                quiet: false,
+            });
+        }
         if let Some((_, path)) = s.archiving_now() {
             let title = if path.is_empty() {
                 tl!("Deleting old mail").to_string()
@@ -381,6 +415,18 @@ impl Activity {
             };
             let detail = so_far(s.archive_so_far().unwrap_or(0));
             self.work.push(Work { key: "archive".into(), icon: Icon::Archive, title, detail, permille: None, action: None, quiet: false });
+        }
+        // Files of news feeds' items (issue #543), also once the item or its feed is gone.
+        for d in s.feed_downloads() {
+            self.work.push(Work {
+                key: format!("feed-file:{}", d.id),
+                icon: Icon::Download,
+                title: mailcraft_engine::model::file_name(&d.path).to_string(),
+                detail: crate::feeds::downloading(d),
+                permille: mailcraft_engine::model::job::progress::permille(d.done, d.total),
+                action: Some(("Stop", Do::StopFeedFile(d.id))),
+                quiet: false,
+            });
         }
         if let UpdateState::Downloading { version, done, total } = update {
             self.work.push(Work {
@@ -393,6 +439,30 @@ impl Activity {
                     String::new()
                 },
                 permille: mailcraft_engine::model::job::progress::permille(*done, *total),
+                action: None,
+                quiet: false,
+            });
+        }
+        // OpenPGP keys the user imported, being checked or imported away from the window.
+        let (checking, importing) = s.pgp_work_now();
+        if let Some(checking) = checking {
+            self.work.push(Work {
+                key: "pgp-check".into(),
+                icon: Icon::Seal,
+                title: tl!("Checking OpenPGP keys").into(),
+                detail: checking.join(", "),
+                permille: None,
+                action: None,
+                quiet: false,
+            });
+        }
+        if importing {
+            self.work.push(Work {
+                key: "pgp-import".into(),
+                icon: Icon::Seal,
+                title: tl!("Importing your OpenPGP key").into(),
+                detail: String::new(),
+                permille: None,
                 action: None,
                 quiet: false,
             });
@@ -427,7 +497,11 @@ impl Activity {
 
 /// "120 messages so far", or nothing before the first.
 fn so_far(n: usize) -> String {
-    if n == 0 { String::new() } else { tf!("{n} messages so far", n = i18n::number(u64::try_from(n).unwrap_or(u64::MAX))) }
+    match n {
+        0 => String::new(),
+        1 => tl!("1 message so far").to_string(),
+        n => tf!("{n} messages so far", n = i18n::number(u64::try_from(n).unwrap_or(u64::MAX))),
+    }
 }
 
 /// An account that waits for you to do something: sign in (again, or with Microsoft rather than
@@ -441,6 +515,83 @@ pub(crate) fn needs_you(a: &mailcraft_engine::AccountState) -> bool {
     }
 }
 
+/// A folder being synced, and how far it has come once that's known: its list (while not all
+/// of it is here) and the messages downloaded to read offline (while some are still to come).
+fn syncing_words(s: &Session, account: &str, folder: &str, progress: Option<&SyncProgress>) -> String {
+    let folder = s.folder(account, folder).map(i18n::folder).unwrap_or_default();
+    let n = |v: u32| i18n::number(u64::from(v));
+    match progress {
+        Some(p) if p.listing() && p.downloading() => tf!(
+            "Updating {folder}: {listed} of {total} listed, {done} of {all} downloaded",
+            folder = folder,
+            listed = n(p.listed),
+            total = n(p.total),
+            done = n(p.downloaded),
+            all = n(p.ahead)
+        ),
+        Some(p) if p.listing() => tf!("Updating {folder}: {listed} of {total} listed", folder = folder, listed = n(p.listed), total = n(p.total)),
+        Some(p) if p.downloading() => tf!("Updating {folder}: {done} of {all} downloaded", folder = folder, done = n(p.downloaded), all = n(p.ahead)),
+        _ => tf!("Updating {folder}…", folder = folder),
+    }
+}
+
+/// How far a folder's sync has come, in thousandths: its list while that comes, then its
+/// messages downloaded ahead.
+fn syncing_permille(progress: Option<&SyncProgress>) -> Option<u16> {
+    let p = progress?;
+    if p.listing() {
+        mailcraft_engine::model::job::progress::permille(u64::from(p.listed), u64::from(p.total))
+    } else if p.downloading() {
+        mailcraft_engine::model::job::progress::permille(u64::from(p.downloaded), u64::from(p.ahead))
+    } else {
+        None
+    }
+}
+
+/// The folders an account has still to sync after the one it's on, in a line of their own under
+/// what it's doing: each with its messages on the server (when the folder list knows them), at
+/// most [`WAITING_SHOWN`], then how many more.
+fn waiting_words(s: &Session, account: &str, waiting: &[String]) -> Option<String> {
+    if waiting.is_empty() {
+        return None;
+    }
+    let named: Vec<String> = waiting
+        .iter()
+        .take(WAITING_SHOWN)
+        .map(|path| {
+            let folder = s.folder(account, path);
+            let name = folder.map(i18n::folder).unwrap_or_default();
+            match folder.map(|f| f.total) {
+                Some(total) if total > 0 => format!("{name} ({})", i18n::number(u64::from(total))),
+                _ => name,
+            }
+        })
+        .collect();
+    let folders = named.join(", ");
+    let more = waiting.len().saturating_sub(WAITING_SHOWN);
+    Some(if more > 0 {
+        tf!("Waiting: {folders} and {n} more", folders = folders, n = i18n::number(u64::try_from(more).unwrap_or(u64::MAX)))
+    } else {
+        tf!("Waiting: {folders}", folders = folders)
+    })
+}
+
+/// How many of the folders waiting to be synced are named.
+const WAITING_SHOWN: usize = 5;
+
+/// An account syncing, in Activity: what it's doing, and the folders waiting after it.
+fn syncing_detail(s: &Session, a: &mailcraft_engine::AccountState) -> String {
+    let words = account_words(s, a);
+    let waiting = match &a.status {
+        SyncStatus::Syncing { waiting, .. } => waiting_words(s, &a.config.id, waiting),
+        _ => None,
+    };
+    match waiting {
+        Some(w) => format!("{words}\n{w}"),
+        None => words,
+    }
+}
+
 /// An account's state in words: what it needs, or what it's doing.
 pub(crate) fn account_words(s: &Session, a: &mailcraft_engine::AccountState) -> String {
     // A data file being imported, or one waiting on the user.
@@ -451,8 +602,13 @@ pub(crate) fn account_words(s: &Session, a: &mailcraft_engine::AccountState) -> 
         SyncStatus::Error { kind: FailureKind::MicrosoftNoPasswords, .. } => tl!("Sign in with Microsoft").to_string(),
         SyncStatus::Error { kind: FailureKind::MicrosoftImapClosed, .. } => tl!("Mailbox won't open").to_string(),
         SyncStatus::Error { kind: FailureKind::UntrustedCertificate(..), .. } => tl!("Certificate not trusted yet").to_string(),
+        // One that signs in in the browser has no password here: why it was refused, where
+        // that's known to need someone else (issue #582).
+        SyncStatus::NeedsPassword { error } if a.config.oauth.is_some() => {
+            i18n::fixed_reason(error).unwrap_or_else(|| tl!("Sign-in needed").to_string())
+        }
         SyncStatus::NeedsPassword { .. } => tl!("Password needed").to_string(),
-        SyncStatus::Syncing { folder } => tf!("Updating {folder}…", folder = s.folder(&a.config.id, folder).map(i18n::folder).unwrap_or_default()),
+        SyncStatus::Syncing { folder, progress, .. } => syncing_words(s, &a.config.id, folder, progress.as_ref()),
         SyncStatus::Connecting => tl!("Connecting…").to_string(),
         SyncStatus::Error { error, .. } => i18n::error(error),
         _ => String::new(),

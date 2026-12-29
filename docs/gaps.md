@@ -44,15 +44,19 @@ Test builds update themselves ([how test builds update](updates.md)). These part
 ### 3. OpenPGP: what isn't done yet
 
 - **Impact:** Your own OpenPGP key works in the desktop app only: in the browser, OpenPGP mail
-  sent to you stays locked and can't be signed or encrypted with OpenPGP. Inline PGP is read only
+  sent to you stays locked and can't be signed or encrypted with OpenPGP. A message whose
+  encryption follows its recipients (S/MIME's too) goes in plain text once one of them can't
+  receive it encrypted, and so does its draft on the server. Inline PGP is read only
   in a message that is one plain text (quoted-printable or 8-bit); a PGP block in an HTML message,
   in a base64 text, or beside attachments isn't. MailCraft encrypts with version 4 keys
   (SEIPDv1), so a correspondent with only a version 6 key can't be encrypted to. A key's
   trust comes from where it came from (their own mail, or a file you imported): there's no web of
-  trust and no key servers.
+  trust and no key servers. In the browser, someone's key you import that carries more
+  withdrawals than a read checks holds the page up while every one is checked.
 - **Workaround:** Read OpenPGP mail in the desktop app; ask for version 4 keys.
 - **Cause:** The browser keeps no secret keys yet (its S/MIME certificates' way, a file locked
-  with its password, would need an unlock dialog of its own). The rest is left for later.
+  with its password, would need an unlock dialog of its own), and a page has no other thread to
+  check a key on away from the window. The rest is left for later.
 
 ### 4. Newsletters nested past what's read
 
@@ -96,10 +100,15 @@ Test builds update themselves ([how test builds update](updates.md)). These part
 
 - **Impact:** A message's text is read as one text, by line, word and letter, but not what it's
   made of: a heading, a list's items, a table's cells and a link are read as lines of text, with
-  nothing saying what they are, and a screen reader can't go from heading to heading.
+  nothing saying what they are, and a screen reader can't go from heading to heading. Beside
+  the calendar, a calendar's tick is read as "Shown: click to hide it", without saying which
+  calendar or that it's a tick box; and in an event's form, its title, dates and times are among
+  the boxes read by what's in them alone.
 - **Workaround:** Tab goes to each link in a message, read as a link.
 - **Cause:** A message's text is drawn in runs laid out from it, which don't keep its headings,
-  lists and tables as such; a screen reader needs them told, as WordCraft tells its page's.
+  lists and tables as such; a screen reader needs them told, as WordCraft tells its page's. The
+  calendars' ticks are drawn without saying what they are, and those boxes aren't tied to the
+  words by them.
 
 ### 8. Archiving: what isn't done yet
 
@@ -118,15 +127,15 @@ Test builds update themselves ([how test builds update](updates.md)). These part
 
 - **Impact:** Every guest counts as required, in a meeting's Scheduling Assistant and in the
   calendar's **Next free time**. The meeting's band in the assistant is moved with a click, not
-  dragged, and shows its day alone. Exchange's own suggested times aren't asked for. **Rooms…**
-  lists no rooms on Exchange Online (Microsoft 365) or SOGo, and shows no room's size or what's
+  dragged, and the days shown start with the meeting's. Exchange's own suggested times aren't
+  asked for. **Rooms…** lists no rooms on Exchange Online (Microsoft 365) or SOGo, and shows no room's size or what's
   in it; on Exchange it lists the rooms of the organisation's room lists alone, as Outlook's Room
   Finder does. A room SOGo turns down (booked at that time) leaves the meeting unsaved on the
   server, the sync saying why each time, until its time or its room is changed. Where MailCraft
   mails a meeting's invitations, a room invited by its address alone (not picked from
   **Rooms…**) gets one by mail too, as a person does.
-- **Workaround:** Leave an optional guest out while finding the time, and add them after; for a
-  day other than the meeting's, change its date. Invite a room **Rooms…** doesn't list by its
+- **Workaround:** Leave an optional guest out while finding the time, and add them after; for
+  days before the meeting's, change its date. Invite a room **Rooms…** doesn't list by its
   address: its server answers for it all the same, and its times show in the assistant.
 - **Cause:** The search goes over the times MailCraft has (the calendar's, and the guests'
   free/busy times), which works for every kind of account, where the servers' own suggestions
@@ -151,13 +160,13 @@ Test builds update themselves ([how test builds update](updates.md)). These part
 
 - **Impact:** On Exchange Online (Microsoft 365) and Gmail, colleagues show their initials, not
   the photos their organisation has. Your own photo isn't shown for your account, and a
-  contact's picture can't be added or changed in an Exchange account's contacts (it can on
-  this computer and in CardDAV address books).
+  contact's picture can't be added or changed in a Microsoft 365 account's contacts (it can on
+  this computer, in CardDAV address books and in an on-premises Exchange account's contacts).
 - **Workaround:** Save the photo in the person's contact elsewhere (Outlook, a phone, the
   address book's website): it shows here once the address book syncs.
 - **Cause:** Only on-premises Exchange is asked for photos (`GetUserPhoto`); Microsoft Graph's
-  own photo request isn't made yet. Exchange contacts are sent field by field, and a picture
-  isn't one of them (Graph's contact photo and EWS's contact-photo attachment aren't sent).
+  own photo request isn't made yet. Microsoft 365 contacts are sent field by field, and a picture
+  isn't one of them (Graph's contact photo isn't sent).
 
 ### 12. Meetings: what isn't done yet
 
@@ -177,16 +186,23 @@ Test builds update themselves ([how test builds update](updates.md)). These part
   its day, and stays when the day is changed here, but can't be set or changed here. MailCraft
   makes a task list (**New task list…** in Tasks), but doesn't rename or delete one, nor sync
   checklist items in Microsoft To Do. Subtasks made elsewhere show under their task and keep it
-  when changed here, but a subtask isn't made here, nor moved under another task. A task's files
-  (`ATTACH`) are kept as they are, not shown. A task made from a message in an Exchange account
-  doesn't link to it, as one in a CalDAV task list does.
+  when changed here, but a subtask isn't made here, nor moved under another task. There is no board
+  nor timeline of tasks (Outlook's Tasks has neither): the list arranged by status, with tasks
+  dragged between its headings, is what there is. A task's files
+  (`ATTACH`) are kept as they are, not shown. In Microsoft To Do a repeating task made,
+  moved or done here starts on the day it's due, and one moved to a day its repeat hasn't (a
+  Friday, for every Monday and Wednesday) goes to the next it has. To Do gives a
+  day back as a time in UTC alone: one set 11 hours behind UTC (American Samoa) is a day late on
+  a computer elsewhere, as that's New Zealand's summer midnight too. A task made from a message
+  in an Exchange account doesn't link to it, as one in a CalDAV task list does.
 - **Workaround:** Rename or delete a task list, set due times, make subtasks and see a task's
   files or Microsoft To Do's checklist items in the server's own web page (Nextcloud's Tasks,
   Microsoft To Do) or in Thunderbird.
 - **Cause:** Tasks are kept by day, as Outlook's are. A collection is taken for a task list only
   when it says it takes `VTODO`s: one that says nothing (SOGo's calendars' `.ics` and `.xml`
   views) isn't, so tasks don't go where they'd be lost. Outlook has no subtasks to follow, and
-  Microsoft To Do's checklist items aren't separate task resources; Exchange keeps a task's
+  Microsoft To Do's checklist items aren't separate task resources, and it counts a repeat from
+  the start day, moving the due day; Exchange keeps a task's
   message as a file in it: Exchange's tasks are written field by field, files aside.
 
 ### 14. Everything with one person: what isn't done yet
@@ -220,10 +236,8 @@ Test builds update themselves ([how test builds update](updates.md)). These part
 ### 16. An organisation's profile: what isn't done yet
 
 - **Impact:** A profile can't set the interface's font, nor point updates at a mirror of the
-  organisation's own; the browser build reads none. A signature's details come from Exchange's
-  or Microsoft 365's directory, else from what the person gives in File › Info (no LDAP
-  directory is asked). Locks hold in MailCraft on this computer, not for someone with an
-  administrator's rights or another mail program.
+  organisation's own; the browser build reads none. Locks hold in MailCraft on this computer,
+  not for someone with an administrator's rights or another mail program.
 - **Workaround:** Updates can be turned off for the organisation to deploy each version itself.
   What must hold everywhere (a disclaimer, encryption) is set on the mail server too.
 - **Cause:** MailCraft has a setting for the font mail is written in (#166), none for the
@@ -328,7 +342,8 @@ Test builds update themselves ([how test builds update](updates.md)). These part
 - **Impact:** An Exchange mailbox's rule made in Outlook that forwards, replies, has an exception,
   or looks at what MailCraft's rules don't (the body, importance, a size) is listed, turned on or
   off, moved and deleted, but not edited (#214); nor is one with several people or words in one
-  condition beside another condition.
+  condition beside another condition. A rule for every message, and one that copies, are
+  MailCraft's own there, run while it's open (#494).
 - **Workaround:** Edit it in Outlook or Outlook on the web.
 - **Cause:** MailCraft's rule editor has one condition of each kind and the actions MailCraft's own
   rules have; several texts are "any of them" only when they're the rule's one condition.
@@ -456,12 +471,85 @@ Test builds update themselves ([how test builds update](updates.md)). These part
   keeps no forward secrecy, and a 1024-bit DHE key is too short. Using the system's TLS for such
   a server, when the user asks, would be a second TLS path through `net/src/stream.rs`.
 
+### 35. Mail copied into a Microsoft 365 account
+
+- **Impact:** Mail you copy or move into a Microsoft 365 account (one signed in through
+  Microsoft Graph) is kept there as drafts, as Outlook shows them too. Sent mail moved there
+  doesn't count as people you write to: they aren't suggested as you type an address, and mail
+  from their domains can be pointed out as a lookalike's.
+- **Workaround:** It fills back in as you send from that account. An Exchange account signed in
+  through EWS, or an IMAP one, keeps copies as they were.
+- **Cause:** Microsoft Graph makes a message from its source only as a draft, and a message's
+  draft state can't be changed once it's been saved.
+
+### 36. Which servers are one site's
+
+- **Impact:** MailCraft gives a calendar or contacts server the account's password, and follows
+  a redirect with it, only on the account's own site: its mail server's, or its address's. A
+  name given out to anyone that MailCraft doesn't know (a small dynamic DNS service, a region's
+  name under a country's) is taken for one person's, so two strangers' servers there count as
+  one site; a provider's own name it takes for a registry's counts as two, and a calendar
+  server beside its mail server is then not found by itself.
+  Beside the mail server, only a server named for its service (`caldav.`, `dav.`, `calendar.`,
+  `contacts.`, `sync.` and the like) counts as the account's, as a provider's other machines
+  there may be rented by anyone: a provider whose calendar server has another name beside its
+  mail server (a numbered one, say) isn't found by itself, except iCloud's and Yahoo's, which
+  MailCraft knows.
+  Every host under the address's own domain counts as the account's, so at a free mail
+  provider that also gives its users web addresses under its own domain (personal pages at
+  `<user>.<provider>`), another user's server there counts as the account's too.
+- **Workaround:** Type the calendar and contacts servers' addresses in the account's settings
+  (**Calendars and contacts**); an address typed is used as it is.
+- **Cause:** Which names are given out to anyone is the Public Suffix List, under MPL-2.0, which
+  MailCraft's licences don't take. A short rule and a list kept by hand stand in for it
+  (`crates/model/src/site.rs`): the names under a country's short ones, and the shared hosting,
+  dynamic DNS and tunnel names most used.
+
+### 37. Boxes in a row: what's still stretched
+
+- **Impact:** Boxes side by side in a message are as wide as their words, as in a browser, but
+  still share the whole row when the row has a width or a colour of its own, spreads its boxes
+  (`justify-content: space-between`), floats one to the right, or is a flex row in centred words.
+- **Workaround:** None: everything in them can be read, only wider than in a browser.
+- **Cause:** A row is laid out as one table, as wide as its colour and its width: boxes narrower
+  than it need the room left over kept beside, between or after them
+  (`crates/mime/src/layout/box_row.rs`).
+
+### 38. Scrolling a message reached with F6
+
+- **Impact:** **F6** into the reading pane puts the keyboard on its first button, so the arrows go
+  from control to control there; they scroll the message once it's clicked into (#559).
+- **Workaround:** A message opened in a window of its own scrolls at once; or keys of your own for
+  `reading.scrollDown` and `reading.scrollUp` (`docs/keyboard.md`).
+- **Cause:** The message's text takes the keyboard from **F6** only when a screen reader reads it
+  (`crates/ui-egui/src/app/keys/panes.rs`).
+
+### 39. Categories on Exchange and Microsoft 365: what isn't done yet
+
+- **Impact:** A category made in MailCraft shows without a colour in Outlook on an Exchange server
+  (EWS); on Microsoft 365 it gets the nearest of Outlook's. A category renamed or given another
+  colour in MailCraft keeps its old ones in Outlook's list, and so does one deleted.
+- **Workaround:** Change the list in Outlook (**Categorize** > **All Categories**) too.
+- **Cause:** Exchange keeps the list as one document of Outlook's, which MailCraft reads and
+  doesn't write; Microsoft Graph can't rename a category.
+
 ## Not planned
 
 These are outside MailCraft's control, or accepted as they are.
 
 - **IMAP and SMTP accounts in the browser.** A browser can't open those connections. It would
   take a separate relay server.
+- **LDAP directories in the browser.** A browser can't open those connections either.
+- **An LDAP server whose certificate the computer doesn't trust.** The certificates trusted by
+  choice are for an account's mail servers alone. An organisation's own authority goes into the
+  computer's trust store, which MailCraft uses.
+- **Every news feed in the browser.** A browser lets MailCraft read a feed only where its site
+  allows other sites' pages to (CORS), as it does a calendar followed by its link. The desktop
+  app reads the others.
+- **News feeds behind a website's own sign-in page.** MailCraft signs in to a feed with a user
+  name and a password as the web's own standard has it (Basic and Digest). A site that signs
+  people in on a page of its own keeps them by a cookie, which only a browser has. Many such
+  sites give each reader a private address for the feed, which works.
 - **Public folders on Exchange Online.** They can only be reached through EWS (Exchange Web
   Services), which Microsoft is retiring.
 - **S/MIME revocation checks, smart cards and the system certificate store in the browser.**

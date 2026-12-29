@@ -27,6 +27,7 @@ impl Session {
             | Event::Revocation { .. }
             | Event::HeldKeys { .. }
             | Event::PgpKeys { .. }
+            | Event::PgpChecked { .. }
             | Event::PgpDecrypted { .. }) => self.apply_smime(e),
             Event::Status { account, status } => self.status_changed(account, status),
             Event::Transfer { account, transfer } => self.transfer_went(&account, transfer),
@@ -54,6 +55,8 @@ impl Session {
                 };
                 self.apply_web_calendar(&account, &calendar, read);
             }
+            Event::FeedFetched { account, feed, asked, read } => self.apply_feed(&account, &feed, asked, read),
+            Event::FeedFile { download, done, total, end } => self.feed_file_came(download, done, total, end),
             Event::DirectoryAllowed { account, error } => self.directory_allowed(&account, error),
             Event::Photo { email, photo, error, .. } => self.photo_came(&email, photo, error),
             Event::GroupsExpanded { account, groups, error } => self.groups_expanded(&account, groups, error.as_deref()),
@@ -119,6 +122,7 @@ impl Session {
                     a.quota = Some((used, limit));
                 }
             }
+            Event::CategoriesRead { list, .. } => self.categories_read(list),
             Event::SharedRefused { account, refused } => {
                 if let Some(a) = self.account_mut(&account) {
                     a.shared_refused = refused;
@@ -139,7 +143,7 @@ impl Session {
                 if !self.defer_arrived(&key, &raw) {
                     self.show_body(&key, &raw);
                 }
-                self.invitation_body(&key);
+                self.invitation_body(&key, Some(&raw));
                 // Downloaded now, or read from the cache: a pass finds which. A local account's
                 // (a data file's) is always read from it, nothing new to index.
                 if !self.account(&key.account).is_none_or(AccountState::is_local) {
@@ -148,6 +152,7 @@ impl Session {
             }
             Event::Filled { summary } => self.filled(*summary),
             Event::BodyFailed { key, error } => {
+                self.arriving.text_failed(&key);
                 self.source_failed(&key, &error);
                 self.transfer_failed(&key, &error);
                 self.archive_source(&key, true);
@@ -160,7 +165,12 @@ impl Session {
                     r.error = Some(error);
                 }
             }
-            Event::Sent { id, .. } => {
+            Event::Sent { account, id } => {
+                // Its account moved as it was going, the Outbox had it again (found in the
+                // thirty-fourth review).
+                if let Some(Err(e)) = self.store.as_ref().map(|s| s.outbox_remove(&account, id)) {
+                    log::warn!("{account}: message {id} was sent, and is still in the Outbox: {e}");
+                }
                 if let Some(c) = self.compose_by_id(id) {
                     self.finish_sent(&c, true, "Message sent".into());
                 } else {
@@ -195,11 +205,14 @@ impl Session {
             }
             Event::SignedIn { account, user } => self.signed_in(&account, user),
             Event::Remembered { account } => {
-                if self.account(&account).is_some() {
+                // An account's sign-in, or an LDAP directory's.
+                if self.account(&account).is_some() || self.ldap_directory(&account).is_some_and(|d| d.id == account) {
                     self.remembered.insert(account);
                 }
             }
             Event::ProviderServers { account, host, imap, pop, smtp } => self.found_provider_servers(account, host, imap, pop, smtp),
+            Event::LdapChecked { check, result, found, others } => self.ldap_checked(check, result, found, others),
+            Event::LdapFound { directory, query, more, others, unreached } => self.ldap_found(&directory, &query, more, others, unreached),
             Event::AccountChecked { check, incoming, outgoing } => self.account_checked(check, incoming, outgoing),
             Event::Discovered { email, config, source } => {
                 self.discovered.insert(email.trim().to_ascii_lowercase(), Some((config.map(|c| *c), source)));
@@ -233,6 +246,7 @@ impl Session {
                 self.icon_came(id, &url, &final_url, data.as_deref(), error.as_ref());
             }
             Event::DraftSaved { account, message_id, error } => self.draft_saved(&account, &message_id, error),
+            Event::DraftKept { account, message_id, error } => self.draft_kept(&account, &message_id, error),
             Event::Notice { account, message } => {
                 // A change that failed among them: what the account says changed next is read.
                 self.forget_echoes(&account);
@@ -293,6 +307,7 @@ impl Session {
         // changed) is marked, so its first message counts as arriving, not as the backlog.
         if matches!(status, SyncStatus::Online { .. }) {
             self.mark_role(&account, FolderRole::Inbox);
+            self.arrived_meanwhile(&account);
         }
         // What it had under way for Send / Receive stops with it.
         self.transfers_stopped(&account, &status);
@@ -302,6 +317,7 @@ impl Session {
         }
         // Its own details, from its organisation's directory (issue #245), once it can be asked.
         if online {
+            self.rule_copies_resume(&account);
             self.ask_own_details();
             // Its automatic replies, once it's connected (issue #330): while they're on, the
             // window says so, as Outlook does for Exchange. Exchange and JMAP: asked through the
@@ -322,6 +338,7 @@ impl Session {
             }
         }
         let (root, imap) = self.account(&account).map(|a| (a.config.root_folder.clone(), a.config.is_imap())).unwrap_or_default();
+        self.keep_folders_made(&account, &mut folders);
         mailcraft_model::arrange_folders(&mut folders, root.as_deref(), imap);
         // The pool counts a folder as it syncs it, and lists them all again now and then
         // (Drafts made, a draft's folder synced) with the others' counts from their last
@@ -383,21 +400,26 @@ impl Session {
     /// A message of `account`'s couldn't be sent ([`Event::SendFailed`]).
     fn send_failed(&mut self, account: &str, id: u64, error: String) {
         self.offer_graph(account, &error);
-        // Closed while it was being sent: open again, to be sent or kept.
-        if let Some(at) = self.sent_away.iter().position(|c| c.id == id) {
-            let mut c = self.sent_away.remove(at);
-            c.window = true;
-            self.open_compose(c);
-        }
+        self.open_sent_away(id);
         let mut error = error;
         if let Some(c) = self.compose.iter_mut().chain(self.composes.iter_mut()).find(|c| c.id == id) {
             c.sending = false;
+            // The user sent it: theirs from then, whoever wrote it.
+            c.reopened = true;
+            // Sent, it's something written, though nothing was added to what it was made as.
+            if c.draft_id.is_empty() {
+                c.kept_nowhere();
+            }
             // From another of the account's addresses (issue #81): a server that
             // refuses it says so in words of its own, which don't name the cause.
             if !c.from.is_empty() {
                 error = format!("{error} (It was written from {}: the mail server may not allow sending from that address.)", c.from);
             }
             c.error = Some(error.clone());
+            // Its account gone: from one that can send.
+            if self.account(account).is_none() {
+                self.move_to_sending_account();
+            }
         }
         self.notice(format!("Not sent: {error}"), true);
         self.after_outbox_change();

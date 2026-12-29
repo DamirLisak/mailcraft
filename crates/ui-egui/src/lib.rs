@@ -41,7 +41,7 @@ pub use look::thumbs::VideoFrame;
 pub use look::{bidi, craft_fonts, faces, icons, mail_fonts, menus, motion, sizes, theme};
 use look::{drop_down, photos, progress, thumbs, widgets};
 pub use panes::backstage;
-use panes::{calendar, list, nav, notes, organize, people, reminders, shown, tasks, todo_bar};
+use panes::{calendar, feeds, list, nav, notes, organize, people, reminders, shown, tasks, todo_bar};
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -55,9 +55,9 @@ use serde_json::{Value, json};
 pub use app::SharedApp;
 pub use app::caption::{MIN_WINDOW_SIZE, take_zooming};
 pub use app::{
-    AGENTS_OFF, Action, AgentAnswer, AgentLogLine, AgentOutcome, BootCard, ClipboardRead, EditItem, FramePart, MailApp, Monitors, PaneSizes,
-    PrintWhat, RibbonTab, UiState, WindowPlace, after_open, alt_codes, browser_claims_key, clipboard_keys, control_click, edit_item_input,
-    set_monitors, window_close_input,
+    AGENTS_OFF, Action, AgentAnswer, BootCard, ClipboardRead, EditItem, FramePart, MailApp, Monitors, PaneSizes, PrintWhat, RibbonTab,
+    SettingsTrouble, UiState, WindowPlace, after_open, alt_codes, browser_claims_key, clipboard_keys, control_click, edit_item_input, set_monitors,
+    window_close_input,
 };
 pub(crate) use app::{Pane, SearchDrop, junk_menu, scope_label, use_editor};
 pub use dialogs::{AccountKind, Dialog};

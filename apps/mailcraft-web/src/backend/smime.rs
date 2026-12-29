@@ -177,11 +177,12 @@ pub(super) fn job(sh: &Rcs, id: &str, j: Job) {
             let locked = own.current.iter().chain(&own.older).filter(|e| !opened.iter().any(|o| o.certificate() == e.cert.as_slice())).count();
             unlock(sh, id, opened);
             if locked > 0 {
-                notice(
-                    sh,
-                    id,
-                    format!("{locked} of your certificates have another password and stay locked: give it with Unlock… to read mail sent to them"),
-                );
+                let said = if locked == 1 {
+                    "1 of your certificates has another password and stays locked: give it with Unlock… to read mail sent to it".to_string()
+                } else {
+                    format!("{locked} of your certificates have another password and stay locked: give it with Unlock… to read mail sent to them")
+                };
+                notice(sh, id, said);
             }
             emit(sh, identity(sh, id, &own, false));
         }
@@ -266,20 +267,17 @@ pub(super) fn job(sh: &Rcs, id: &str, j: Job) {
             };
             emit(sh, e);
         }
-        // Encrypted to the account's own certificate first, as on the desktop.
-        Job::SealDraft { raw, folder, replaces, .. } => {
+        // Encrypted to the account's own certificate first, as on the desktop; never saved as it
+        // is when it can't be.
+        Job::SealDraft { raw, folder, replaces, keep, .. } => {
             let sealed = current(sh, id).and_then(|me| {
                 let own = me.chain.first().cloned().ok_or_else(|| "the certificate is missing".to_string())?;
                 protect(&raw.0, &me, false, &[own], true, false)
             });
-            let raw = match sealed {
-                Ok(s) => s,
-                Err(e) => {
-                    notice(sh, id, format!("the draft couldn't be encrypted, so it's saved as it is: {e}"));
-                    raw.0
-                }
-            };
-            enqueue(sh, id, Task::Job(Box::new(Job::SaveDraft { account: id.to_string(), raw, folder, replaces })));
+            match sealed {
+                Ok(raw) => enqueue(sh, id, Task::Job(Box::new(crate::drafts::sealed(id, raw, folder, replaces, keep)))),
+                Err(e) => emit(sh, crate::drafts::unsealed(id, &raw.0, &e, keep)),
+            }
         }
         _ => {}
     }

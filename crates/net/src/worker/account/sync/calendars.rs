@@ -23,7 +23,7 @@ impl Worker {
         if matches!(self.conn, Some(Conn::Graph(_))) {
             let pim = self.pim_taken_in();
             let Some(Conn::Graph(c)) = &self.conn else { return };
-            let read = crate::graph_pim::sync(c, &pim, now());
+            let read = crate::graph_pim::sync(c, &pim, now(), system_zone());
             self.exchange_read(read, &pim);
             return;
         }
@@ -62,6 +62,9 @@ impl Worker {
             None => crate::ews_pim::Pass::new(now()).sharing_times_alone(alone.clone()),
             Some(o) => crate::ews_pim::Pass::of(now(), o),
         };
+        // Known from the last pass: what's as it was there isn't read again. A pass that fails
+        // leaves nothing known, and the next reads them whole.
+        pass = pass.knowing(std::mem::take(&mut self.pim_known));
         self.in_pim = true;
         let read = loop {
             let step = match &self.conn {
@@ -87,13 +90,17 @@ impl Worker {
             }
         };
         self.in_pim = false;
+        if read.is_ok() {
+            self.pim_known = pass.known();
+        }
         // Colleagues' calendars are read by a whole pass alone: one of the user's own folders
         // lists them as they were.
         if let (Ok(sync), None) = (&read, only) {
             self.note_times_alone(sync, &alone);
         }
         if let Some(o) = only {
-            log::info!("{}: {o:?} read in {:?}", self.acc.id, began.elapsed());
+            let (read, of) = self.pim_known.read;
+            log::info!("{}: {o:?} read in {:?} ({read} of the calendar's {of} items)", self.acc.id, began.elapsed());
         }
         self.exchange_read(read, &pim);
     }
@@ -179,20 +186,66 @@ impl Worker {
         // Password auth: the DAV username's password, or the mail password.
         let given = self.acc.dav.clone().unwrap_or_default();
         let (user, password) = match &given.username {
-            Some(u) => (u.clone(), self.creds.as_ref().and_then(|c| c.get_secret(&self.acc, DAV_SECRET)).unwrap_or_default()),
+            // Not kept, or the keychain didn't give it: said, never an empty one sent and taken
+            // for a wrong password (issue #535).
+            Some(u) => match self.creds.as_ref().and_then(|c| c.get_secret(&self.acc, DAV_SECRET)).filter(|p| !p.is_empty()) {
+                Some(p) => (u.clone(), p),
+                None => {
+                    let why = "the calendar server's password isn't in the keychain: type it again in the account's calendar and contacts settings";
+                    return Err(NetError::Auth(why.into()));
+                }
+            },
             None => (self.acc.login_name().to_string(), Auth::held(&self.auth).secret.clone()),
         };
-        Ok(crate::dav::Dav::new(&user, &password).with_digest(self.dav_digest.take()))
+        let host = self.acc.pop.as_ref().map_or(self.acc.imap.host.as_str(), |p| p.host.as_str());
+        Ok(crate::dav::Dav::new(&user, &password).with_digest(self.dav_digest.take()).of_account(&self.acc.email, host))
     }
 
     /// One sync with the CalDAV and CardDAV server: the addresses given by hand (issue #7), or
     /// those found from the account's address; signed in with their own user name, the mail's password,
     /// or an OAuth Bearer token (Google).
     fn dav_pass(&mut self) -> Result<()> {
-        let given = self.acc.dav.clone().unwrap_or_default();
         let pim = self.pim_taken_in();
         let dav = self.dav_client()?;
         let host = self.acc.pop.as_ref().map_or(self.acc.imap.host.as_str(), |p| p.host.as_str());
+        let (caldav, carddav) = self.dav_addresses();
+        let at = crate::dav::Where {
+            email: &self.acc.email,
+            username: &self.acc.username,
+            others: &self.acc.identities,
+            imap_host: host,
+            caldav: caldav.as_deref(),
+            carddav: carddav.as_deref(),
+            mails: !self.acc.is_calendar_only(),
+            own_sign_in: self.acc.dav.as_ref().is_some_and(|d| d.username.is_some()),
+        };
+        let sync = crate::dav::sync(&dav, &at, &pim, now(), system_zone());
+        self.dav_digest = dav.digest();
+        let mut sync = sync?;
+        self.stamp(&mut sync, &pim);
+        self.sink.emit(Event::DavSynced { account: self.id(), sync: Box::new(sync) });
+        Ok(())
+    }
+
+    /// Where the calendars are, as the last sync found them, when the sync would keep it (on a
+    /// host of the account's, or the site of the address given: [`crate::dav::stored`]): the
+    /// rooms, free/busy times and work time are asked there (found in review: wherever it was).
+    pub(crate) fn caldav_home_kept(&self) -> Option<String> {
+        let pim: mailcraft_model::pim::Pim = self.store.load_account_doc(&self.acc.id, mailcraft_model::pim::PIM_DOC).unwrap_or_default();
+        let host = self.acc.pop.as_ref().map_or(self.acc.imap.host.as_str(), |p| p.host.as_str());
+        let (caldav, _) = self.dav_addresses();
+        let at = crate::dav::Where { email: &self.acc.email, imap_host: host, ..Default::default() };
+        let home = pim.caldav_home.filter(|h| !h.is_empty())?;
+        // Google's home lists the calendars (#546); what else is asked is asked of the account's own.
+        if self.acc.oauth.as_deref() == Some("google") && self.acc.dav.as_ref().is_none_or(|d| d.username.is_none()) {
+            return caldav;
+        }
+        crate::dav::stored(Some(&home), &at, caldav.as_deref(), pim.caldav_found_at.as_deref()).0
+    }
+
+    /// The CalDAV and CardDAV addresses to start from: those given by hand, or Google's own.
+    fn dav_addresses(&self) -> (Option<String>, Option<String>) {
+        let given = self.acc.dav.clone().unwrap_or_default();
         // Google OAuth: use its CalDAV and CardDAV endpoints when no address is given.
         let google = self.acc.oauth.as_deref() == Some("google") && given.username.is_none();
         let caldav = if google && given.caldav.trim().is_empty() {
@@ -207,21 +260,7 @@ impl Worker {
         } else {
             Some(given.carddav.clone()).filter(|c| !c.trim().is_empty())
         };
-        let at = crate::dav::Where {
-            email: &self.acc.email,
-            username: &self.acc.username,
-            others: &self.acc.identities,
-            imap_host: host,
-            caldav: caldav.as_deref(),
-            carddav: carddav.as_deref(),
-            mails: !self.acc.is_calendar_only(),
-        };
-        let sync = crate::dav::sync(&dav, &at, &pim, now(), system_zone());
-        self.dav_digest = dav.digest();
-        let mut sync = sync?;
-        self.stamp(&mut sync, &pim);
-        self.sink.emit(Event::DavSynced { account: self.id(), sync: Box::new(sync) });
-        Ok(())
+        (caldav, carddav)
     }
 
     /// The account's calendars, contacts and tasks as the engine keeps them, once it has taken in

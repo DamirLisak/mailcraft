@@ -7,6 +7,7 @@ mod categories;
 mod counts;
 mod data_file_names;
 mod deleting;
+mod feeds;
 mod folder_pane;
 mod row_buttons;
 mod row_marks;
@@ -512,9 +513,13 @@ fn folder_search_finds_the_name_shown() {
     };
     a.ui.language = "de".into();
     for typed in ["posteingang", "inbox"] {
-        assert_eq!(rows(&mut a, Dialog::MoveTo { filter: typed.into(), copy: false, chosen: None }, typed), ["Posteingang"], "Move to, {typed:?}");
+        assert_eq!(
+            rows(&mut a, Dialog::MoveTo { keys: None, filter: typed.into(), copy: false, window: false, chosen: None }, typed),
+            ["Posteingang"],
+            "Move to, {typed:?}"
+        );
     }
-    assert_eq!(rows(&mut a, Dialog::MoveTo { filter: "entw".into(), copy: false, chosen: None }, "entw"), ["Entwürfe"]);
+    assert_eq!(rows(&mut a, Dialog::MoveTo { keys: None, filter: "entw".into(), copy: false, window: false, chosen: None }, "entw"), ["Entwürfe"]);
     let moving =
         |filter: &str| Dialog::MoveFolder { account: "sample".into(), folder: "Projects".into(), filter: filter.into(), chosen: None, error: None };
     for typed in ["posteingang", "inbox"] {
@@ -557,6 +562,51 @@ fn move_folder_picks_then_moves() {
     frame(&ctx, &mut a, vec![]);
     assert!(a.session.folder("sample", "INBOX/Short film").is_some(), "moved there");
     assert!(a.ui.dialog.is_none());
+}
+
+/// Issue #583: a folder kept here goes into another account: picked in the dialog (its own account
+/// isn't there), copied, and Activity says so with a way to stop it. A server's folder, kept here
+/// in part, has no such item.
+#[test]
+fn a_folder_is_copied_to_another_account() {
+    let (mut a, _) = app("folder-copy");
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let size = egui::vec2(1280.0, 800.0);
+    assert!(!a.session.can_copy_folders("sample"), "nowhere to copy to yet");
+    let local =
+        a.session.run("account.add", &json!({"email": "archive@studio.example", "local": true})).unwrap()["account"].as_str().unwrap().to_string();
+    assert!(a.session.can_copy_folders("sample"));
+    a.ui.dialog = Some(Dialog::copy_folder("sample", Some("Projects/Short film")));
+    frame(&ctx, &mut a, vec![]);
+    frame(&ctx, &mut a, vec![]);
+    let said = drawn_strings(&ctx, &mut a, size);
+    assert!(said.iter().any(|t| t == "Copy “Short film” to"), "{said:?}");
+    let copy = |ctx: &egui::Context, a: &mut MailApp| {
+        named(ctx, a, size).into_iter().find(|n| n.label.as_deref() == Some("Copy") && n.rect.is_some()).map(|n| n.disabled)
+    };
+    assert_eq!(copy(&ctx, &mut a), Some(true), "nothing picked yet");
+    click_named(&ctx, &mut a, "archive@studio.example");
+    frame(&ctx, &mut a, vec![]);
+    assert!(matches!(&a.ui.dialog, Some(Dialog::CopyFolder { chosen: Some((to, None)), .. }) if *to == local), "{:?}", a.ui.dialog);
+    assert_eq!(copy(&ctx, &mut a), Some(false));
+    // Into Microsoft 365, that they're drafts there is said first.
+    let drafts = |a: &mut MailApp| drawn_strings(&ctx, a, size).iter().any(|t| t.contains("copied there as drafts"));
+    assert!(!drafts(&mut a));
+    let graph =
+        |a: &mut MailApp, g: Option<String>| a.session.accounts.iter_mut().filter(|x| x.config.id == local).for_each(|x| x.config.graph = g.clone());
+    graph(&mut a, Some("https://graph.microsoft.com/v1.0".into()));
+    assert!(drafts(&mut a));
+    graph(&mut a, None);
+    click_named(&ctx, &mut a, "Copy");
+    assert!(a.ui.dialog.is_none(), "{:?}", a.ui.dialog);
+    let all = a.session.folder_state("sample", "Projects/Short film").messages.len();
+    for _ in 0..6 {
+        frame(&ctx, &mut a, vec![]);
+        a.session.tick();
+    }
+    assert!(all > 0 && a.session.folder_state(&local, "Short film").messages.len() == all);
+    assert!(a.session.copying_folder().is_none());
 }
 
 /// `n` rules, the fourth moving mail to "Projects/Short film", the others flagging it.
@@ -691,13 +741,13 @@ fn measure_rules_dialog() {
 /// on, gone with either off.
 #[test]
 fn options_offer_notifications_for_other_with_the_focused_inbox() {
-    let _tall = crate::tests::windows::layout::Dressed::new(egui::vec2(1280.0, 2400.0), "");
+    let _tall = crate::tests::windows::layout::Dressed::new(egui::vec2(1280.0, 2800.0), "");
     let (mut a, _) = app("notify-other");
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     let shown = |ctx: &egui::Context, a: &mut MailApp| {
         frame(ctx, a, vec![]);
-        drawn_text(ctx, a, egui::vec2(1280.0, 2400.0)).iter().any(|d| d.text == "Notify of mail in Other too")
+        drawn_text(ctx, a, egui::vec2(1280.0, 2800.0)).iter().any(|d| d.text == "Notify of mail in Other too")
     };
     a.ui.backstage = Some(crate::backstage::Backstage::new(crate::backstage::Page::Options));
     options_part(&mut a, crate::backstage::Section::Mail);
@@ -745,6 +795,31 @@ fn a_rule_moves_one_accounts_mail_into_anothers_folder() {
     assert_eq!(r.actions, [RuleAction::MoveToAccount { account: "b".into(), folder: "Projects".into() }]);
     let f = RuleForm::from_rule(0, &r);
     assert_eq!((f.scope.as_deref(), f.account.as_deref(), f.target.as_str()), (Some("a"), Some("b"), "Projects"), "back as saved");
+}
+
+/// Issue #494: a rule that copies, and one for every message, made in the editor, come back in it
+/// as saved, and say in the list what they do.
+#[test]
+fn a_rule_for_every_message_copies_it() {
+    use crate::dialogs::{RuleDo, RuleForm, RuleTest};
+    use mailcraft_engine::model::organize::{Condition, RuleAction};
+    let (a, _) = app("rule-copies");
+    let Dialog::EditRule(mut f) = Dialog::rule_from("", None) else { panic!("a rule's form") };
+    (f.name, f.test, f.action) = ("Keep".into(), RuleTest::Every, RuleDo::CopyTo);
+    assert!(f.to_rule().is_err(), "no folder picked");
+    (f.account, f.target) = (Some("sample".into()), "Archive".into());
+    let r = f.to_rule().unwrap();
+    assert_eq!(r.conditions, [Condition::Every]);
+    assert_eq!(r.actions, [RuleAction::CopyTo { account: Some("sample".into()), folder: "Archive".into() }], "for every account's mail: named");
+    let email = &a.session.account("sample").unwrap().config.email;
+    assert_eq!(crate::dialogs::describe(&a.session, &r), format!("Every message: copy to Archive ({email})"));
+    let mut f = RuleForm::from_rule(0, &r);
+    assert_eq!((f.test, f.action, f.target.as_str(), f.account.as_deref()), (RuleTest::Every, RuleDo::CopyTo, "Archive", Some("sample")));
+    // For that account's mail alone, and sent mail: its own folder.
+    (f.scope, f.sent) = (Some("sample".into()), true);
+    let r = f.to_rule().unwrap();
+    assert_eq!(r.actions, [RuleAction::CopyTo { account: None, folder: "Archive".into() }]);
+    assert_eq!(crate::dialogs::describe(&a.session, &r), "Every message you send: copy to Archive");
 }
 
 /// Move to folder works as Move folder does: a click picks the folder (the mail stays where it

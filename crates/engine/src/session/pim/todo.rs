@@ -121,10 +121,17 @@ pub struct TodoMail {
     begun: bool,
 }
 
+/// Whether the task list has `folder`'s flagged mail: not what's thrown away, junk or being
+/// written. Asked as a folder changes too: once anything was deleted, the flagged mail in Deleted
+/// Items was back on the list (found with issue #521).
+fn lists_flagged(folder: &mailcraft_model::Folder) -> bool {
+    !matches!(folder.look(), FolderRole::Trash | FolderRole::Junk | FolderRole::Drafts)
+}
+
 impl Session {
     /// A folder's mail changed: its flagged mail is read again.
     pub(crate) fn todo_folder_changed(&mut self, account: &str, folder: &str) {
-        if self.todo.begun {
+        if self.todo.begun && self.folder(account, folder).is_none_or(lists_flagged) {
             self.todo.stale.insert((account.to_string(), folder.to_string()));
         }
     }
@@ -185,7 +192,7 @@ impl Session {
         if !self.todo.begun {
             self.todo.begun = true;
             for a in &self.accounts {
-                for f in a.folders.iter().filter(|f| f.selectable && !matches!(f.look(), FolderRole::Trash | FolderRole::Junk | FolderRole::Drafts)) {
+                for f in a.folders.iter().filter(|f| f.selectable && lists_flagged(f)) {
                     self.todo.stale.insert((a.config.id.clone(), f.path.clone()));
                 }
             }
@@ -275,15 +282,16 @@ impl Session {
     /// here, or listed with the user's as someone else's, and their free/busy time stay in the
     /// Calendar: a colleague's holiday was listed under Today as if it were the user's own.
     ///
-    /// The accounts' own calendars whether they're ticked in the Calendar or not, as Outlook's
-    /// bar shows them (issue #433): one unticked there to look at colleagues' alone emptied the
-    /// bar. A calendar subscribed to by its link (holidays) as it's ticked: one hidden for its
-    /// noise stays hidden.
+    /// Each account's main calendar (where its new events go) whether it's ticked in the Calendar
+    /// or not, as Outlook's bar shows it (issue #433): unticked there to look at colleagues'
+    /// alone, it emptied the bar. The account's other calendars, and one subscribed to by its
+    /// link (holidays), as they're ticked: one hidden for its noise stays hidden (issue #509).
     pub fn todo_appointments(&self, from: i64, to: i64) -> Vec<AgendaItem> {
         let mut out = self.agenda_where(from, to, |account, cal| {
             !cal.foreign
                 && mailcraft_model::pim::shared_calendar_owner(&cal.id).is_none()
-                && (!mailcraft_model::pim::is_web_calendar(&cal.id) || self.calendar_shown(account, &cal.id))
+                && (self.calendar_shown(account, &cal.id)
+                    || self.pim.get(account).and_then(|p| p.default_calendar()).is_some_and(|main| main.id == cal.id))
         });
         out.sort_by(|a, b| (b.all_day, a.start, &a.summary).cmp(&(a.all_day, b.start, &b.summary)));
         out

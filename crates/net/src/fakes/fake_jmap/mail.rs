@@ -9,9 +9,41 @@ impl Data {
             self.fail_mailbox_get -= 1;
             return ("error".into(), json!({"type": "serverUnavailable"}));
         }
+        // All of them at once are too many past its maxObjectsInGet too, as Stalwart has it (#580).
+        if want.as_ref().map_or(self.mailboxes.len(), Vec::len) > MAX_GET {
+            return ("error".into(), json!({"type": "requestTooLarge", "description": "The number of ids requested by the client is too large."}));
+        }
         let list: Vec<Value> =
             self.mailboxes.iter().filter(|m| want.as_ref().is_none_or(|w| w.contains(&m.id))).map(|m| self.mailbox_json(m)).collect();
         (name.into(), json!({"accountId": ACCOUNT, "state": "s", "list": list, "notFound": []}))
+    }
+
+    /// The mailboxes' `queryState`: another whenever one comes or goes.
+    fn mailbox_state(&self) -> String {
+        self.mailboxes.iter().map(|m| m.id.as_str()).collect::<Vec<_>>().join(".")
+    }
+
+    /// `Mailbox/query`: the ids, a page of them.
+    pub(super) fn mailbox_query(&mut self, name: &str, args: &Value) -> (String, Value) {
+        let limit = args["limit"].as_u64().unwrap_or(1000) as usize;
+        let position = args["position"].as_u64().unwrap_or(0) as usize;
+        // The children first: a page can hold them without the folder they're in.
+        let ids: Vec<&str> = self.mailboxes.iter().rev().skip(position).take(limit).map(|m| m.id.as_str()).collect();
+        let answer =
+            json!({"accountId": ACCOUNT, "queryState": self.mailbox_state(), "ids": ids, "position": position, "total": self.mailboxes.len()});
+        // Another program at work on the folders meanwhile.
+        if self.fewer_mailboxes > 0 {
+            self.fewer_mailboxes -= 1;
+            self.mailboxes.pop();
+        }
+        if self.swapped_mailboxes > 0 {
+            self.swapped_mailboxes -= 1;
+            self.mailboxes.pop();
+            let n = self.mailboxes.len();
+            self.mailbox(&format!("Made {n}"), None, None);
+            self.mailboxes.rotate_right(1);
+        }
+        (name.into(), answer)
     }
 
     /// `Mailbox/set`: mailboxes made, renamed or moved, and destroyed with the mail only in them.
@@ -65,7 +97,9 @@ impl Data {
             return ("error".into(), json!({"type": "requestTooLarge"}));
         }
         let list: Vec<Value> = want.iter().filter_map(|id| self.email(id)).map(|e| self.email_json(e)).collect();
-        (name.into(), json!({"accountId": ACCOUNT, "state": "s", "list": list}))
+        // Asked of none: the state alone, as it's to be when mail is put.
+        let state = if want.is_empty() { format!("s{}", self.emails.len()) } else { "s".into() };
+        (name.into(), json!({"accountId": ACCOUNT, "state": state, "list": list}))
     }
 
     /// `Email/set`: keywords and mailboxes patched on or off, emails destroyed.
@@ -93,16 +127,24 @@ impl Data {
             .unwrap_or_default()
             .into_iter()
             .partition(|id| self.keep.contains(id));
-        self.emails.retain(|e| !destroy.contains(&e.id));
+        let both = !destroy.is_empty() && std::mem::take(&mut self.both_go);
+        self.emails.retain(|e| !destroy.contains(&e.id) && !both);
         let not_destroyed: Map<String, Value> = refused.into_iter().map(|id| (id, json!({"type": "forbidden"}))).collect();
         (name.into(), json!({"accountId": ACCOUNT, "notUpdated": not_updated, "destroyed": destroy, "notDestroyed": not_destroyed}))
     }
 
     /// `Email/import`: emails made from blobs uploaded.
     pub(super) fn email_import(&mut self, name: &str, args: &Value) -> (String, Value) {
+        if args.get("ifInState").and_then(Value::as_str).is_some_and(|s| s != format!("s{}", self.emails.len())) {
+            return ("error".into(), json!({"type": "stateMismatch"}));
+        }
         let mut created = Map::new();
         for (k, v) in args.get("emails").and_then(Value::as_object).cloned().unwrap_or_default() {
             let blob = v["blobId"].as_str().unwrap_or_default().to_string();
+            if let Some(has) = self.emails.iter().find(|e| self.one_of_each && self.blobs.get(&e.blob) == self.blobs.get(&blob)) {
+                let refused = json!({"type": "alreadyExists", "existingId": has.id});
+                return (name.into(), json!({"accountId": ACCOUNT, "notCreated": {k: refused}}));
+            }
             let id = self.id("E");
             let keys = |f: &str| v[f].as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default();
             self.emails.push(Em {
@@ -112,6 +154,21 @@ impl Data {
                 keywords: keys("keywords"),
                 received: v["receivedAt"].as_str().unwrap_or("2030-01-01T00:00:00Z").into(),
             });
+            if let Some(twin) = self.twin.take() {
+                let like = self.emails.last().cloned();
+                self.emails.extend(like.map(|e| Em { id: twin.clone(), ..e }));
+                if self.renames {
+                    for (e, own) in self.emails.iter_mut().rev().zip([twin, "M".to_string()]) {
+                        self.blobs.insert(format!("{own}-blob"), self.blobs.get(&blob).cloned().unwrap_or_default());
+                        e.blob = format!("{own}-blob");
+                    }
+                    if let Some(e) = self.emails.iter_mut().find(|e| e.id == id) {
+                        e.id = format!("{id}-renamed");
+                    }
+                    created.insert(k, json!({"id": id, "blobId": "M-blob"}));
+                    continue;
+                }
+            }
             created.insert(k, json!({"id": id, "blobId": blob}));
         }
         (name.into(), json!({"accountId": ACCOUNT, "created": created}))

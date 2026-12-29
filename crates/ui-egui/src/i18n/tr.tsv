@@ -969,6 +969,7 @@ month	May	Mayıs
 	Remove shared mailbox	Paylaşılan posta kutusunu kaldır
 	Opened by the server for your access to it	Erişiminiz olduğu için sunucu tarafından açıldı
 	Shared mailbox {address}, opened by {email}	Paylaşılan posta kutusu {address}, {email} üzerinden açıldı
+	Online archive of {email}	{email} çevrimiçi arşivi
 	The outgoing server has its own user name and password	Giden sunucunun kendi kullanıcı adı ve parolası var
 	Sign in with	Oturum açma yöntemi
 	NTLM (Secure Password Authentication)	NTLM (Güvenli Parola Kimlik Doğrulaması)
@@ -993,7 +994,7 @@ month	May	Mayıs
 	Close anyway	Yine de kapat
 	Edit notes	Notları düzenle
 	Getting them from the server…	Sunucudan alınıyor…
-	Messages download when you open them and are held in memory only: nothing is written to this computer. Changes made while offline, mail still waiting to be sent, and calendars, contacts and notes kept only in MailCraft are lost when it closes (you're asked first).	İletiler açtığınızda indirilir ve yalnızca bellekte tutulur: bu bilgisayara hiçbir şey yazılmaz. Çevrimdışıyken yapılan değişiklikler, gönderilmeyi bekleyen postalar ve yalnızca MailCraft'ta duran takvimler, kişiler ve notlar kapatıldığında kaybolur (önce size sorulur).
+	Messages download when you open them and are held in memory only: nothing is written to this computer. Changes made while offline, mail still waiting to be sent, and calendars, contacts, notes and tasks kept only in MailCraft are lost when it closes (you're asked first).	İletiler açtığınızda indirilir ve yalnızca bellekte tutulur: bu bilgisayara hiçbir şey yazılmaz. Çevrimdışıyken yapılan değişiklikler, gönderilmeyi bekleyen postalar ve yalnızca MailCraft'ta duran takvimler, kişiler, notlar ve görevler kapatıldığında kaybolur (önce size sorulur).
 	Mail older than what's kept here is only on the server.	Burada tutulandan daha eski postalar yalnızca sunucudadır.
 	Search the server	Sunucuda ara
 	Searching the server…	Sunucuda aranıyor…
@@ -1106,6 +1107,7 @@ month	May	Mayıs
 	Clear	Temizle
 	No results. Try fewer words.	Sonuç yok. Daha az sözcük deneyin.
 	This update wasn't sent by the meeting's organizer, so it can't change your calendar.	Bu güncelleme toplantının düzenleyicisi tarafından gönderilmedi, bu yüzden takviminizi değiştiremez.
+	You don't organize this meeting, so this message can't change your calendar.	Bu toplantıyı siz düzenlemiyorsunuz, bu yüzden bu ileti takviminizi değiştiremez.
 	This answer wasn't sent by the guest it's from, so it can't be recorded.	Bu yanıt, ait olduğu konuk tarafından gönderilmedi, bu yüzden kaydedilemez.
 	This invitation is out of date: your calendar has a newer version.	Bu davet güncel değil: takviminizde daha yeni bir sürümü var.
 	Left out because they couldn't be read: {n}	Okunamadığı için dışarıda bırakılan: {n}
@@ -1779,6 +1781,11 @@ count	occurrences	kez
 	Downloading: {n} of {total} ({done} of {all})	İndiriliyor: {n} / {total} ({done} / {all})
 	Downloading: {n} of {total}	İndiriliyor: {n} / {total}
 	Updating {folder} ({n} of {total})	{folder} güncelleniyor ({n} / {total})
+	Updating {folder}: {listed} of {total} listed, {done} of {all} downloaded	{folder} güncelleniyor: {listed} / {total} listelendi, {done} / {all} indirildi
+	Updating {folder}: {listed} of {total} listed	{folder} güncelleniyor: {listed} / {total} listelendi
+	Updating {folder}: {done} of {all} downloaded	{folder} güncelleniyor: {done} / {all} indirildi
+	Waiting: {folders}	Bekleyenler: {folders}
+	Waiting: {folders} and {n} more	Bekleyenler: {folders} ve {n} klasör daha
 	Checking for new mail…	Yeni posta denetleniyor…
 	{account}: sending	{account}: gönderme
 	{account}: receiving	{account}: alma
@@ -2039,13 +2046,9 @@ count	occurrences	kez
 	What AI agents did	Yapay zekâ aracılarının yaptıkları
 	{n} more waiting	{n} tane daha bekliyor
 	Looked, changed nothing	Baktı, hiçbir şey değiştirmedi
-	Ran	Çalıştırıldı
 	You didn't allow it	İzin vermediniz
 	Didn't run: {why}	Çalıştırılmadı: {why}
 	Let AI agents ask to run commands	Yapay zekâ ajanlarının komut çalıştırmayı istemesine izin ver
-	Sending, moving, answering an invitation… each asked about here first, unless you always allow it. Off, agents only read.	Gönderme, taşıma, bir daveti yanıtlama… her biri önce burada sorulur, her zaman izin vermediyseniz. Kapalıyken ajanlar yalnızca okur.
-	Always allow every command	Her komuta her zaman izin ver
-	Still asked about first: sending to other people, accounts and security, the web, saving files, and deleting for good.	Yine de önce sorulur: başkalarına gönderme, hesaplar ve güvenlik, web, dosya kaydetme ve kalıcı silme.
 	Accounts AI agents read	Yapay zekâ ajanlarının okuduğu hesaplar
 	One turned off is left out of all they read, and they can't take pictures of the window	Kapatılan hesap okudukları her şeyin dışında kalır ve pencerenin resmini alamazlar
 	… and {n} more characters	… ve {n} karakter daha
@@ -2240,6 +2243,9 @@ count	occurrences	kez
 	{n} seconds after it's shown	Gösterildikten {n} saniye sonra
 	Messages kept from each folder	Her klasörden saklanan iletiler
 	Messages downloaded in full to read offline	Çevrimdışı okumak için tamamen indirilen iletiler
+	Size limit for messages downloaded ahead	Önceden indirilen iletiler için boyut sınırı
+	Larger messages are downloaded when opened.	Daha büyük iletiler açıldığında indirilir.
+	No limit	Sınır yok
 	Keep messages light in the dark theme	Koyu temada iletileri açık tut
 	Top bar in the panes' colours	Bölmelerin renklerinde üst çubuk
 	Use a certificate on this computer	Bu bilgisayardaki bir sertifikayı kullan
@@ -2710,3 +2716,480 @@ count	occurrences	kez
 	Work time	Çalışma saatleri
 	Write to a mailto: link	Bir mailto: bağlantısına yaz
 	Your details for your organisation's signature	Kuruluşunuzun imzası için bilgileriniz
+	It's kept on this computer if you save it, and in Drafts only encrypted.	Kaydederseniz bu bilgisayarda tutulur, Taslaklar'da ise yalnızca şifrelenmiş olarak.
+	{n} messages are being written. They're kept in Drafts if you save them; those to be encrypted on this computer, and in Drafts only encrypted.	{n} ileti yazılıyor. Kaydederseniz Taslaklar'da tutulur; şifrelenecek olanlar bu bilgisayarda, Taslaklar'da ise yalnızca şifrelenmiş olarak.
+	The message is kept in Drafts, encrypted, if you save it.	Kaydederseniz ileti Taslaklar'da şifrelenmiş olarak tutulur.
+	The draft couldn't be encrypted, so it isn't saved on the server: it's kept on this computer, and the message stays open until its certificate or key can be used. A copy saved there before, or on its way, stays as it was.	Taslak şifrelenemedi, bu yüzden sunucuya kaydedilmiyor: bu bilgisayarda tutuluyor ve sertifikası ya da anahtarı kullanılabilene kadar ileti açık kalıyor. Orada daha önce kaydedilmiş ya da yolda olan bir kopya olduğu gibi kalır.
+	This account has no certificate or OpenPGP key to encrypt the draft with, so it isn't saved on the server: it's kept on this computer. Set one up in File › Info › Security, or turn encryption off for this message. A copy saved there before, or on its way, stays as it was.	Bu hesabın taslağı şifreleyecek bir sertifikası ya da OpenPGP anahtarı yok, bu yüzden taslak sunucuya kaydedilmiyor: bu bilgisayarda tutuluyor. Dosya › Bilgi › Güvenlik bölümünden bir tane ayarlayın ya da bu ileti için şifrelemeyi kapatın. Orada daha önce kaydedilmiş ya da yolda olan bir kopya olduğu gibi kalır.
+	With no certificate or key to encrypt it with, it isn't saved in Drafts: it's kept on this computer if you save it.	Şifrelemek için sertifika ya da anahtar olmadığından Taslaklar'a kaydedilmez: kaydederseniz bu bilgisayarda tutulur.
+	The draft couldn't be encrypted, so it isn't saved on the server, and this computer couldn't keep it either. The message stays open: don't close it until it's saved or sent, or encryption is turned off for it.	Taslak şifrelenemediği için sunucuya kaydedilmedi ve bu bilgisayar da onu tutamadı. İleti açık kalıyor: kaydedilene ya da gönderilene veya şifrelemesi kapatılana kadar kapatmayın.
+	Drafts an earlier version kept unencrypted, still held on this computer and not saved on the server: {n}. MailCraft opens as many as there's room for each time it starts, once those already open are saved, sent or thrown away. One that can't be read stays held.	Önceki bir sürümün şifrelemeden tuttuğu, hâlâ bu bilgisayarda bekletilen ve sunucuya kaydedilmemiş taslaklar: {n}. Açık olanlar kaydedildiğinde, gönderildiğinde veya atıldığında MailCraft her başlangıçta yer olduğu kadarını açar. Okunamayan bir taslak bekletilmeye devam eder.
+	This account's certificate or OpenPGP key is still being set up, so the draft isn't saved on the server yet: it's kept on this computer. Save it again once it's ready. A copy saved there before, or on its way, stays as it was.	Bu hesabın sertifikası veya OpenPGP anahtarı hâlâ ayarlanıyor, bu yüzden taslak henüz sunucuya kaydedilmiyor: bu bilgisayarda tutuluyor. Hazır olduğunda yeniden kaydedin. Orada daha önce kaydedilmiş ya da yolda olan bir kopya olduğu gibi kalır.
+	From: {who}	Gönderen: {who}
+	Bcc: {names}	Bcc: {names}
+	Subject: “{subject}”	Konu: “{subject}”
+	Files: {names}	Ekler: {names}
+	{server}, not encrypted	{server}, şifrelenmemiş
+	Incoming server: {server}	Gelen sunucu: {server}
+	Outgoing server: {server}	Giden sunucu: {server}
+	Signs in as: {user}	Oturum açan: {user}
+	Replies go to: {who}	Yanıtların gideceği yer: {who}
+	Sent no sooner than {when}	{when} tarihinden önce gönderilmez
+	The message changed after you were asked. This is what Send sends now:	Size sorulduktan sonra ileti değişti. Gönder şimdi şunu gönderir:
+	Forwards each message to: {who}	Her iletiyi şuraya iletir: {who}
+	Trusts certificate {fingerprint}	{fingerprint} sertifikasına güvenir
+	Outgoing server signs in as: {user}	Giden sunucu şu adla oturum açar: {user}
+	Sign-in: {method}	Oturum açma: {method}
+	Outgoing server's sign-in: {method}	Giden sunucuda oturum açma: {method}
+	Account's address: {email}	Hesabın adresi: {email}
+	What it acts on changed after you were asked. This is what it does now:	Size sorulduktan sonra üzerinde çalıştığı şey değişti. Şimdi yaptığı şu:
+	Encrypted and signed	Şifreli ve imzalı
+	Encrypted, not signed	Şifreli, imzasız
+	Not encrypted, signed	Şifresiz, imzalı
+	Not encrypted or signed	Şifresiz ve imzasız
+	every account	tüm hesaplar
+	Rule “{name}”, for {whose}: {what}	“{name}” kuralı, {whose} için: {what}
+	{rule} (turned off)	{rule} (kapalı)
+	In place of every rule here:	Buradaki tüm kuralların yerine:
+	Rules from {path}	{path} dosyasındaki kurallar
+	On the mail in the Inbox, and in Sent for rules for mail you send	Gelen Kutusu'ndaki postalarda ve gönderdiğiniz postalara ait kurallar için Gönderilmiş Öğeler'de
+	On the messages in the list	Listedeki iletilerde
+	Rule “{name}”	“{name}” kuralı
+	Turned on	Açık
+	Turned off	Kapalı
+	Moved up	Yukarı taşındı
+	Moved down	Aşağı taşındı
+	Deleted	Silindi
+	Encryption no longer follows who can receive it	Şifreleme artık kimin alabileceğine göre belirlenmiyor
+	Changed: {rule}	Değişti: {rule}
+	New: {rule}	Yeni: {rule}
+	Removed: {rule}	Kaldırıldı: {rule}
+	Rules as they are: {n}	Değişmeyen kurallar: {n}
+	Invitation: “{name}”, {when}, from {organizer}	Davet: “{name}”, {when}, gönderen: {organizer}
+	Attachment: {name}	Ek: {name}
+	Every attachment	Tüm ekler
+	File: {path}	Dosya: {path}
+	Folder on this computer: {dir}	Bu bilgisayardaki klasör: {dir}
+	Folder: {folder}	Klasör: {folder}
+	For good, not to Deleted Items	Kalıcı olarak, Silinmiş Öğeler'e değil
+	Was: {rule}	Önceki: {rule}
+	Outlook's own copy of these rules is removed, with its rules that are turned off or run only on its computer	Outlook'un bu kurallar için kendi kopyası, kapalı ya da yalnızca kendi bilgisayarında çalışan kurallarıyla birlikte kaldırılır
+	The order of the rules changes	Kuralların sırası değişir
+	OpenPGP key for {addresses}	{addresses} için OpenPGP anahtarı
+	And {count} more	Ve {count} tane daha
+	Whole conversations, every message in each	Konuşmaların tamamı, her birindeki her ileti
+	Actions: {actions}	Eylemler: {actions}
+	Name: {name}	Ad: {name}
+	Calendar server: {url}	Takvim sunucusu: {url}
+	Contacts server: {url}	Kişiler sunucusu: {url}
+	The account's mail password goes to them	Hesabın posta parolası onlara gider
+	Address: {address}	Adres: {address}
+	Signature: {name}	İmza: {name}
+	Text: {text}	Metin: {text}
+	HTML: {code}	HTML: {code}
+	{name}: {value}	{name}: {value}
+	Mail is deleted from the POP server once it's downloaded	Postalar indirildikten sonra POP sunucusundan silinir
+	Mail is deleted from the POP server {days} days after it's downloaded	Postalar indirildikten {days} gün sonra POP sunucusundan silinir
+	A copy of mail stays on the POP server	Postaların bir kopyası POP sunucusunda kalır
+	Mail deleted here for good is deleted from the POP server	Burada kalıcı olarak silinen postalar POP sunucusundan silinir
+	Root folder: {folder}	Kök klasör: {folder}
+	Keeps none of its mail on this computer	Postalarının hiçbirini bu bilgisayarda tutmaz
+	Keeps its mail on this computer	Postalarını bu bilgisayarda tutar
+	The password it has goes to {server}	Kayıtlı parolası şuraya gider: {server}
+	The outgoing server's password it has goes to {server}	Giden sunucunun kayıtlı parolası şuraya gider: {server}
+	New mail is written from it	Yeni postalar bu adresten yazılır
+	Automatic replies turned on	Otomatik yanıtlar açılır
+	Automatic replies turned off	Otomatik yanıtlar kapatılır
+	Reply: {text}	Yanıt: {text}
+	Reply to people outside the organization: {text}	Kuruluş dışındaki kişilere yanıt: {text}
+	Everyone outside the organization gets one	Kuruluş dışındaki herkes alır
+	Only your contacts outside the organization get one	Yalnızca kuruluş dışındaki kişileriniz alır
+	No one outside the organization gets one	Kuruluş dışından kimse almaz
+	Action: {action}	Eylem: {action}
+	{rule}; then stop processing more rules	{rule}; ardından başka kural işlemeyi durdur
+	Added to each forward's subject: {words}	Her iletmenin konusuna eklenir: {words}
+	Makes {sender} a safe sender: web pictures in their mail load, and their mail stays out of Junk	{sender} adresini güvenilir gönderen yapar: postalarındaki web resimleri yüklenir ve postaları Gereksiz'e gitmez
+	Meeting room link: {link}	Toplantı odası bağlantısı: {link}
+	Default meeting room link: {link}	Varsayılan toplantı odası bağlantısı: {link}
+	Every new meeting with guests gets the default room's link: {link}	Konukları olan her yeni toplantıya varsayılan odanın bağlantısı eklenir: {link}
+	Online meeting in the invitations: {link}	Davetlerdeki çevrimiçi toplantı: {link}
+	Online meeting in the invitations: {room}, {link}	Davetlerdeki çevrimiçi toplantı: {room}, {link}
+	New messages, replies and forwards from {account} ask for a read receipt	{account} hesabından giden yeni iletiler, yanıtlar ve iletmeler okundu bilgisi ister
+	Photos you attach are sent with where they were taken	Eklediğiniz fotoğraflar çekildikleri yerle birlikte gönderilir
+	Links you open reach their tracking first	Açtığınız bağlantılar önce izleyicilerine gider
+	Loads a picture from the web: {link}	Web'den bir resim yükler: {link}
+	Signature on new messages: {name}	Yeni iletilerdeki imza: {name}
+	Signature on replies and forwards: {name}	Yanıtlar ve iletmelerdeki imza: {name}
+	Saves {email} on the contact “{name}”: it's then treated as someone you write to	{email} adresini “{name}” kişisine kaydeder: artık yazıştığınız biri sayılır
+	Asks {domain} and the web for its mail server settings, sending {email}	{domain} alanına ve web'e posta sunucusu ayarlarını sorar, {email} adresini gönderir
+	Replaces the template “{title}”	“{title}” şablonunu değiştirir
+	Before: {text}	Önce: {text}
+	After: {text}	Sonra: {text}
+	Contact: “{name}”	Kişi: “{name}”
+	Contact: “{name}”, {emails}	Kişi: “{name}”, {emails}
+	Note: “{text}”	Not: “{text}”
+	Template: “{title}”	Şablon: “{title}”
+	Deleted for good: it can't be undone	Kalıcı olarak silinir: geri alınamaz
+	Tracking pictures, links that report clicks and hidden text are no longer pointed out	İzleme resimleri, tıklamaları bildiren bağlantılar ve gizli metin artık belirtilmez
+	Sender addresses are never shown in the message list, not even a stranger's	Gönderen adresleri ileti listesinde hiç gösterilmez, yabancılarınki bile
+	Mail from outside the organisation is no longer tagged	Kuruluş dışından gelen postalar artık etiketlenmez
+	Mail from {domains} is no longer tagged as from outside the organisation	{domains} kaynaklı postalar artık kuruluş dışından olarak etiketlenmez
+	Messages you're writing are no longer saved in Drafts as you write	Yazdığınız iletiler artık yazarken Taslaklar'a kaydedilmiyor
+	Thrown away with what you wrote in it: it can't be undone	İçine yazdıklarınızla birlikte atılır: geri alınamaz
+	Replaces what you wrote: {text}	Yazdığınızın yerine geçer: {text}
+	With: {text}	Yerine: {text}
+	Nothing goes in its place	Yerine hiçbir şey gelmez
+	File taken out: {name}	Çıkarılan dosya: {name}
+	Not sent: it comes back to be written	Gönderilmez: yazılmak üzere geri gelir
+	Links to {host} in invitations are shown as ways to join the meeting	Davetlerdeki {host} bağlantıları toplantıya katılma yolu olarak gösterilir
+	Notes, tasks, events and contacts kept only in MailCraft, held in memory as their accounts are online only: {n}. They're lost if MailCraft closes now: turn off Online only in the account's settings to keep them.	Hesapları yalnızca çevrimiçi olduğu için bellekte tutulan, yalnızca MailCraft'ta saklanan notlar, görevler, etkinlikler ve kişiler: {n}. MailCraft şimdi kapanırsa kaybolurlar: korumak için hesabın ayarlarında Yalnızca çevrimiçi seçeneğini kapatın.
+	The whole series, every occurrence	Serinin tamamı, her yinelemesi
+	Quick Step: “{name}”	Hızlı Adım: “{name}”
+	Search Folder: “{name}”	Arama Klasörü: “{name}”
+	Category: “{name}”	Kategori: “{name}”
+	Meeting host: {host}	Toplantı sunucusu: {host}
+	Shared mailbox: {address}	Paylaşılan posta kutusu: {address}
+	Certificate trusted: {fingerprint}	Güvenilen sertifika: {fingerprint}
+	Messages being written from it go from {address} instead	Bu adresten yazılan iletiler bunun yerine {address} adresinden gider
+	Was: {text}	Önce: {text}
+	Now: {text}	Şimdi: {text}
+	Sent at once	Hemen gönderilir
+	A read receipt is asked for	Okundu bilgisi istenir
+	No read receipt is asked for	Okundu bilgisi istenmez
+	Mail is deleted for good with nothing asked first	Postalar önce sorulmadan kalıcı olarak silinir
+	Microsoft's sign-in is asked for permission to read and send other people's mail	Microsoft oturum açma işleminden başkalarının postalarını okuma ve gönderme izni istenir
+	Goes into your message: {text}	İletinize eklenir: {text}
+	Messages attached: {names}	Eklenen iletiler: {names}
+	Blocks {sender}: mail from it goes to Junk in every account	{sender} engellenir: ondan gelen postalar her hesapta Gereksiz'e gider
+	Events moved to the server's calendar “{name}”: {n}	Sunucudaki “{name}” takvimine taşınan etkinlikler: {n}
+	The server may mail its guests an invitation: {who}	Sunucu konuklara davet postası gönderebilir: {who}
+	Everything in this account now is deleted: its mail, contacts, calendar, notes and tasks, with what was changed since they came in	Bu hesapta şu an olan her şey silinir: postalar, kişiler, takvim, notlar ve görevler, geldiklerinden beri değişenlerle birlikte
+	Read again from: {path}	Yeniden okunduğu yer: {path}
+	Link: {link}	Bağlantı: {link}
+	Calendar group: “{name}”, {who}	Takvim grubu: “{name}”, {who}
+	Run safe commands without asking	Güvenli komutları sormadan çalıştır
+	Each command is asked about here first, but the safe ones you let run without asking. Off, agents only read.	Sormadan çalışmasına izin verdiğiniz güvenli komutlar dışında her komut önce burada sorulur. Kapalıyken aracılar yalnızca okur.
+	Reading, searching, moving around, how the window looks, and writing in messages they began. Everything else is always asked about first.	Okuma, arama, gezinme, pencerenin görünümü ve kendi başlattıkları iletilere yazma. Geri kalan her şey her zaman önce sorulur.
+	Closed, and kept in Drafts	Kapatılır ve Taslaklar'da tutulur
+	On or off, the other way from how it is now	Açık veya kapalı, şimdikinin tersi
+	Reminder: {name}	Anımsatıcı: {name}
+	Messages moved back to where they were: {count}	Eski yerine taşınan iletiler: {count}
+	Flags, categories and read marks put back as they were	Bayraklar, kategoriler ve okundu işaretleri eski haline döner
+	Folder put back: {folder}	Geri konan klasör: {folder}
+	Put back in Favorites: {name}	Sık Kullanılanlar'a geri konur: {name}
+	The message changed after you were asked. Look it over, then try again.	İleti, size sorulduktan sonra değişti. Gözden geçirip yeniden deneyin.
+	An AI agent wrote it, and you haven't changed it.	Bunu bir yapay zekâ aracısı yazdı ve siz değiştirmediniz.
+	Asks the directory of {emails} for the names typed	Yazılan adları {emails} dizininde arar
+	Its guests are told by mail: {who}	Konuklara postayla bildirilir: {who}
+	The organizer is told by mail: {who}	Düzenleyiciye postayla bildirilir: {who}
+	The messages you chose aren't in the list any more.	Seçtiğiniz iletiler artık listede değil.
+	This rule changed after you opened it: open it again	Bu kural açtıktan sonra değişti: yeniden açın
+	This occurrence: “{name}”, {when}	Bu yineleme: “{name}”, {when}
+	It was to wait until {when}	{when} tarihine kadar bekleyecekti
+	Not encrypted any more: there's no certificate or OpenPGP key for {names}	Artık şifrelenmiyor: {names} için sertifika ya da OpenPGP anahtarı yok
+	Not encrypted any more	Artık şifrelenmiyor
+	An AI agent has seen an encrypted message, and this one isn't encrypted	Bir yapay zekâ aracısı şifreli bir ileti gördü, bu ileti ise şifreli değil
+	This message is about more than one meeting, so it can't be answered or change your calendar.	Bu ileti birden fazla toplantıyla ilgili, bu yüzden yanıtlanamaz ve takviminizi değiştiremez.
+	its key came with mail and isn't confirmed	anahtarı postayla geldi ve onaylanmadı
+	Its key's fingerprint is {fingerprint}: confirm it once you've compared it with the one its owner gives you.	Anahtarının parmak izi {fingerprint}: sahibinin size verdiğiyle karşılaştırdıktan sonra onaylayın.
+	Confirm key	Anahtarı onayla
+	Their mail brought another key than the one you confirmed, {fingerprint}: it's used only once you confirm it.	Postaları onayladığınızdan başka bir anahtar getirdi, {fingerprint}: yalnızca siz onayladıktan sonra kullanılır.
+	Confirm this as {address}'s key	{address} adresinin anahtarı olarak onayla
+	Their mail brought another key than the one you imported, {fingerprint}: it's used only once you confirm it.	Postaları içe aktardığınızdan başka bir anahtar getirdi, {fingerprint}: yalnızca siz onayladıktan sonra kullanılır.
+	Checking OpenPGP keys	OpenPGP anahtarları denetleniyor
+	Importing your OpenPGP key	OpenPGP anahtarınız içe aktarılıyor
+	Saved. Make or change another, or close.	Kaydedildi. Başka bir imza oluşturun veya değiştirin ya da kapatın.
+	Every message	Her ileti
+	Every message: {action}	Her ileti: {action}
+	Every message you send: {action}	Gönderdiğiniz her ileti: {action}
+	copy to {folder}	{folder} klasörüne kopyala
+	Add to calendar	Takvime ekle
+	In this calendar already, changed to what the file says: {n}	Zaten bu takvimde, dosyaya göre değiştirilir: {n}
+	In another calendar of this account, moved to this one: {n}	Bu hesabın başka bir takviminde, buna taşınır: {n}
+	Also in {calendar}, where they stay: {n}	{calendar} içinde de var, orada kalır: {n}
+	Tasks in it, added to the account's: {n}	İçindeki görevler, hesabın görevlerine eklenir: {n}
+	Changed where they were, as they couldn't be moved: {n}	Taşınamadıkları için bulundukları yerde değiştirildi: {n}
+	Choose calendars	Takvimleri seç
+	Choose calendars…	Takvimleri seç…
+	Calendars shown	Gösterilen takvimler
+	The calendars ticked are listed in Calendar. The others stay as they are on the server, and aren't shown.	İşaretli takvimler Takvim'de listelenir. Diğerleri sunucuda olduğu gibi kalır ve gösterilmez.
+	Left as they are, as the calendar has a later version: {n}	Takvimde daha yeni bir sürüm olduğundan olduğu gibi bırakıldı: {n}
+	Ask where an opened calendar file goes	Açılan takvim dosyasının nereye gideceğini sor
+	Off, its events go to the default calendar of the account you're in.	Kapalıyken etkinlikler bulunduğunuz hesabın varsayılan takvimine gider.
+	As many months as fit	Sığdığı kadar ay
+	The meeting changed before your answer could be given: answer its latest invitation	Yanıtınız verilemeden toplantı değişti: en son davetine yanıt verin
+	Rename account…	Hesabı yeniden adlandır…
+	Rename account	Hesabı yeniden adlandır
+	The folder pane shows {email} by this name. Left empty, it shows the address.	Klasör bölmesi {email} hesabını bu adla gösterir. Boş bırakılırsa adresi gösterir.
+	Account name	Hesap adı
+	Rename…	Yeniden adlandır…
+	The folder pane shows its address.	Klasör bölmesi adresini gösterir.
+	The folder pane shows it as {name}.	Klasör bölmesi onu {name} olarak gösterir.
+	Help from your mail service	E-posta hizmetinizden yardım
+	Your settings were damaged and have been reset. The damaged file is kept as {file}	Ayarlarınız bozulmuştu ve sıfırlandı. Bozuk dosya {file} adıyla saklanıyor
+	Your settings couldn't be read, so the defaults are used and changes to them won't be saved: {error}	Ayarlarınız okunamadı, bu yüzden varsayılan ayarlar kullanılıyor ve bunlarda yapılan değişiklikler kaydedilmeyecek: {error}
+	Changes to your settings can't be saved: {error}	Ayarlarınızdaki değişiklikler kaydedilemiyor: {error}
+	MailCraft's Flatpak can't open {file} where it is. Use Attach file in a message instead.	MailCraft'ın Flatpak sürümü {file} dosyasını bulunduğu yerden açamıyor. Bunun yerine bir iletide Dosya ekle'yi kullanın.
+	{file} is larger than {n} MB, the most that can be opened here	{file}, burada açılabilecek en büyük boyut olan {n} MB'den büyük
+	Close a message's window when replying or forwarding from it	Bir iletinin penceresinden yanıtlarken veya iletirken o pencereyi kapat
+	In the folder pane	Klasör bölmesinde
+	Show the number of unread messages	Okunmamış ileti sayısını göster
+	Show the number of all messages	Tüm iletilerin sayısını göster
+	What the folder pane counts	Klasör bölmesinin saydığı
+	Looking through the Inbox…	Gelen Kutusu taranıyor…
+	Your browser opens to sign in as {email}.	{email} olarak oturum açmak için tarayıcınız açılır.
+	Copy to new event	Yeni etkinliğe kopyala
+	Add a directory	Dizin ekle
+	Add directory…	Dizin ekle…
+	An LDAP directory, asked as you search	Siz ararken sorgulanan bir LDAP dizini
+	Asks the directory {name} at {server} for the names typed	Yazılan adları {server} üzerindeki {name} dizininde arar
+	Change a directory	Dizini değiştir
+	Check a directory	Dizini denetle
+	Directories	Dizinler
+	Directory server: {server}	Dizin sunucusu: {server}
+	Directory settings	Dizin ayarları
+	Directory: {name}	Dizin: {name}
+	LDAP directories, such as your organisation's, where people are looked up as you address mail	Kuruluşunuzunki gibi, postayı adreslerken kişilerin arandığı LDAP dizinleri
+	People in it are found as you address mail, beside your contacts. MailCraft only reads it.	İçindeki kişiler, postayı adreslerken kişilerinizin yanında bulunur. MailCraft onu yalnızca okur.
+	Remove a directory	Dizini kaldır
+	Remove directory?	Dizin kaldırılsın mı?
+	People in “{name}” are no longer found from MailCraft. Nothing changes in the directory itself.	“{name}” içindeki kişiler artık MailCraft'ta bulunmaz. Dizinin kendisinde hiçbir şey değişmez.
+	Search base (optional)	Arama tabanı (isteğe bağlı)
+	Search base: {base}	Arama tabanı: {base}
+	Left empty: where the server says people are	Boş bırakılırsa: sunucunun kişilerin bulunduğunu söylediği yer
+	Directory server (LDAP)	Dizin sunucusu (LDAP)
+	Without encryption, others on the network can see whom you look up and change what the directory answers.	Şifreleme olmadan ağdaki başkaları kimi aradığınızı görebilir ve dizinin yanıtlarını değiştirebilir.
+	The directory answered, and people were found in it.	Dizin yanıt verdi ve içinde kişiler bulundu.
+	The directory answered, but no one with an email address was found in it.	Dizin yanıt verdi, ancak içinde e-posta adresi olan kimse bulunamadı.
+	Searching the directory…	Dizinde aranıyor…
+	Type a name to search the directory.	Dizinde aramak için bir ad yazın.
+	Test	Sına
+	Shows the agent your directories: their servers, and whom each is signed in to as	Aracıya dizinlerinizi gösterir: sunucularını ve her birinde kim olarak oturum açıldığını
+	Removes the directory, and forgets its password	Dizini kaldırır ve parolasını unutur
+	not encrypted	şifrelenmemiş
+	not searched: your organisation requires encryption	aranmıyor: kuruluşunuz şifreleme gerektiriyor
+	The directory doesn't say where its people are: fill in the search base	Dizin, kişilerinin nerede olduğunu söylemiyor: arama tabanını doldurun
+	give the server's name alone, such as ldap.example.org	Yalnızca sunucunun adını yazın, örneğin ldap.example.org
+	type the directory's password	dizinin parolasını yazın
+	Type the user name the directory asks for	Dizinin istediği kullanıcı adını yazın
+	Give a port from 1 to 65535	1 ile 65535 arasında bir bağlantı noktası girin
+	your organisation requires encrypted connections: choose SSL/TLS or STARTTLS	kuruluşunuz şifreli bağlantı gerektiriyor: SSL/TLS veya STARTTLS seçin
+	there are ten directories already, the most there can be: remove one first	zaten on dizin var, daha fazlası olamaz: önce birini kaldırın
+	its password isn't kept on this computer: type it again in File › Options › Mail	parolası bu bilgisayarda kayıtlı değil: Dosya › Seçenekler › Posta bölümünde yeniden yazın
+	A new password goes to {server}	Yeni bir parola şuraya gider: {server}
+	the user name is too long for its password to be kept	kullanıcı adı, parolasının kaydedilemeyeceği kadar uzun
+	Remove directory…	Dizini kaldır…
+	Port	Bağlantı noktası
+	Add feed	Akış ekle
+	News feeds	Haber akışları
+	Open web page	Web sayfasını aç
+	Refresh feeds	Akışları yenile
+	Remove feed	Akışı kaldır
+	Rename feed	Akışı yeniden adlandır
+	Add feed…	Akış ekle…
+	Remove all feeds…	Tüm akışları kaldır…
+	Remove all feeds?	Tüm akışlar kaldırılsın mı?
+	Remove feed…	Akışı kaldır…
+	Remove feed?	Akış kaldırılsın mı?
+	Rename feed…	Akışı yeniden adlandır…
+	Open website	Web sitesini aç
+	Copy feed address	Akış adresini kopyala
+	The last refresh failed: {error}	Son yenileme başarısız oldu: {error}
+	Reading the feed…	Akış okunuyor…
+	New items come into a folder of their own, kept on this computer. The feed is read again every hour, or less often if it asks for that.	Yeni öğeler bu bilgisayarda tutulan kendi klasörlerine gelir. Akış her saat, isterse daha seyrek yeniden okunur.
+	“{name}” and its items will be removed from MailCraft. This can't be undone.	“{name}” ve öğeleri MailCraft’tan kaldırılacak. Bu geri alınamaz.
+	Every feed and its items will be removed from MailCraft. This can't be undone.	Tüm akışlar ve öğeleri MailCraft’tan kaldırılacak. Bu geri alınamaz.
+	News feed…	Haber akışı…
+	News feed	Haber akışı
+	You follow no feed.	Hiçbir akışı takip etmiyorsunuz.
+	Feeds you follow: {n}	Takip ettiğiniz akışlar: {n}
+	you follow that feed already	bu akışı zaten takip ediyorsunuz
+	the feed is damaged: it can't be read	akış bozuk: okunamıyor
+	the feed is damaged: only the items before that were read	akış bozuk: yalnızca öncesindeki öğeler okundu
+	there's no feed at that address	bu adreste akış yok
+	the feed's server is busy: MailCraft tries again later	akışın sunucusu meşgul: MailCraft daha sonra yeniden dener
+	RSS feeds	RSS akışları
+	Follow the RSS and Atom feeds of websites: each new article comes into a folder beside your mail, under RSS feeds.	Web sitelerinin RSS ve Atom akışlarını takip edin: her yeni makale, postalarınızın yanında, RSS akışları altındaki bir klasöre gelir.
+	Feed name	Akış adı
+	Search filter (optional)	Arama filtresi (isteğe bağlı)
+	Only the people it fits are found	Yalnızca buna uyan kişiler bulunur
+	Sign-in	Oturum açma
+	Signed in with Kerberos, or NTLM where there's none: your password itself is never sent.	Kerberos ile, yoksa NTLM ile oturum açılır: parolanızın kendisi hiçbir zaman gönderilmez.
+	User name and password	Kullanıcı adı ve parola
+	Windows account	Windows hesabı
+	Enter the password for {file}.	{file} dosyasının parolasını girin.
+	File password	Dosyanın parolası
+	Other servers	Diğer sunucular
+	The directory is kept on these too. MailCraft asks only those you tick, and signs in to them as it does here.	Dizin bu sunucularda da bulunuyor. MailCraft yalnızca işaretlediklerinize sorar ve onlarda buradaki gibi oturum açar.
+	part of it is on other servers, not searched	bir bölümü aranmayan başka sunucularda
+	not searched until you sign in	siz oturum açana kadar aranmaz
+	searched	aranıyor
+	Sign out	Oturumu kapat
+	Sign in…	Oturum aç…
+	The directory has more people for this.	Dizinde bu arama için daha fazla kişi var.
+	The directory has more people than can be shown: type more of the name.	Dizinde gösterilebilecekten fazla kişi var: adın daha fazlasını yazın.
+	Search filter: {filter}	Arama filtresi: {filter}
+	Other servers it asks and signs in to: {servers}	Sorduğu ve oturum açtığı diğer sunucular: {servers}
+	Reads the certificate and its key in {file}, to sign in to a directory with	Bir dizinde oturum açmak için {file} içindeki sertifikayı ve anahtarını okur
+	Certificate: {name}	Sertifika: {name}
+	No certificate for signing in was found on this computer.	Bu bilgisayarda oturum açmaya yarayan bir sertifika bulunamadı.
+	Install the one your organisation or certificate authority gave you, or choose its file.	Kuruluşunuzun veya sertifika yetkilisinin verdiği sertifikayı yükleyin ya da dosyasını seçin.
+	Choose a certificate to sign in with	Oturum açmak için sertifika seç
+	choose the certificate the directory is signed in to with	dizinde oturum açılacak sertifikayı seçin
+	a certificate signs in only over an encrypted connection: choose SSL/TLS or STARTTLS	sertifikayla yalnızca şifreli bağlantı üzerinden oturum açılır: SSL/TLS veya STARTTLS seçin
+	type the user name of your Windows account	Windows hesabınızın kullanıcı adını yazın
+	that certificate isn't one for signing in to servers	bu sertifika sunucularda oturum açmak için değil
+	the search filter is too long	arama filtresi çok uzun
+	the search filter has too many brackets inside one another	arama filtresinde iç içe çok fazla parantez var
+	the search filter's brackets don't match	arama filtresinin parantezleri eşleşmiyor
+	the search filter can't be read: each part of it is like (department=Sales)	arama filtresi okunamıyor: her parçası (department=Sales) gibidir
+	The directory has no one there: it names another server to ask. Allow that one in the directory's settings, or give it as the server	Dizinde orada kimse yok: başka bir sunucu gösteriyor. Dizinin ayarlarında o sunucuya izin verin veya sunucu olarak onu girin
+	The certificate {name} is shown to {server}	{name} sertifikası şuraya gösterilir: {server}
+	Signs out of the directory, and forgets its password	Dizinde oturumu kapatır ve parolasını unutur
+	its certificate's key isn't kept on this computer: choose it again in File › Options › Mail	sertifikasının anahtarı bu bilgisayarda kayıtlı değil: Dosya › Seçenekler › Posta bölümünde sertifikayı yeniden seçin
+	Address of a feed or a website	Bir akışın veya web sitesinin adresi
+	Choose a feed	Akış seçin
+	Choose a feed…	Akış seçin…
+	Download file	Dosyayı indir
+	Downloaded {name}	{name} indirildi
+	Downloading… {done}	İndiriliyor… {done}
+	Downloading… {done} of {total}	İndiriliyor… {done} / {total}
+	Export feeds	Akışları dışa aktar
+	Export feeds…	Akışları dışa aktar…
+	Feeds added: {n}	Eklenen akış: {n}
+	Feeds saved in {file}: {n}	{file} dosyasına kaydedilen akış: {n}
+	Follow	Takip et
+	Followed already: {n}	Zaten takip edilen: {n}
+	Group	Grup
+	Import feeds	Akışları içe aktar
+	Import feeds…	Akışları içe aktar…
+	Items of {feed}	{feed} öğeleri
+	Its feeds stay: they move out of it.	İçindeki akışlar kalır: grubun dışına taşınır.
+	Left out: {n}	Dışarıda bırakılan: {n}
+	Move to group…	Gruba taşı…
+	New group…	Yeni grup…
+	Remove group…	Grubu kaldır…
+	Remove the group “{name}”?	“{name}” grubu kaldırılsın mı?
+	Rename group…	Grubu yeniden adlandır…
+	Run it now on the items already here	Buradaki mevcut öğelerde şimdi çalıştır
+	Save the list of your feeds in a file (OPML), to keep it or to follow them in another reader.	Akışlarınızın listesini saklamak veya onları başka bir okuyucuda takip etmek için bir dosyaya (OPML) kaydedin.
+	Sign in to a feed	Bir akışta oturum açın
+	Stop download	İndirmeyi durdur
+	The feeds you follow in another reader, from the file it exports (OPML).	Başka bir okuyucuda takip ettiğiniz akışlar, onun dışa aktardığı dosyadan (OPML).
+	This feed's address isn't encrypted (http): anyone on the way can read your password.	Bu akışın adresi şifreli değil (http): yol üzerindeki herkes parolanızı okuyabilir.
+	This feed's server asks for a user name and a password.	Bu akışın sunucusu bir kullanıcı adı ve parola istiyor.
+	This website has several feeds: choose the one to follow.	Bu web sitesinin birkaç akışı var: takip edilecek olanı seçin.
+	{site} asks for a user name and a password. They're sent to that server alone.	{site} bir kullanıcı adı ve parola istiyor. Bunlar yalnızca o sunucuya gönderilir.
+	{site} has several feeds. Which one do you want to follow?	{site} birkaç akış sunuyor. Hangisini takip etmek istiyorsunuz?
+	New group	Yeni grup
+	Rename group	Grubu yeniden adlandır
+	that address gives a web page that names no feed: look on it for a link called RSS, Atom or feed	bu adres hiçbir akış belirtmeyen bir web sayfası veriyor: sayfada RSS, Atom veya feed adlı bir bağlantı arayın
+	that address doesn't give a feed	bu adres bir akış vermiyor
+	the feed's server wants a sign-in of a kind MailCraft doesn't have	akışın sunucusu MailCraft’ta olmayan türde bir oturum açma istiyor
+	the feed's address gives a web page now	akışın adresi artık bir web sayfası veriyor
+	the feed's server doesn't let MailCraft read it	akışın sunucusu MailCraft’ın onu okumasına izin vermiyor
+	the feed couldn't be read	akış okunamadı
+	that file isn't a list of feeds (OPML)	bu dosya bir akış listesi (OPML) değil
+	that file lists no feeds	bu dosyada hiç akış yok
+	the file isn't there any more	dosya artık orada değil
+	the file's server wants a sign-in	dosyanın sunucusu oturum açılmasını istiyor
+	that can't be a user name for a feed: it's empty, too long, or has a colon in it	bu, bir akış için kullanıcı adı olamaz: boş, çok uzun veya içinde iki nokta üst üste var
+	a password is needed	bir parola gerekli
+	choose which of the site's feeds it is first	önce sitenin akışlarından hangisi olduğunu seçin
+	a file is being downloaded there already	oraya zaten bir dosya indiriliyor
+	a group can't be moved into itself	bir grup kendi içine taşınamaz
+	the feed's server didn't take the user name and password	akışın sunucusu kullanıcı adını ve parolayı kabul etmedi
+	you follow the feeds of that site already	bu sitenin akışlarını zaten takip ediyorsunuz
+	groups can't go any deeper	gruplar daha fazla iç içe geçirilemez
+	no more groups can be made	daha fazla grup oluşturulamaz
+	no more feeds can be followed	daha fazla akış takip edilemez
+	too many files are being downloaded: wait for one, or stop it	çok fazla dosya indiriliyor: birini bekleyin veya durdurun
+	the feed's address leads to another server that wants a sign-in: follow the feed by its address there	akışın adresi oturum açma isteyen başka bir sunucuya yönlendiriyor: akışı o sunucudaki adresiyle takip edin
+	news feeds' items can only be marked read, flagged, pinned, categorized or deleted, and no mail goes among them	akış öğeleri yalnızca okundu olarak işaretlenebilir, bayraklanabilir, sabitlenebilir, kategorilere ayrılabilir veya silinebilir; aralarına posta konmaz
+	Is from the feed	Şu akıştan
+	is from the feed “{feed}”	“{feed}” akışından
+	A feed you no longer follow	Artık takip etmediğiniz bir akış
+	An address made for you alone, as a paid podcast's, is in it too.	Ücretli bir podcast'inki gibi yalnızca sizin için oluşturulan adresler de içindedir.
+	Its sign-in from the browser goes to {server}	Tarayıcıdaki oturumu şuraya gider: {server}
+	Ran, you allowed it	Çalıştırıldı, siz izin verdiniz
+	Ran without asking you	Size sorulmadan çalıştırıldı
+	Kept for 30 days on this computer, without the text they wrote or read	Bu bilgisayarda 30 gün saklanır; yazdıkları veya okudukları metin dahil değildir
+	Since MailCraft started, {when}	MailCraft başladığından beri, {when}
+	{when}, with MailCraft closed	{when}, MailCraft kapalıyken
+	Your organisation set this account up for you.	Kuruluşunuz bu hesabı sizin için ayarladı.
+	Move to another heading	Başka bir başlığa taşı
+	Redo (Ctrl+Y)	Yinele (Ctrl+Y)
+	Ctrl+Z	Ctrl+Z
+	Ctrl+Y	Ctrl+Y
+	On {date}, {name} wrote:	{date} tarihinde {name} şunu yazdı:
+	One line above the original in replies	Yanıtlarda özgün iletinin üstünde tek satır
+	Replies say when the message was sent and who wrote it, in place of From, Sent, To and Subject.	Yanıtlar; Kimden, Gönderildi, Kime ve Konu yerine iletinin ne zaman gönderildiğini ve kimin yazdığını belirtir.
+	Mark the original in replies	Yanıtlarda özgün iletiyi işaretle
+	The original has a line at its left. Press Enter in it to write between its paragraphs.	Özgün iletinin solunda bir çizgi bulunur. Paragraflarının arasına yazmak için içindeyken Enter’a basın.
+	Turn off reminders	Anımsatıcıları kapat
+	Turn on reminders	Anımsatıcıları aç
+	Send a copy of every message to me	Her iletinin bir kopyasını bana gönder
+	Each message you send also goes to the address it's from, in Bcc	Gönderdiğiniz her ileti, gönderildiği adrese de Gizli olarak gider
+	Keep replies with the message they answer	Yanıtları yanıtladıkları iletiyle birlikte tut
+	A reply to a message in one of your folders goes in that folder, not in Sent Items. Replies to mail in the Inbox stay in Sent Items.	Klasörlerinizden birindeki iletiye verilen yanıt Gönderilmiş Öğeler yerine o klasöre konur. Gelen Kutusu'ndaki iletilere verilen yanıtlar Gönderilmiş Öğeler'de kalır.
+	Save draft as PDF	Taslağı PDF olarak kaydet
+	Hide empty calendars and contacts on this computer	Bu bilgisayardaki boş takvimleri ve kişileri gizle
+	An account whose server keeps no calendar or contacts lists its own once something is in them, or if no account keeps them on a server.	Sunucusu takvim veya kişi tutmayan bir hesap, içlerinde bir şey olduğunda ya da hiçbir hesap bunları sunucuda tutmadığında kendininkileri gösterir.
+	Add an address book…	Adres defteri ekle…
+	Copy to another account…	Başka bir hesaba kopyala…
+	Copy folder to another account	Klasörü başka bir hesaba kopyala
+	Stop copying a folder	Klasör kopyalamayı durdur
+	Copy “{folder}” to	“{folder}” öğesini şuraya kopyala
+	Copying {folder} to {account}	{folder}, {account} hesabına kopyalanıyor
+	Microsoft 365 shows mail copied there as drafts, in Outlook too.	Microsoft 365, oraya kopyalanan postaları Outlook'ta da taslak olarak gösterir.
+	The folders in it are copied too, and stay here. Messages already there aren't copied twice.	İçindeki klasörler de kopyalanır ve her şey burada da kalır. Zaten orada olan iletiler ikinci kez kopyalanmaz.
+	Calendar, People, Tasks or Notes in a window	Takvim, Kişiler, Görevler veya Notlar bir pencerede
+	“{agent}”, an AI agent, wants to: {command}	“{agent}” adlı yapay zekâ aracısı şunu istiyor: {command}
+	Microsoft didn't give MailCraft access. If its page said Need admin approval, your organisation's administrator has to approve MailCraft first.	Microsoft, MailCraft'a erişim vermedi. Sayfasında yönetici onayı gerektiği yazıyorsa önce kuruluşunuzun yöneticisinin MailCraft'ı onaylaması gerekir.
+	Sign-in needed	Oturum açma gerekli
+	{email}: the directory can't be searched: {error}	{email}: dizinde arama yapılamıyor: {error}
+	1 task	1 görev
+	1 note	1 not
+	Saved 1 attachment in {folder}	1 ek {folder} klasörüne kaydedildi
+	Kept for 1 day	1 gün tutulur
+	Kept for 1 day, or until deleted from Deleted Items	1 gün ya da Silinmiş Öğeler'den silinene kadar tutulur
+	1 item in 1 folder	1 klasörde 1 öğe
+	{items} items in 1 folder	1 klasörde {items} öğe
+	1 item in {folders} folders	{folders} klasörde 1 öğe
+	1 message in 1 folder ({time})	1 klasörde 1 ileti ({time})
+	{messages} messages in 1 folder ({time})	1 klasörde {messages} ileti ({time})
+	1 message in {folders} folders ({time})	{folders} klasörde 1 ileti ({time})
+	1 message couldn't be read	1 ileti okunamadı
+	1 message couldn't be put back together	1 ileti yeniden birleştirilemedi
+	1 message couldn't be saved	1 ileti kaydedilemedi
+	1 folder's list couldn't be saved (its mail is kept, unlisted)	1 klasörün listesi kaydedilemedi (postaları listelenmeden tutuluyor)
+	1 attachment couldn't be read	1 ek okunamadı
+	1 attachment was too big to bring in	1 ek getirilemeyecek kadar büyüktü
+	1 attachment was only a link to a file elsewhere	1 ek yalnızca başka yerdeki bir dosyaya bağlantıydı
+	1 attached message couldn't be read	1 ekli ileti okunamadı
+	1 attached message lost some of its files	1 ekli ileti dosyalarının bir kısmını kaybetti
+	1 message was attached too deep inside others	1 ileti, başka iletilerin içine çok derin eklenmişti
+	1 recipient had no address	1 alıcının adresi yoktu
+	1 message text couldn't be converted	1 ileti metni dönüştürülemedi
+	1 message text was in a character set MailCraft can't read	1 ileti metni MailCraft'ın okuyamadığı bir karakter kümesindeydi
+	1 folder couldn't be read	1 klasör okunamadı
+	1 folder was nested too deep	1 klasör çok derin iç içeydi
+	1 folder of a kind MailCraft has no place for	MailCraft'ta yeri olmayan türden 1 klasör
+	1 item in such a folder	Böyle bir klasörde 1 öğe
+	1 contact, calendar item, task or note couldn't be read	1 kişi, takvim öğesi, görev veya not okunamadı
+	1 item couldn't be used (such as an empty note)	1 öğe kullanılamadı (boş bir not gibi)
+	1 item for another reason	Başka bir nedenle 1 öğe
+	Every minute	Her dakika
+	Every day, old mail is archived by each folder's settings.	Eski postalar her gün, her klasörün ayarlarına göre arşivlenir.
+	Still reading 1 message…	Hâlâ 1 ileti okunuyor…
+	1 message so far	Şu ana kadar 1 ileti
+	1 second after it's shown	Gösterildikten 1 saniye sonra
+	Mail is deleted from the POP server 1 day after it's downloaded	Postalar indirildikten 1 gün sonra POP sunucusundan silinir
+	Files and links come from the mail on this computer: 1 of these messages isn't downloaded.	Ekler ve bağlantılar bu bilgisayardaki postadan gelir: bu iletilerin 1 tanesi indirilmedi.
+	Group of 1 person	1 kişilik grup
+	… and 1 more character	… ve 1 karakter daha
+	{done} of 1 subtask done	1 alt görevden {done} tanesi tamamlandı
+	1 unread	1 okunmamış
+	1 overdue	1 gecikmiş
+	Rules imported: {n} (1 turned off, as its account isn't on this computer)	İçe aktarılan kural: {n} (1 tanesi kapalı, çünkü hesabı bu bilgisayarda değil)
+	Categories imported: {n} new, {changed} changed, 1 left out (its keyword is another category's here)	İçe aktarılan kategoriler: {n} yeni, {changed} değişen, 1 dışarıda bırakılan (anahtar sözcüğü burada başka bir kategoriye ait)

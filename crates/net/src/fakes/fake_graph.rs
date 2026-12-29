@@ -40,6 +40,8 @@ pub struct Msg {
     pub flagged: bool,
     /// Its follow-up marked complete (`flagStatus` `complete`).
     pub complete: bool,
+    /// Its categories, by name.
+    pub categories: Vec<String>,
     /// When its flag is due (`flag.dueDateTime`, in UTC), as written.
     pub due: Option<String>,
     /// Its single-value extended properties (a flag's reminder), by id as written.
@@ -88,6 +90,7 @@ impl SharedMailBox {
             read,
             flagged: false,
             complete: false,
+            categories: Vec::new(),
             due: None,
             props: Vec::new(),
             draft: false,
@@ -106,6 +109,12 @@ impl SharedMailBox {
 pub struct Data {
     pub folders: Vec<Fo>,
     pub messages: Vec<Msg>,
+    /// The user's own list of categories: each one's name and colour (`preset0`).
+    pub master: Vec<(String, String)>,
+    /// Another computer's copy of the next message put here, beside it: when it was made.
+    pub twin: Option<String>,
+    /// The twin's computer takes its own out too, as this one's is.
+    pub both_go: bool,
     /// MIME sources handed to `sendMail`.
     pub sent: Vec<Vec<u8>>,
     /// The shared mailboxes the account has opened ([`Data::shared`]). Their mail answers only
@@ -143,8 +152,17 @@ pub struct Data {
     pub others: Vec<(String, bool)>,
     /// Messages whose source can't be had (the server fails on it).
     pub unreadable: Vec<String>,
+    /// A listing's first page has this many entries with no id, which MailCraft can't keep: its
+    /// list comes that many short of the part asked for (a real mailbox's 16,000 came 15,991).
+    pub short_first_page: usize,
     /// A message's change (its read state, flag…) fails on the server.
     pub unchangeable: bool,
+    /// So many changes to messages are answered 412, as when the message is being changed there
+    /// too.
+    pub patch_conflicts: u32,
+    /// A file's `contentId` asked of the attachments by its type's cast
+    /// (`microsoft.graph.fileAttachment/contentId`) is refused as well as asked plainly.
+    pub no_cast_select: bool,
     /// A received message's subject isn't changed, answered with this status: 403 without a
     /// permission an administrator grants (Mail-Advanced.ReadWrite, from 31 December 2026), 400
     /// as Microsoft's reference has it ("updatable only if isDraft = true").
@@ -164,6 +182,10 @@ pub struct Data {
     pub schedule_asks: Vec<Value>,
     /// Per-batch concurrency cap: entries past this index get a 429 with Retry-After.
     pub at_once: Option<usize>,
+    /// A `$batch` asking for this message fails whole (the server down for a moment).
+    pub batch_down: Option<String>,
+    /// Within a `$batch`, what's asked of this message is refused (403).
+    pub refused_in_batch: Option<String>,
     /// Number of upcoming top-level requests to refuse with 429.
     pub throttle: u32,
     /// The one bearer token taken, when not [`TOKEN`] (a test renews it as tokens expire).
@@ -211,6 +233,8 @@ pub struct Data {
     /// Microsoft's documentation allows).
     pub delta_gone_status: Option<u16>,
     pub delta_refused: bool,
+    /// A To Do task's repeat, sent to one already there, fails on the server.
+    pub todo_repeats_down: bool,
     /// The bearer token and headers of the request being answered.
     bearer: String,
     headers: Vec<(String, String)>,
@@ -248,6 +272,7 @@ impl Data {
             read,
             flagged: false,
             complete: false,
+            categories: Vec::new(),
             due: None,
             props: Vec::new(),
             draft: false,
@@ -311,11 +336,13 @@ impl Data {
                 "flagStatus": if m.flagged { "flagged" } else if m.complete { "complete" } else { "notFlagged" },
                 "dueDateTime": m.due.as_ref().map(|d| json!({"dateTime": d, "timeZone": "UTC"})),
             },
+            "categories": m.categories,
             "subject": p.as_ref().map(|p| p.subject.clone()),
             "from": p.as_ref().map(|p| addr(&p.from)),
             "toRecipients": p.as_ref().map(|p| p.to.iter().map(addr).collect::<Vec<_>>()),
             "ccRecipients": [],
             "receivedDateTime": m.received,
+            "createdDateTime": m.received,
             "bodyPreview": p.as_ref().map(|p| p.text.chars().take(60).collect::<String>()),
             "hasAttachments": p.as_ref().is_some_and(|p| !p.attachments.is_empty()),
             "internetMessageId": p.as_ref().map(|p| format!("<{}>", p.message_id)),
@@ -366,6 +393,7 @@ impl Data {
             (_, ["me", "mailFolders", ..]) => self.on_mail_folders(method, &parts, &input, path, query, base),
             (_, ["me", "messages", ..]) => self.on_messages(method, &parts, &input, body, query),
             ("POST", ["me", "sendMail"]) => self.send_mail(body),
+            (_, ["me", "outlook", "masterCategories"]) => self.on_master_categories(method, &input),
             (_, ["me", "mailboxSettings", ..]) => self.on_mailbox_settings(method, &parts, &input),
             // A shared mailbox's: answered as the account's own are, its `/users/{who}/…`
             // written `/me/…` where the handlers read it, with its mail put in its place.
@@ -641,3 +669,4 @@ mod directory;
 mod mail;
 #[cfg(test)]
 mod tests;
+mod todo;

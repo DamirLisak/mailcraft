@@ -1,5 +1,5 @@
 //! The read view's toolbar (issue #429), what's needed less than when and where a meeting is:
-//! Delete, Show as, the reminder, Private, Reply, Forward, and ⋯ for the rest. Show as, the
+//! Edit, Delete, Show as, the reminder, Private, Reply, Forward, and ⋯ for the rest. Show as, the
 //! reminder and Private are the user's own and change at once, as a setting does; one line,
 //! fitted to the window (labels go before buttons do).
 
@@ -7,13 +7,16 @@ use super::*;
 use crate::calendar::show_as_label;
 use mailcraft_engine::model::ical::{Privacy, ShowAs};
 
-/// The toolbar.
-pub(super) fn bar(ui: &mut Ui, s: &Session, t: &Tokens, f: &mut EventForm, acts: &mut Vec<Action>) {
-    let Some(uid) = f.uid.clone() else { return };
+/// The toolbar, Edit first, as Outlook's (issue #517: it was at the window's far corner). Whether
+/// that was clicked.
+pub(super) fn bar(ui: &mut Ui, s: &Session, t: &Tokens, f: &mut EventForm, acts: &mut Vec<Action>) -> bool {
+    let Some(uid) = f.uid.clone() else { return false };
+    let mut edit = false;
     crate::widgets::fitted_toolbar(ui, egui::Id::unique(("event-read-bar", ui.ctx().viewport_id())), |ui| {
         crate::bidi::horizontal(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             if !f.read_only {
+                edit = widgets::tool_button(ui, Icon::Edit, "Edit", t, true).clicked();
                 delete(ui, t, f, &uid, acts);
                 widgets::group_sep(ui, t);
                 own(ui, t, f, acts);
@@ -30,19 +33,19 @@ pub(super) fn bar(ui: &mut Ui, s: &Session, t: &Tokens, f: &mut EventForm, acts:
                     occurrence,
                 ))));
             }
-            more(ui, t, f, &uid, acts);
+            more(ui, s, t, f, &uid, acts);
         });
     });
+    edit
 }
 
-/// Delete: an occurrence of a series asks which (this one, or the series), as the form's buttons
-/// do; the user's own meeting with guests asks how they're told (issue #235).
+/// Delete: an occurrence of a series asks which (this one, or the series); the user's own meeting with guests asks how they're told (issue #235).
 fn delete(ui: &mut Ui, t: &Tokens, f: &EventForm, uid: &str, acts: &mut Vec<Action>) {
     let gone = |occurrence: Option<i64>| {
         if f.asks_cancel {
-            Action::Dialog(crate::Dialog::CancelMeeting(CancelForm::new(&f.account, uid, &f.summary, occurrence)))
+            Action::Dialog(crate::Dialog::CancelMeeting(CancelForm::new(&f.account, f.calendar_was.as_deref(), uid, &f.summary, occurrence)))
         } else {
-            Action::Submit("event.delete", json!({"account": f.account, "uid": uid, "occurrence": occurrence}))
+            Action::Submit("event.delete", json!({"account": f.account, "uid": uid, "occurrence": occurrence, "shownIn": f.calendar_was}))
         }
     };
     if !(f.recurring || f.this_occurrence) {
@@ -73,14 +76,29 @@ fn own(ui: &mut Ui, t: &Tokens, f: &mut EventForm, acts: &mut Vec<Action>) {
     }
 }
 
-/// The form's toolbar (issue #429): Show as, the reminder and Private, saved with the rest; Show
-/// time only beside Private once it's on, and Add reminder in the reminder's list where the
-/// calendar keeps more than one.
-pub(in super::super) fn form_bar(ui: &mut Ui, t: &Tokens, f: &mut EventForm) {
+/// The form's toolbar (issue #429): Delete where the read view has it (issue #517); Show as, the
+/// reminder and Private, saved with the rest; Show time only beside Private once it's on, and Add
+/// reminder in the reminder's list where the calendar keeps more than one; Print.
+pub(in super::super) fn form_bar(ui: &mut Ui, s: &Session, t: &Tokens, f: &mut EventForm, acts: &mut Vec<Action>) {
     crate::widgets::fitted_toolbar(ui, egui::Id::unique(("event-form-bar", ui.ctx().viewport_id())), |ui| {
         crate::bidi::horizontal(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            choices(ui, t, f, true);
+            if !f.read_only {
+                if let Some(uid) = f.uid.clone() {
+                    delete(ui, t, f, &uid, acts);
+                    widgets::group_sep(ui, t);
+                }
+                choices(ui, t, f, true);
+                widgets::group_sep(ui, t);
+            }
+            // As the form has it, saved or not, as Outlook prints an open form (issue #329).
+            if widgets::tool_button(ui, Icon::Print, "Print", t, true).clicked() {
+                acts.push(Action::PrintItem(crate::PrintWhat::Event(f.params())));
+            }
+            if f.uid.is_some() {
+                let r = widgets::more_pill(ui, "More actions", t);
+                crate::menus::drop_down(&r).show(|ui| super::super::meeting::copying::item(ui, s, f));
+            }
         });
     });
     ui.add_space(crate::sizes::GAP_S);
@@ -176,7 +194,7 @@ fn said_as(ui: &Ui, r: &egui::Response, what: &str, shown: &str) {
 /// opened alone.
 fn change(f: &EventForm, acts: &mut Vec<Action>, key: &str, value: Value) {
     let Some(uid) = &f.uid else { return };
-    let mut p = json!({"account": f.account, "uid": uid});
+    let mut p = json!({"account": f.account, "uid": uid, "shownIn": f.calendar_was});
     p[key] = value;
     if f.this_occurrence {
         p["occurrence"] = json!(f.occurrence);
@@ -207,8 +225,8 @@ fn reply(ui: &mut Ui, s: &Session, t: &Tokens, f: &EventForm, acts: &mut Vec<Act
     }
 }
 
-/// ⋯: Print, and handing the user's place to someone else (issue #254).
-fn more(ui: &mut Ui, t: &Tokens, f: &EventForm, uid: &str, acts: &mut Vec<Action>) {
+/// ⋯: Print, a copy of it as a new event (issue #539), and handing the user's place to someone else (issue #254).
+fn more(ui: &mut Ui, s: &Session, t: &Tokens, f: &mut EventForm, uid: &str, acts: &mut Vec<Action>) {
     let r = widgets::more_pill(ui, "More actions", t);
     crate::menus::drop_down(&r).show(|ui| {
         // As the form has it (issue #329).
@@ -221,5 +239,6 @@ fn more(ui: &mut Ui, t: &Tokens, f: &EventForm, uid: &str, acts: &mut Vec<Action
             acts.push(Action::Dialog(crate::Dialog::PassMeeting(PassForm::new(Passing::Delegate, Some(&f.account), uid, &f.summary, occurrence))));
             ui.close();
         }
+        super::super::meeting::copying::item(ui, s, f);
     });
 }
